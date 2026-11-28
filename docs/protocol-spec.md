@@ -561,6 +561,14 @@ The sender is not told "delivered" without the recipient's proof.
 Without an acknowledgement within `ack_timeout_ms`
 (`DEFAULT_ACK_TIMEOUT_MS` = 20 000 ms) the sender forgets the route and sends
 the message again with a new path request, up to `E2E_RETRIES` = 2 times.
+The resend carries the same payload bytes as the first send, the stamp of a
+`Deposit` included (section 4.3), so the message ID and its acknowledgement
+stay the same. Releases up to and including 0.9.14 added another stamp to a
+`Deposit` at each resend: the message got a new ID, the retry count started
+again, and the receiver read the earlier stamps as content (stored mail that
+could not be opened, extra items in a mail bundle). The fix is in the source
+after 0.9.14 and is not yet part of a release; a receiver cannot repair what an
+older sender adds, so every sender of deposits has to be updated.
 A node marked `mobile` ignores routes older than `MOBILE_ROUTE_MS` = 300 000 ms.
 
 ### 5.7 Local repair

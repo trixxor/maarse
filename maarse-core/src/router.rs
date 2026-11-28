@@ -1531,7 +1531,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             let mut token = [0u8; 16];
             token[..8].copy_from_slice(&(msg_id ^ now_ms.rotate_left(17)).to_le_bytes());
             token[8] = tries;
-            if let Ok((_, more)) = self.send_typed(ptype, dest, &payload, token, now_ms) {
+            if let Ok((_, more)) = self.send_stamped(ptype, dest, &payload, token, now_ms) {
                 for m in more {
                     let _ = out.push(m);
                 }
@@ -1646,6 +1646,20 @@ impl<const R: usize, const D: usize> Router<R, D> {
         } else {
             payload
         };
+        self.send_stamped(ptype, dest, payload, req_token, now_ms)
+    }
+
+    /// `send_typed` for a payload that is complete, with its stamp if the type
+    /// has one. A resend uses it: the bytes, and so the message ID the
+    /// acknowledgement names, must be those of the first send.
+    fn send_stamped(
+        &mut self,
+        ptype: PacketType,
+        dest: Address,
+        payload: &[u8],
+        req_token: [u8; 16],
+        now_ms: u64,
+    ) -> Result<(u64, Actions), SendError> {
         if payload.len() > MAX_DIRECT_PAYLOAD {
             return Err(SendError::TooLarge);
         }
@@ -3110,10 +3124,19 @@ mod tests {
     /// Simulates a chain: every node only hears its two neighbours. Runs until
     /// nothing more happens, and returns all events (node, action).
     fn run_line(nodes: &mut [R], start: Vec<(usize, Buf)>, now: &mut u64) -> Vec<(usize, Action)> {
+        run_line_losing(nodes, start, now, |_, _| false)
+    }
+
+    /// As `run_line`, but a packet for which `lost(packet, now)` is true is
+    /// heard by nobody.
+    fn run_line_losing(nodes: &mut [R], start: Vec<(usize, Buf)>, now: &mut u64, lost: impl Fn(&Packet, u64) -> bool) -> Vec<(usize, Action)> {
         let mut queue: std::collections::VecDeque<(usize, Buf)> = start.into();
         let mut events = Vec::new();
         for _ in 0..20_000 {
             if let Some((from, pkt)) = queue.pop_front() {
+                if Packet::decode(&pkt).is_ok_and(|p| lost(&p, *now)) {
+                    continue;
+                }
                 for j in [from.wrapping_sub(1), from + 1] {
                     if j >= nodes.len() {
                         continue;
@@ -4424,6 +4447,70 @@ mod tests {
         let notice = notices[0].clone();
         assert!(a.on_receive(&notice, 5, 10_300).contains(&Action::CarryAcked { msg_id }));
         assert_eq!(a.carried_count(), 0);
+    }
+
+    /// A post office packet that must be sent again is the same bytes as the
+    /// first time. A second stamp would be read as part of the content (stored
+    /// mail could not be opened), and the acknowledgement would name a message
+    /// the sender does not know.
+    #[test]
+    fn a_resent_deposit_is_the_same_packet() {
+        for (lost, op) in [PacketType::Deposit, PacketType::Ack]
+            .into_iter()
+            .flat_map(|lost| [crate::mail::OP_STORE, crate::mail::OP_BUNDLE].map(|op| (lost, op)))
+        {
+            let mut nodes = line(2, &[]);
+            let dest = nodes[2].addr;
+            let mut now = 0;
+            let (_, out) = nodes[0].send_direct(dest, b"find the route", [1; 16], now).unwrap();
+            run_line(&mut nodes, transmits(&out).into_iter().map(|p| (0, p)).collect(), &mut now);
+
+            let mut body = Buf::new();
+            assert!(crate::mail::build(&mut body, &dest, op, &[3, 1, 2, 3]));
+            let (msg, out) = nodes[0].send_typed(PacketType::Deposit, dest, &body, [2; 16], now).unwrap();
+            // Everything of one kind is lost until the sender gives up waiting.
+            let until = now + DEFAULT_ACK_TIMEOUT_MS as u64;
+            let start = transmits(&out).into_iter().map(|p| (0, p)).collect();
+            let ev = run_line_losing(&mut nodes, start, &mut now, |p, at| p.header.ptype == lost && at < until);
+
+            let delivered: Vec<&Buf> = ev
+                .iter()
+                .filter_map(|(i, a)| match a {
+                    Action::Deliver { ptype: PacketType::Deposit, payload, .. } if *i == 2 => Some(payload),
+                    _ => None,
+                })
+                .collect();
+            assert!(now >= until, "{lost:?} {op}: nothing was sent again");
+            assert_eq!(delivered.len(), 1, "{lost:?} {op}: delivered {delivered:?}");
+            assert_eq!(delivered[0].as_slice(), body.as_slice(), "{lost:?} {op}");
+            assert!(acked(&ev, msg), "{lost:?} {op}: {ev:?}");
+            assert!(nodes[0].awaiting.is_empty(), "{lost:?} {op}");
+        }
+    }
+
+    /// An unanswered deposit is given up after the ordinary number of tries.
+    #[test]
+    fn an_unanswered_deposit_is_not_sent_for_ever() {
+        let mut nodes = line(2, &[]);
+        let dest = nodes[2].addr;
+        let mut now = 0;
+        let (_, out) = nodes[0].send_direct(dest, b"find the route", [1; 16], now).unwrap();
+        run_line(&mut nodes, transmits(&out).into_iter().map(|p| (0, p)).collect(), &mut now);
+
+        let mut body = Buf::new();
+        assert!(crate::mail::build(&mut body, &dest, crate::mail::OP_STORE, &[3, 1, 2, 3]));
+        let (_, out) = nodes[0].send_typed(PacketType::Deposit, dest, &body, [2; 16], now).unwrap();
+        let start = transmits(&out).into_iter().map(|p| (0, p)).collect();
+        let sent = core::cell::RefCell::new(std::collections::BTreeSet::new());
+        run_line_losing(&mut nodes, start, &mut now, |p, at| {
+            if p.header.ptype == PacketType::Deposit {
+                sent.borrow_mut().insert((p.payload.to_vec(), at));
+            }
+            p.header.ptype == PacketType::Ack
+        });
+        let versions: std::collections::BTreeSet<_> = sent.borrow().iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(versions.len(), 1, "one version on the air: {versions:?}");
+        assert!(nodes[0].awaiting.is_empty(), "still waiting: {}", nodes[0].awaiting.len());
     }
 
     #[test]

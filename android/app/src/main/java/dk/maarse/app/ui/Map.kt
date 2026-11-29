@@ -47,7 +47,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.AndroidView
+import dk.maarse.app.CarMap
 import dk.maarse.app.History
+import dk.maarse.app.OfflineMap
 import dk.maarse.app.Node
 import dk.maarse.app.Sensors
 import dk.maarse.app.tr
@@ -82,13 +88,17 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     LaunchedEffect(Unit) { Sensors.refresh() }
     var filter by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<String?>(null) }
+    var choosingMap by remember { mutableStateOf(false) }
     val sensorNodes = (sensors ?: emptyList()).map { it.node }.toSet()
 
     val stats by Node.stats.collectAsState()
+    val phone = rememberPhonePosition()?.let { CarMap.Geo(it.latitude, it.longitude) }
     val all = buildList {
         // Our own GPS position, exact (a fix from the radio), is drawn as "You".
         val glat = stats[116]; val glon = stats[117]
         if (glat != null && glon != null && (glat != 0 || glon != 0)) add(MapPoint("me", "You (GPS)", PKind.PERSON, glat / 1e7, glon / 1e7))
+        // Without a radio fix the phone's position stands in, if the person allows it.
+        else phone?.let { add(MapPoint("me", "You (phone)", PKind.PERSON, it.lat, it.lon)) }
         for (n in nodes.values) {
             if (n.lat == null || n.lon == null || n.addr in sensorNodes) continue
             add(MapPoint(n.addr, friendlyName(Node.label(n.addr)), when (kindOf(n)) { NodeKind.PERSON -> PKind.PERSON; NodeKind.REPEATER -> PKind.REPEATER; NodeKind.UNKNOWN -> PKind.NODE }, n.lat!!, n.lon!!, n.hops, n.lastHeard))
@@ -112,11 +122,13 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     Column(Modifier.fillMaxSize()) {
         ChipRow(MAP_FILTERS, filter, { filter = it; selected = null })
         // The coverage layer is a choice (Experimental): where the radio heard others, from the places you have been.
-        androidx.compose.material3.FilterChip(
-            coverageOn, { History.showCoverage = !coverageOn }, { Text("Coverage") },
-            Modifier.padding(horizontal = 16.dp),
-        )
-        MapCanvas(all, shown, selected, { selected = it }, Modifier.weight(1f).heightIn(min = 160.dp), if (coverageOn) spots else emptyList())
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilterChip(coverageOn, { History.showCoverage = !coverageOn }, { Text("Coverage") })
+            val offline by OfflineMap.state.collectAsState()
+            androidx.compose.material3.FilterChip(false, { choosingMap = true }, { Text(if (offline.installed != null) "Offline map" else "Use without internet") })
+        }
+        if (choosingMap) OfflineMapDialog { choosingMap = false }
+        MapArea(all, shown, selected, { selected = it }, Modifier.weight(1f).heightIn(min = 160.dp), if (coverageOn) spots else emptyList())
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             if (sel != null) PointCard(sel, onNode, onSensor, onMessage)
             else if (all.isEmpty()) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -133,11 +145,57 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     }
 }
 
+/** Where a place is on the screen. */
+private interface Placement {
+    fun x(lon: Double): Float
+    fun y(lat: Double): Float
+}
+
 /** Where the points are in kilometres from a middle point, and how big a square of the grid is. */
-private class View(val lat0: Double, val lon0: Double, val kmPerPx: Double, val step: Double, val w: Float, val h: Float) {
+private class View(val lat0: Double, val lon0: Double, val kmPerPx: Double, val step: Double, val w: Float, val h: Float) : Placement {
     private val kx = 111.32 * cos(Math.toRadians(lat0))
-    fun x(lon: Double) = (w / 2 + (lon - lon0) * kx / kmPerPx).toFloat()
-    fun y(lat: Double) = (h / 2 - (lat - lat0) * 110.57 / kmPerPx).toFloat()
+    override fun x(lon: Double) = (w / 2 + (lon - lon0) * kx / kmPerPx).toFloat()
+    override fun y(lat: Double) = (h / 2 - (lat - lat0) * 110.57 / kmPerPx).toFloat()
+}
+
+/** The same on map tiles: the map view says what it shows. */
+private fun placement(tiles: CarMap.View) = object : Placement {
+    override fun x(lon: Double) = tiles.x(lon)
+    override fun y(lat: Double) = tiles.y(lat)
+}
+
+/** The map: roads from the downloaded file or the internet, otherwise the plain grid. */
+@Composable
+private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier, spots: List<History.Spot>) {
+    val offline by OfflineMap.state.collectAsState()
+    if (offline.installed == null && !offline.onlineOn) {
+        MapCanvas(all, shown, selected, onSelect, modifier, spots)
+        return
+    }
+    val reach = with(LocalDensity.current) { 40.dp.toPx() }
+    val shownNow by rememberUpdatedState(shown)
+    val select by rememberUpdatedState(onSelect)
+    val tiles = rememberPhoneTiles { view, x, y ->
+        val points = shownNow.map { CarMap.Point(it.id, it.name, CarMap.Geo(it.lat, it.lon)) }
+        select(CarMap.hit(points, view, x, y, reach)?.id)
+    }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    // Until the person moves the map, it holds all the points (the whole of Denmark without any).
+    LaunchedEffect(tiles.ready, box, all.map { it.lat to it.lon }, spots.size) {
+        if (!tiles.ready || tiles.moved || box.width == 0) return@LaunchedEffect
+        val points = all + spots.map { MapPoint("spot", "", PKind.NODE, it.latE6 / 1e6, it.lonE6 / 1e6) }
+        val fit = if (points.isEmpty()) View(56.2, 10.4, 420.0 / box.width, 50.0, box.width.toFloat(), box.height.toFloat())
+        else makeView(points, box.width.toFloat(), box.height.toFloat())
+        tiles.map.look(CarMap.View(CarMap.Geo(fit.lat0, fit.lon0), fit.kmPerPx * 1000, box.width / 2f, box.height / 2f), 0f, 0f, 0f, 0f)
+    }
+    val showing = remember(tiles.changes) { tiles.map.showing }
+    Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).onSizeChanged { box = it }) {
+        AndroidView({ tiles.map.view }, Modifier.fillMaxSize())
+        val camera = tiles.camera
+        if (showing && camera != null) MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, camera, tiles.map.credit())
+        // No tiles (yet): the plain grid covers the empty map view.
+        else MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, inBox = true)
+    }
 }
 
 private fun makeView(points: List<MapPoint>, w: Float, h: Float): View {
@@ -158,7 +216,15 @@ private fun makeView(points: List<MapPoint>, w: Float, h: Float): View {
 private fun kmText(km: Double) = if (km < 1) "${(km * 1000).toInt()} m" else if (km == floor(km)) "${km.toInt()} km" else "$km km"
 
 @Composable
-private fun MapCanvas(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier = Modifier, spots: List<History.Spot> = emptyList()) {
+private fun MapCanvas(
+    all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier = Modifier,
+    spots: List<History.Spot> = emptyList(),
+    /** Drawn over map tiles that show this part of the world: no ground, no grid, and the map handles touches. */
+    tiles: CarMap.View? = null,
+    credit: String = "",
+    /** The caller's box already gives the margin and the rounded corners. */
+    inBox: Boolean = false,
+) {
     val measurer = rememberTextMeasurer()
     val cs = MaterialTheme.colorScheme
     val grid = cs.outlineVariant
@@ -174,20 +240,20 @@ private fun MapCanvas(all: List<MapPoint>, shown: List<MapPoint>, selected: Stri
     var box by remember { mutableStateOf(Size.Zero) }
     // The view also holds the coverage spots, so they are all on the map.
     val view = remember(all, spots, box) { makeView(all + spots.map { MapPoint("spot", "", PKind.NODE, it.latE6 / 1e6, it.lonE6 / 1e6) }, box.width, box.height) }
-    Canvas(
-        modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(cs.surfaceContainerHigh)
-            .onSizeChanged { box = Size(it.width.toFloat(), it.height.toFloat()) }
-            .pointerInput(shown, view) {
-                detectTapGestures { tap ->
-                    val near = shown.minByOrNull { hypot((view.x(it.lon) - tap.x).toDouble(), (view.y(it.lat) - tap.y).toDouble()) }
-                    val d = near?.let { hypot((view.x(it.lon) - tap.x).toDouble(), (view.y(it.lat) - tap.y).toDouble()) } ?: Double.MAX_VALUE
-                    onSelect(if (near != null && d < 40.dp.toPx()) near.id else null)
-                }
-            },
-    ) {
+    val frame = if (tiles != null) modifier
+    else (if (inBox) modifier else modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)))
+        .background(cs.surfaceContainerHigh)
+        .pointerInput(shown, view) {
+            detectTapGestures { tap ->
+                val near = shown.minByOrNull { hypot((view.x(it.lon) - tap.x).toDouble(), (view.y(it.lat) - tap.y).toDouble()) }
+                val d = near?.let { hypot((view.x(it.lon) - tap.x).toDouble(), (view.y(it.lat) - tap.y).toDouble()) } ?: Double.MAX_VALUE
+                onSelect(if (near != null && d < 40.dp.toPx()) near.id else null)
+            }
+        }
+    val place: Placement = if (tiles != null) placement(tiles) else view
+    Canvas(frame.onSizeChanged { box = Size(it.width.toFloat(), it.height.toFloat()) }) {
         // The grid: lines at whole steps, so a square is one step wide.
-        val stepPx = (view.step / view.kmPerPx).toFloat()
+        val stepPx = if (tiles != null) 0f else (view.step / view.kmPerPx).toFloat()
         if (stepPx > 4f) {
             val kx = 111.32 * cos(Math.toRadians(view.lat0))
             fun pm(v: Double, m: Double) = ((v % m) + m) % m
@@ -198,24 +264,29 @@ private fun MapCanvas(all: List<MapPoint>, shown: List<MapPoint>, selected: Stri
             var y = (((size.height / 2 + offY) % stepPx) + stepPx).toFloat() % stepPx
             while (y < size.height) { drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += stepPx }
         }
-        drawText(measurer, tr("Offline grid · 1 square ≈ {0}", kmText(view.step)), Offset(8.dp.toPx(), size.height - 18.dp.toPx()), small)
+        if (tiles == null) drawText(measurer, tr("Offline grid · 1 square ≈ {0}", kmText(view.step)), Offset(8.dp.toPx(), size.height - 18.dp.toPx()), small)
+        else if (credit.isNotEmpty()) {
+            val lay = measurer.measure(credit, small)
+            drawRect(cs.surface.copy(alpha = 0.8f), Offset(4.dp.toPx(), size.height - lay.size.height - 8.dp.toPx()), Size(lay.size.width + 8.dp.toPx(), lay.size.height + 4.dp.toPx()))
+            drawText(lay, topLeft = Offset(8.dp.toPx(), size.height - lay.size.height - 6.dp.toPx()))
+        }
         // Coverage: a dot per place where something was heard (green strong, amber weak, red barely), and the outline of the reach.
         if (spots.isNotEmpty()) {
             hull(spots).takeIf { it.size >= 3 }?.let { h ->
-                val path = androidx.compose.ui.graphics.Path().apply { h.forEachIndexed { i, sp -> val o = Offset(view.x(sp.lonE6 / 1e6), view.y(sp.latE6 / 1e6)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }; close() }
+                val path = androidx.compose.ui.graphics.Path().apply { h.forEachIndexed { i, sp -> val o = Offset(place.x(sp.lonE6 / 1e6), place.y(sp.latE6 / 1e6)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }; close() }
                 drawPath(path, primary.copy(alpha = 0.08f))
                 drawPath(path, primary, style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
             }
             for (sp in spots) {
                 val c = if (sp.snr >= 0) primary else if (sp.snr >= -10) amber else red
-                drawCircle(c.copy(alpha = 0.6f), 5.dp.toPx(), Offset(view.x(sp.lonE6 / 1e6), view.y(sp.latE6 / 1e6)))
+                drawCircle(c.copy(alpha = 0.6f), 5.dp.toPx(), Offset(place.x(sp.lonE6 / 1e6), place.y(sp.latE6 / 1e6)))
             }
         }
         // Dim the points the filter hides, draw the rest on top.
         val order = all.sortedBy { it.id == selected }
         for (p in order) {
             val on = p in shown
-            val c = Offset(view.x(p.lon), view.y(p.lat))
+            val c = Offset(place.x(p.lon), place.y(p.lat))
             val a = if (on) 1f else 0.18f
             val r = 7.dp.toPx() + if (p.id == selected) 3.dp.toPx() else 0f
             when (p.kind) {

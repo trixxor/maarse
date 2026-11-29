@@ -222,8 +222,21 @@ internal fun NodeSection(radioPart: Boolean = false) {
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
             if (r.values.any { it }) Node.updatePosition(ctx)
         }
-        Text("Shares the phone's location in announces. A server that shares its map can show your node on the public Denmark map, including over TCP. Choose a sharing precision to enable it.",
+        Text("Shares your position in announces: the radio's GPS when it has one, otherwise the phone's if you allow it below. A server that shares its map can show your node on the public Denmark map, including over TCP. Choose a sharing precision to enable it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        var phoneGps by remember { mutableStateOf(Node.prefs.usePhoneGps) }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Use the phone's GPS")
+                Text("When the radio has no position of its own: it has no GPS, or no radio is connected. Used for the map, sharing, coverage and the ping test.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(phoneGps, {
+                phoneGps = it
+                Node.setUsePhoneGps(it)
+                if (it && !Node.hasLocation(ctx)) ask.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            })
+        }
         if (sh == null) Text("Fetching…") else {
             PRECISION.forEachIndexed { i, p ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
@@ -235,7 +248,7 @@ internal fun NodeSection(radioPart: Boolean = false) {
                 }
             }
             if (sh.prec > 0) Text(
-                if (sh.lat == 0.0 && sh.lon == 0.0) "No position yet" + (if (!Node.hasLocation(ctx)) " — allow location for Må:rse" else " — waiting for the phone's location")
+                if (sh.lat == 0.0 && sh.lon == 0.0) "No position yet" + (if (!phoneGps) " — waiting for the radio's GPS" else if (!Node.hasLocation(ctx)) " — allow location for Må:rse" else " — waiting for the phone's location")
                 else "Shared: %.3f, %.3f (updated every 10 minutes)".format(sh.lat, sh.lon),
                 style = MaterialTheme.typography.bodySmall,
             )

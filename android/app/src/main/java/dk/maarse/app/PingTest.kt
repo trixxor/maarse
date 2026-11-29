@@ -122,7 +122,10 @@ object PingTest {
 
     private fun sendPing(r: Run, seq: Int, via: Int) {
         val req = Node.req()
-        val pos = position ?: lastKnown()
+        val own = position ?: lastKnown()
+        // The radio's GPS first; the phone's only if it may stand in.
+        val radio = if (r.withPosition) PositionSource.radio(Node.stats.value) else null
+        val pos = if (radio != null) Triple(radio.lat, radio.lon, 0) else own?.takeIf { Node.prefs.usePhoneGps }
         synchronized(lock) {
             reqs[req] = seq
             run.update { cur ->

@@ -193,6 +193,8 @@ class Prefs(ctx: Context) {
     var remoteKey: String get() = p.getString("remoteKey", "") ?: ""; set(v) = p.edit().putString("remoteKey", v).apply()
     /** Should the app connect at start (the user pressed Connect and not Disconnect)? */
     var running: Boolean get() = p.getBoolean("running", false); set(v) = p.edit().putBoolean("running", v).apply()
+    /** May the phone's GPS be used when the radio has no position (it has no GPS, or no radio is connected)? */
+    var usePhoneGps: Boolean get() = p.getBoolean("phoneGps", true); set(v) = p.edit().putBoolean("phoneGps", v).apply()
     var notifyMessages: Boolean get() = p.getBoolean("notifyMsg", true); set(v) = p.edit().putBoolean("notifyMsg", v).apply()
     /** MeshCore nodes in the node list outside their own filter. */
     var showMeshcoreNodes: Boolean get() = p.getBoolean("showMcNodes", true); set(v) = p.edit().putBoolean("showMcNodes", v).apply()

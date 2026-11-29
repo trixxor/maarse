@@ -45,6 +45,14 @@ host's web client (maarse-client, served by maarse-host), and the other way
 round, in the same piece of work, without being asked. Before reporting a
 feature as done, check both; say plainly if one side is not done.
 
+## Messages stay, also in the car
+
+Messaging is a core part of Må:rse on every surface. In the car (Android Auto)
+the message list, reading aloud, replying and quick replies stay in every
+build, including a public one. Never remove or hide messaging to satisfy a
+store rule or to simplify; if a rule stands in the way, say so and let the
+user decide.
+
 ## Documentation updates
 
 Apply the [documentation synchronization rule in AGENTS.md](AGENTS.md) whenever changing behavior, defaults, deployment, security, protocols or compatibility.

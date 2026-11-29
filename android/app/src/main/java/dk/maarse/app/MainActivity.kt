@@ -31,7 +31,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Node.appVisible = true
         Node.resume()
+    }
+
+    override fun onStop() {
+        Node.appVisible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

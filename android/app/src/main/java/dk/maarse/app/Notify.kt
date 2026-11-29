@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.app.NotificationCompat
 
 object Notify {
     const val CH_SERVICE = "service"
@@ -66,12 +67,15 @@ object Notify {
      */
     fun message(ctx: Context, conv: String, title: String, text: String, kind: String = "dm") {
         if (!allowed(ctx)) return
-        val tone = if (conv.startsWith("mc:")) "meshcore" else kind
-        val n = Notification.Builder(ctx, Sounds.channelFor(ctx, tone, Node.prefs.sound(tone)))
+        val meshcore = conv.startsWith("mc:")
+        val tone = if (meshcore) "meshcore" else kind
+        val n = NotificationCompat.Builder(ctx, Sounds.channelFor(ctx, tone, Node.prefs.sound(tone)))
             .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(open(ctx, conv)).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).build()
-        ctx.getSystemService(NotificationManager::class.java).notify(conv, 0, n)
+            .setContentIntent(open(ctx, conv)).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
+        // Må:rse chats are conversations that Android Auto can read aloud and answer; MeshCore ones are not yet.
+        if (meshcore) n.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        else CarActions.apply(ctx, n, conv, title, text, kind == "mention")
+        ctx.getSystemService(NotificationManager::class.java).notify(conv, 0, n.build())
     }
 
     fun cancel(ctx: Context, conv: String) {

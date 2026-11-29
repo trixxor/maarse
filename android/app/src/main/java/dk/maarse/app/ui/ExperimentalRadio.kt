@@ -80,6 +80,18 @@ fun GpsPage() {
     }
     val g = gps
     val state = g?.state ?: stats[105]
+    // The phone's own position, when the radio has none and the phone may stand in.
+    val phone = rememberPhonePosition()
+    if (state != 3 && phone != null) Card2(Modifier.padding(top = 4.dp)) {
+        Text("The phone's GPS", fontWeight = FontWeight.SemiBold)
+        Text("%.5f, %.5f".format(phone.latitude, phone.longitude), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(listOfNotNull(
+            if (phone.hasAccuracy()) "± %.0f m".format(phone.accuracy) else null,
+            if (phone.hasAltitude()) "%.0f m".format(phone.altitude) else null,
+            if (phone.hasSpeed()) "%.1f km/h".format(phone.speed * 3.6) else null,
+        ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("The radio has no position of its own", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Card2(Modifier.padding(top = 4.dp)) {
         if (state == null) {
             Text("No GPS reported", fontWeight = FontWeight.SemiBold)

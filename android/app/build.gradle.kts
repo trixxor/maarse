@@ -6,6 +6,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// A private test build (MAARSE_CAR_NAVIGATION=1) that registers the car screen as a navigation app: a map without
+// a panel, in the place of the car's navigation app. Google requires turn-by-turn directions for that, which Må:rse
+// does not give, so this build is not for release.
+val carNavigation = System.getenv("MAARSE_CAR_NAVIGATION") == "1"
+
 android {
     namespace = "dk.maarse.app"
     compileSdk = 35
@@ -17,6 +22,11 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "0.5.0"
+        buildConfigField("boolean", "CAR_NAVIGATION", "$carNavigation")
+        manifestPlaceholders["carCategory"] = "androidx.car.app.category." + if (carNavigation) "NAVIGATION" else "POI"
+        manifestPlaceholders["carTemplates"] = "androidx.car.app." + if (carNavigation) "NAVIGATION_TEMPLATES" else "MAP_TEMPLATES"
+        // The two processors maarse-host is built for; other libraries must not add more.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildTypes {
@@ -32,7 +42,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging { jniLibs { useLegacyPackaging = false } }
 }
 
@@ -59,10 +69,23 @@ val copyLanguages by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18n"))
 tasks.named("preBuild") { dependsOn(copyLanguages) }
 
+// The map's styles, fonts and symbols (shared with the web client) go into the app as assets/map.
+val copyMapFiles by tasks.registering(Copy::class) {
+    from(File(rootProject.projectDir.parentFile, "maarse-client/map")) { include("style-*.json", "fonts/**", "sprite/**", "LICENSE-*") }
+    into(layout.buildDirectory.dir("generated/map/map"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/map"))
+tasks.named("preBuild") { dependsOn(copyMapFiles) }
+
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(bom)
     implementation("androidx.core:core-ktx:1.15.0")
+    // Android Auto: the car screen (templated messaging needs car API level 7).
+    implementation("androidx.car.app:app:1.7.0")
+    implementation("androidx.car.app:app-projected:1.7.0")
+    // The map, online or from a downloaded file (PMTiles).
+    implementation("org.maplibre.gl:android-sdk:12.3.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.compose.ui:ui")
@@ -74,4 +97,6 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // Android's own JSON classes are empty stubs in unit tests.
+    testImplementation("org.json:json:20240303")
 }

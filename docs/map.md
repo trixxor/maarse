@@ -1,7 +1,9 @@
 # Offline map of Denmark
 
-Status: host side built and tested; the web client draws it (see below); not released, the `map-dk`
-release does not exist yet, and neither the web client nor the Android app draws the map from it yet.
+Status (2026-11-29): host side built and tested; the web client draws the map (see below). The `map-dk`
+release was published on 2026-11-29 (overview 22 MB, detailed 185 MB). The Android app draws the online map
+and downloads the file itself (verified with the overview on a phone); the app code is not released yet.
+The web client's download from this release has not been tried yet.
 
 The map is one free vector tile archive (Protomaps basemap, OpenStreetMap data) that the host keeps on disk
 and serves to the web client and the Android app. Once it is installed nothing needs the internet to draw
@@ -21,7 +23,7 @@ The attribution always matches the source in use. The node overlay is the same o
 
 The download panel lives in the Map tab (button "Use without internet", "Offline map" once a file is installed): installed level and size, Overview and Detailed with the real sizes (from `POST /api/map/check`), progress while downloading (polls `/api/map/status` every second), Cancel (resumes later), Delete, plain-language errors and the licences. The service worker caches the libraries, style, fonts and sprites under `/map/` in its own cache (`maarse-map-v1`) and never `denmark.pmtiles` (range responses) or `/api/`.
 
-Verified in headless Edge against a test host (light and dark; 1920x1080, 1280x800, 800x900, 390x844; no horizontal scroll): online map, installed file with the internet blocked (no external request), download, cancel, resume, delete, fallback grid without internet. The Android app does not do this yet.
+Verified in headless Edge against a test host (light and dark; 1920x1080, 1280x800, 800x900, 390x844; no horizontal scroll): online map, installed file with the internet blocked (no external request), download, cancel, resume, delete, fallback grid without internet. The Android app offers the same choices (its own download, `MapTiles.kt` and `OfflineMap.kt`).
 
 ## How it works
 
@@ -173,7 +175,7 @@ sprite and the `pmtiles://` source URL), and update the table above.
    `map-manifest.json` (name, bytes, sha256, bbox, minzoom, maxzoom, build date, OSM data date, attribution). The
    manifest is uploaded last. A host that is halfway through a download of the old file gets a checksum error,
    deletes it and downloads again.
-3. The workflow was written but never run. Its first run should be watched; the `pmtiles` download is pinned to
+3. First run: 2026-11-29, successful. The `pmtiles` download is pinned to
    v1.31.2 with the SHA-256 that GitHub reports for the Linux archive (Protomaps publishes no checksum file).
 
 Run it a few times a year; roads and towns change slowly.

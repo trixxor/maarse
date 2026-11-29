@@ -100,6 +100,8 @@ object Node : LinkListener {
     val traceRtt = MutableStateFlow<Map<String, Long>>(emptyMap())
     /** The conversation on screen (no notification for it). */
     var openConv: String? = null
+    /** Is the app on the phone's screen? A chat left open on a phone that was put away is not "on screen". */
+    var appVisible = false
     /** History kept by the host (phone node or remote host). */
     var hostHistory = false; private set
     private val _status = MutableStateFlow("")
@@ -113,6 +115,7 @@ object Node : LinkListener {
         db = Db(app)
         prefs = Prefs(app)
         History.init(app)
+        OfflineMap.init(app)
         SweepStore.init(app)
         nicknames.value = prefs.nicknames
         keys.value = prefs.keys
@@ -185,6 +188,8 @@ object Node : LinkListener {
         main.removeCallbacks(retry)
         main.removeCallbacks(poll)
         link?.let { link = null; it.close() }
+        stats.update { PositionSource.forget(it) }
+        gps.value = null
         me.value = null
         admins.value = null
         blePin.value = null
@@ -294,6 +299,8 @@ object Node : LinkListener {
     override fun onClosed(link: Link, why: String) {
         if (link !== this.link) return
         this.link = null
+        stats.update { PositionSource.forget(it) }
+        gps.value = null
         me.value = null
         admins.value = null
         blePin.value = null
@@ -343,6 +350,12 @@ object Node : LinkListener {
         val r = req()
         pending[r] = row
         send(if (k == "ch") Cmd.sendChannel(r, a, t) else Cmd.sendDirect(r, a, t))
+    }
+
+    /** A reply from a notification or the car: split to fit the message size, sent, and the conversation marked read. */
+    fun reply(conv: String, text: String) {
+        CarInbox.splitReply(text, maxText(conv)).forEach { sendText(conv, it) }
+        markRead(conv)
     }
 
     /** Messages written while offline go out once there is a way. */
@@ -399,20 +412,44 @@ object Node : LinkListener {
         send(Cmd.getSharing())
     }
 
-    /** The phone's location to the node (only while sharing is on). */
+    /** Whether the phone's GPS may stand in for a radio without a position; see [PositionSource]. */
+    fun setUsePhoneGps(on: Boolean) {
+        prefs.usePhoneGps = on
+        if (on) updatePosition()
+    }
+
+    /**
+     * Our position to the node (only while sharing is on): the radio's GPS when it has one, otherwise the phone's
+     * if the person allows it.
+     */
     @android.annotation.SuppressLint("MissingPermission")
     fun updatePosition(ctx: Context = app) {
         val sh = sharing.value ?: return
-        if (sh.prec == 0 || !hasLocation(ctx)) return
+        if (sh.prec == 0) return
         // A fixed node keeps the position its owner set for the site.
         if ((site.value?.heightDm ?: 0) > 0) return
+        val radio = PositionSource.radio(stats.value)
+        if (radio != null) {
+            // A radio that is the node uses its own fix. A phone node has to be told it.
+            if (prefs.mode == Mode.BLE) return
+            lastPosition = System.currentTimeMillis()
+            positionRequest++
+            val lat = (radio.lat * 1e7).toInt()
+            val lon = (radio.lon * 1e7).toInt()
+            if (lat != (sh.lat * 1e7).toInt() || lon != (sh.lon * 1e7).toInt()) {
+                send(Cmd.setSharing(sh.prec, lat, lon, sh.telemetry))
+                send(Cmd.getSharing())
+            }
+            return
+        }
+        if (!prefs.usePhoneGps || !hasLocation(ctx)) return
         lastPosition = System.currentTimeMillis()
         val request = ++positionRequest
         val lm = ctx.getSystemService(android.location.LocationManager::class.java)
         val use = { l: android.location.Location? ->
             if (l != null) main.post {
                 val cur = sharing.value ?: return@post
-                if (request != positionRequest || cur.prec == 0) return@post
+                if (request != positionRequest || cur.prec == 0 || !prefs.usePhoneGps) return@post
                 val lat = (l.latitude * 1e7).toInt()
                 val lon = (l.longitude * 1e7).toInt()
                 if (lat == (cur.lat * 1e7).toInt() && lon == (cur.lon * 1e7).toInt()) return@post
@@ -551,7 +588,7 @@ object Node : LinkListener {
                 db.setFile(f.row, file.path, f.mime, label)
                 bump()
                 val conv = "dm:${f.from}"
-                if (openConv != conv) {
+                if (!CarInbox.inView(openConv, conv, appVisible)) {
                     unread.update { it + (conv to (it[conv] ?: 0) + 1) }
                     if (prefs.notifyMessages) Notify.message(app, conv, label(f.from), label)
                 }
@@ -1055,7 +1092,7 @@ object Node : LinkListener {
     private fun incoming(conv: String, from: String, text: String, hops: Int, notifyTitle: String) {
         db.insert(Msg(0, conv, false, from, text, System.currentTimeMillis(), "", 0, hops))
         bump()
-        if (openConv != conv) {
+        if (!CarInbox.inView(openConv, conv, appVisible)) {
             unread.update { it + (conv to (it[conv] ?: 0) + 1) }
             val ch = conv.startsWith("ch:")
             // Being mentioned always notifies, also when channel notifications are off.
@@ -1154,13 +1191,7 @@ object Node : LinkListener {
             }
             is Ev.Channel -> incoming("ch:${ev.channel}", ev.from, ev.text, ev.hops,
                 "#${channels.value[ev.channel] ?: "channel"} · ${label(ev.from)}")
-            is Ev.Stats -> stats.update { old ->
-                // The firmware sends two frames (the first is full): merge by key.
-                val fresh = ev.items.any { it.first == 1 }
-                val m = if (fresh) old.filterKeys { it in 60..70 || it >= 93 }.toMutableMap() else old.toMutableMap()
-                ev.items.forEach { (k, v) -> m[k] = v }
-                m
-            }.also { updateOffline(); History.onStats(stats.value) }
+            is Ev.Stats -> stats.update { PositionSource.mergeStats(it, ev.items) }.also { updateOffline(); History.onStats(stats.value) }
             is Ev.Gps -> gps.value = ev.info
             is Ev.Sweep -> addSweep(ev)
             is Ev.SweepRecState -> RadioRec.onState("", ev)
@@ -1186,7 +1217,7 @@ object Node : LinkListener {
                 if (ev.prec > 0 && previous?.prec != ev.prec) updatePosition()
             }
             is Ev.Site -> site.value = ev
-            is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) History.onNeighbours(neighbors.value) }
+            is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) { History.onNeighbours(neighbors.value); Mapping.onNeighbours(neighbors.value) } }
             is Ev.Trace -> if (!PingTest.onTrace(ev)) {
                 traceSent.remove(ev.dest)?.let { t -> traceRtt.update { m -> m + (ev.dest to (System.currentTimeMillis() - t)) } }
                 traces.update { (listOf(ev) + it).take(10) }

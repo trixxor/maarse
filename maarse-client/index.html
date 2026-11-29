@@ -2302,7 +2302,8 @@ function onEvent(ev) {
       // The firmware sends two frames (the first is full): merge by key.
       const fresh = ev.items.some(([k]) => k === 1);
       const m = new Map(fresh ? [] : (state.stats || []).map(([k, v]) => [k, v]));
-      if (fresh && state.stats) for (const [k, v] of state.stats) if (k >= 60 && k <= 70 || k >= 93) m.set(k, v);
+      // The radio's position (116, 117) comes in a later frame and only while it has a fix: do not keep the old one.
+      if (fresh && state.stats) for (const [k, v] of state.stats) if (k >= 60 && k <= 70 || k >= 93 && k !== 116 && k !== 117) m.set(k, v);
       for (const [k, v] of ev.items) m.set(k, v);
       state.stats = [...m.entries()].sort((a, b) => a[0] - b[0]);
     }
@@ -2522,6 +2523,8 @@ function onBytes(b) { for (const f of decoder.push(b)) onEvent(decodeEvent(f)); 
 // WebSocket to maarse-host: reconnect by ourselves if the host restarts.
 let wsRetry = null;
 function onClose() {
+  if (state.stats) state.stats = state.stats.filter(([k]) => k !== 116 && k !== 117);
+  devGps.sent = 0;
   if (!transport) return;
   const wasWs = transport instanceof WsTransport;
   if (wasWs && !transport.up) return; // the attempt failed; connect() cleans up
@@ -3898,7 +3901,10 @@ function renderDiag(box) {
   };
   const r1 = el("div", { className: "row" }); r1.style.marginTop = "8px"; r1.append(ps, lat, lon, geo);
   const lbl = el("label"); lbl.style.display = "block"; lbl.style.marginTop = "6px"; lbl.append(tel, " Share telemetry (battery, uptime, energy status)");
-  sw.append(r1, lbl, save);
+  const dev = el("input", { type: "checkbox" }); dev.checked = devGpsOn();
+  dev.onchange = () => { store.set("device-gps", dev.checked); devGps.sent = 0; devGpsApply(); };
+  const dl = el("label"); dl.style.display = "block"; dl.style.marginTop = "6px"; dl.append(dev, " Use this device's position when the radio has none");
+  sw.append(r1, lbl, dl, el("p", { className: "fine", textContent: "For the map and for sharing: when the radio has no GPS, or no radio is connected. The browser asks for permission." }), save);
 
   // Site of a fixed node
   const stw = sec("Site — for a fixed node", "For a radio or host on a roof or mast. Sent in the announces, so maps and coverage pictures use the real antenna height, gain and power. " +
@@ -9988,17 +9994,44 @@ function decorateHead() {
   renderDetail();
 }
 
+// ---------- this device's position, standing in for a radio without GPS (a choice) ----------
+const devGps = { watch: null, pos: null, sent: 0 };
+const devGpsOn = () => store.get("device-gps", false) === true;
+const radioHasFix = () => { const a = statValue(116), b = statValue(117); return a !== undefined && b !== undefined && !!(a || b); };
+// Starts or stops watching, as chosen. While watching, our shared position follows (at most every 10 minutes).
+function devGpsApply() {
+  if (devGpsOn() && devGps.watch === null && navigator.geolocation) {
+    devGps.watch = navigator.geolocation.watchPosition(
+      p => { devGps.pos = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; devGpsShare(); if (state.view === "map") paintMap(); },
+      e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 10000 });
+  } else if (!devGpsOn() && devGps.watch !== null) {
+    navigator.geolocation.clearWatch(devGps.watch);
+    devGps.watch = null; devGps.pos = null;
+    if (state.view === "map") paintMap();
+  }
+}
+function devGpsShare() {
+  const sh = state.sharing, p = devGps.pos;
+  // Only our own node, only while sharing is on, not for a fixed node, and never over a radio's own fix.
+  if (!sh || !sh.prec || !p || !transport || state.target || radioHasFix() || (state.site && state.site.heightDm) || Date.now() - devGps.sent < 600000) return;
+  devGps.sent = Date.now();
+  transport.send(Cmd.setSharing(sh.prec, Math.round(p.lat * 1e7), Math.round(p.lon * 1e7), sh.telemetry));
+  transport.send(Cmd.getSharing());
+}
+
 // ---------- map: an offline grid, no tiles and no internet ----------
 // Nodes that share a position in their announce are drawn: dot = person, rounded square = repeater or backbone, grey dot = unknown kind, teal square = sensor
 // (red ring = alarm, amber = quiet). Positions are rounded by their owners (10 km or 1 km), shown as a faint circle.
 const MAPV = { cx: 0, cy: 0, s: 3, fitted: false };
 const kmOf = (lat, lon, lat0) => ({ x: (lon) * 111.32 * Math.cos(lat0 * Math.PI / 180), y: -lat * 110.57 });
 function mapPoints() {
+  devGpsApply();
   const pts = [];
   const sh = state.sharing;
   const glat = statValue(116), glon = statValue(117);
   // A GPS fix from the radio is exact: it wins over the rounded shared position.
   if (glat !== undefined && glon !== undefined && (glat || glon)) pts.push({ id: "me", name: "You (GPS)", kind: "Me", lat: glat / 1e7, lon: glon / 1e7, prec: 3 });
+  else if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) pts.push({ id: "me", name: "You (this device)", kind: "Me", lat: devGps.pos.lat, lon: devGps.pos.lon, prec: 3 });
   else if (sh && sh.prec > 0 && (sh.lat || sh.lon)) pts.push({ id: "me", name: "You", kind: "Me", lat: sh.lat, lon: sh.lon, prec: sh.prec });
   for (const k of state.nodeInfo.values()) {
     if (!k.position) continue;

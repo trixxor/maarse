@@ -124,8 +124,21 @@ object History {
         }
     }
 
-    /** The phone's position if a fix is known and recent (2 minutes), else null. Needs the location permission. */
+    /** One coverage spot from coverage mapping. */
+    fun add(s: Spot) {
+        if (!::app.isInitialized) return
+        spots.value = spots.value + s
+        runCatching { file("history-spots.txt").appendText("${s.t},${s.latE6},${s.lonE6},${s.snr}\n") }
+        trimIfDue(s.t)
+    }
+
+    /**
+     * Where we are: the radio's GPS, otherwise the phone's (if the person allows it) when a fix is known and recent
+     * (2 minutes). Null without either.
+     */
     private fun location(): Pair<Double, Double>? {
+        PositionSource.radio(Node.stats.value)?.let { return it.lat to it.lon }
+        if (!Node.prefs.usePhoneGps) return null
         if (app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
         val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager

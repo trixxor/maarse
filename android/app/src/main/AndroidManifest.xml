@@ -14,6 +14,8 @@
     <!-- Keeps the connection and the phone node running with the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Coverage mapping while driving: the position also while another app is on the screen. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Voice messages and calls. -->
@@ -22,6 +24,10 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Sharing a position: the phone's location. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- The car screen: a map template, drawn by the app on the car's surface. -->
+    <uses-permission android:name="${carTemplates}" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
@@ -54,10 +60,30 @@
         <service
             android:name=".NodeService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|location">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the link to the user's own mesh radio node so messages and emergency alerts arrive" />
         </service>
+
+        <!-- Android Auto: message notifications (reply, mark as read) and Må:rse's car screen (a map). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="7" />
+        <service
+            android:name=".MaarseCarService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="${carCategory}" />
+                <category android:name="androidx.car.app.category.MESSAGING" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".CarActionService"
+            android:exported="false" />
 
         <!-- maarse-host in a process of its own: its exit ends only that process. -->
         <service

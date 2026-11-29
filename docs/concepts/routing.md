@@ -36,6 +36,7 @@ end-to-end acknowledgement, which is the "delivered" mark the user sees.
 | A repeater's next hop stops answering | The repeater sends straight to a node further along the path, cutting out the dead hop, and remembers it for 5 minutes | [5.7](../protocol-spec.md#57-local-repair) |
 | Nobody can reach the recipient at all | A relay may carry the message and hand it on when it meets someone ([Post offices and carry](post-offices-and-carry.md)) | [5.10](../protocol-spec.md#510-store-carry-forward-and-the-delivered-notice) |
 | Route longer than 12 hops | An anchor splits it at the host, so each side may be 12 hops | [5.8](../protocol-spec.md#58-anchors-paths-beyond-12-hops) |
+| A message is lost beyond an anchor | The anchor passes the sender's resends on, with limits against loops (source after 0.9.14, not yet released; tested only automatically) | [5.8](../protocol-spec.md#58-anchors-paths-beyond-12-hops) |
 
 ## Roles
 

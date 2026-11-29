@@ -412,13 +412,23 @@ announce, probe) are not forwarded; at `Critical` nothing is forwarded.
    reverse of the chosen trail, payload `count (1) | trail (count × u16 BE)`
    (the forward path).
 5. The sender recognises the token (or one of its last two older tokens),
-   stores the forward path as the route, acknowledges any included message,
-   and sends queued messages along the route.
+   stores the forward path as the route, and sends queued messages along the
+   route. The reply counts as the acknowledgement only of the message that the
+   request with **that token** carried (source after 0.9.14, not yet released;
+   before, a late reply to an older or bare request could confirm a message it
+   never carried). A sender that no longer remembers which message an older
+   token carried (another message has been carried since) counts none and sends
+   the queued message along the route instead.
 
 Retries: an unanswered request is repeated after `PATH_RETRY_MS` = 20 000 ms
 with a new token (last token byte + 1), up to `PATH_RETRIES` = 2 times. A late
 reply to an older token is still accepted. After the last retry, queued
-messages are dropped (or carried, 5.10).
+messages are dropped (or carried, 5.10). At most `MAX_PENDING` = 8 searches
+are open. A new one replaces a search that no queued message waits for; if all
+are waited for, the new one is not started (source after 0.9.14; before, the
+oldest was dropped and its queued message stayed in the queue unsent). An
+acknowledgement that arrives while a resend of the same message still waits for
+a route removes that copy, and the search if nothing else waits for it.
 
 ### 5.3 Floods
 
@@ -500,6 +510,11 @@ reaches it (also repeats, because the first ack may have been lost) with an
 `Ack`: destination = `ack_token(packet_id)`, path = reverse of the received
 path. `Datagram` is never acknowledged end to end.
 
+The `Ack` of a repeated message is usually byte for byte the same as the first
+one. It counts whenever the sender is waiting for that message again (source
+after 0.9.14; before, a sender that had already seen those bytes ignored them,
+so the same long message could be delivered over and over and never confirmed).
+
 **Delivery proof** (2026-11-27). The token above can be computed
 by anyone who heard the message, so it proves nothing. A recipient therefore
 acknowledges a `Data` message only after it has opened it, and adds a proof:
@@ -521,6 +536,10 @@ Only the sender and the recipient can compute it. It is carried as
 A sender whose recipient announces `CAP_PROOF` counts nothing else as
 delivered: an acknowledgement without the right proof is ignored, so the
 retries and the post office go on. For other recipients nothing changes.
+The router keeps the expected proof with the message for as long as it waits
+for a route, for its acknowledgement or is carried (source after 0.9.14;
+releases up to 0.9.14 remember only the last 16, and with more messages
+outstanding accept an acknowledgement without proof for the older ones).
 Repeaters pass the bytes on unread. A repeated copy of an opened message gets
 the same answer. A message the recipient cannot open is not acknowledged and
 gets no path reply, also for senders without proofs; a message from a sender
@@ -569,6 +588,8 @@ again, and the receiver read the earlier stamps as content (stored mail that
 could not be opened, extra items in a mail bundle). The fix is in the source
 after 0.9.14 and is not yet part of a release; a receiver cannot repair what an
 older sender adds, so every sender of deposits has to be updated.
+An acknowledgement of an earlier copy still counts while the resend is looking
+for a route; the resend is then dropped (5.2).
 A node marked `mobile` ignores routes older than `MOBILE_ROUTE_MS` = 300 000 ms.
 
 ### 5.7 Local repair
@@ -608,6 +629,27 @@ its own route to the destination; the anchor remembers
 `(ack_token(id), reverse of the received path)` and relays the `Ack` back.
 Several anchors in a row work the same way, up to `MAX_HOPS` in total.
 
+**Resends through an anchor** (source after 0.9.14, not yet released). A packet
+with the same ID as one the anchor has forwarded is the sender's resend (5.6).
+The anchor forwards it again, and passes one `Ack` back for each time it
+forwarded the packet, also when the bytes are the same as an earlier one. To
+limit forwarding loops it forwards a copy only if
+
+* it still remembers the leg (16 at most; a full table drops an expired leg
+  first, then one already answered, then the oldest);
+* at least three quarters of `ack_timeout_ms` (15 s by default) have passed
+  since it last forwarded the packet;
+* it has forwarded fewer than `ANCHOR_REPEATS` = 8 further copies; and
+* the copy is not its own onward transmission heard again.
+
+These limits hold while the anchor's duplicate filter remembers the packet ID.
+A copy that arrives after the filter has forgotten it is forwarded like a new
+packet, and the count of further copies starts anew, so the limits do not end
+every possible loop.
+
+Anchors from releases up to 0.9.14 drop every resend, so every anchor on the
+way has to be updated.
+
 ### 5.9 Edge bridge
 
 Purpose: a relay that hears a repeater is often its group's only way into the
@@ -629,7 +671,16 @@ Enabled when `carry_copies > 0` (firmware: relays with 4 copies; off
 elsewhere). A `Data` message the router gives up on (path request failed, or
 no ack after all retries) is carried with `carry_copies` tokens
 ("binary spray and wait"), for `CARRY_TTL_MS` = 30 min, at most `CARRY_MAX` = 8
-messages.
+messages. When that time is over the message is given up: copies waiting for a
+route are dropped and it is not resent or carried again, while an
+acknowledgement of a copy already on its way still counts (source after
+0.9.14; before, an attempt that failed after the expiry started a new 30
+minutes). A message pushed out because the carry store is full is not covered
+by this and may be taken again with a new lifetime. Only the carrier's own
+attempts are bound by the time: when the application sends the same bytes of a
+message that is still carried, that is a new send, with its own resends, and the
+carried copy gets `carry_copies` tokens (if it had fewer) and a new lifetime
+from then.
 
 Every `CARRY_EVERY_MS` = 5 s the carrier looks at neighbours heard within
 `CARRY_FRESH_MS` = 30 s (at most two handoffs/notices per step):

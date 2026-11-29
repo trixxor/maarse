@@ -22,7 +22,11 @@ only 30-40 messages for everyone in range.
 holds the message may carry it physically: a hiker's relay hands copies to
 people it meets, and a copy that reaches the destination is delivered as an
 ordinary message. This is "binary spray and wait": a limited number of copies
-(4 for relays), a lifetime of 30 minutes, at most 8 carried messages.
+(4 for relays), a lifetime of 30 minutes, at most 8 carried messages. After the
+30 minutes the carrier gives the message up (releases up to 0.9.14 could start
+the time anew; the fix is in the source and not yet released). If the
+application sends the same message again while it is carried, the 30 minutes
+start from that send.
 
 The **delivered notice** closes the loop: when the destination gets a carried
 copy it sends a short 18-byte notice, and carriers that hear it delete their

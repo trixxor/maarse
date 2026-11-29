@@ -255,6 +255,10 @@ const MAX_ANCHORED: usize = 16;
 /// How long a leg is remembered by the anchor (ms): long enough for reply and
 /// acknowledgement, even over many hops.
 pub const ANCHOR_TTL_MS: u64 = 120_000;
+/// How often an anchor forwards copies of one message again (end-to-end
+/// resends) while its duplicate filter remembers the message. This limits a
+/// forwarding loop; the count starts anew once the filter has forgotten it.
+const ANCHOR_REPEATS: u8 = 8;
 /// How fresh a route's last acknowledgement must be for an anchor to answer
 /// a path request with it.
 pub const PROXY_ROUTE_MS: u64 = 300_000;
@@ -384,12 +388,16 @@ pub enum SendError {
 
 struct PendingRequest {
     token: Address,
-    /// Tokens from earlier attempts: a late reply to them still counts.
-    old_tokens: heapless::Vec<Address, 2>,
+    /// Tokens from earlier attempts, a late reply to them still counts, and
+    /// whether each of those attempts carried `carried`.
+    old_tokens: heapless::Vec<(Address, bool), 2>,
     target: Address,
     /// Message that was sent along in the request (like MeshCore: the first
     /// message is flooded, and the reply is both route and acknowledgement).
+    /// The last one any attempt carried.
     carried: Option<u64>,
+    /// The latest attempt (`token`) carried it.
+    carries: bool,
     /// This attempt was a ring-limited search (the next is not, and does not
     /// count as a retry).
     ringed: bool,
@@ -430,6 +438,11 @@ struct Anchored {
     /// A message we forwarded along our own route (not a request leg): if
     /// no ack comes back before `until_ms`, that route is dropped.
     forward: bool,
+    /// Nothing more is passed back (until a copy of the message is forwarded
+    /// again): the acknowledgement went back, or none came in time.
+    done: bool,
+    /// Copies of the message we have forwarded again (see `ANCHOR_REPEATS`).
+    repeats: u8,
 }
 
 struct Owed {
@@ -444,13 +457,16 @@ struct Owed {
 }
 
 struct AwaitAck {
-    token: Address,
     msg_id: u64,
     ptype: PacketType,
     dest: Address,
     payload: Buf,
     sent_ms: u64,
     tries: u8,
+    /// Counts as delivered only with this (see [`Router::expect_proof`]).
+    proof: Option<Proof>,
+    /// We carried it and that time is over: it is not carried again.
+    expired: bool,
 }
 
 /// A source-routed packet we have sent, where we listen for the next
@@ -485,8 +501,9 @@ pub type Proof = [u8; PROOF_LEN];
 /// The recipient's signature on a mail bundle (Ed25519).
 pub const SIGNATURE_LEN: usize = 64;
 pub type Signature = [u8; SIGNATURE_LEN];
-/// Messages we know the proof for and still wait for.
-const MAX_EXPECT: usize = 16;
+/// Proofs kept for messages that wait for a route or are carried (one that is
+/// awaiting its acknowledgement keeps its own): room for all of them.
+const MAX_EXPECT: usize = MAX_QUEUE + CARRY_CAP;
 /// Messages to us that the app has not answered, or may be asked about again.
 const MAX_OWED: usize = 8;
 /// Bundles waiting for the app's signature, and signatures kept to answer a
@@ -572,7 +589,8 @@ pub struct Router<const R: usize, const D: usize> {
     pending: heapless::Vec<PendingRequest, MAX_PENDING>,
     queue: heapless::Vec<Queued, MAX_QUEUE>,
     awaiting: heapless::Vec<AwaitAck, MAX_AWAIT>,
-    /// Proofs expected for messages we sent (oldest first).
+    /// Proofs expected for messages we sent that are not awaiting (oldest
+    /// first, see `MAX_EXPECT`).
     expected: heapless::Vec<(u64, Proof), MAX_EXPECT>,
     /// Messages to us waiting for the app (see [`Router::app_acks`]).
     owed: heapless::Vec<Owed, MAX_OWED>,
@@ -1515,8 +1533,8 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 continue;
             }
             if self.awaiting[i].tries >= E2E_RETRIES {
-                let a = self.awaiting.remove(i);
-                if a.ptype == PacketType::Data {
+                let a = self.stop_awaiting(i);
+                if a.ptype == PacketType::Data && !a.expired {
                     self.start_carry(a.dest, &a.payload, now_ms);
                 }
                 continue;
@@ -1527,7 +1545,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
             let (ptype, dest, payload, msg_id, tries) =
                 (a.ptype, a.dest, a.payload.clone(), a.msg_id, a.tries);
             self.routes.remove(&dest);
-            self.pending.retain(|p| p.target != dest);
+            // A new search, unless the queue has no room for the message: then
+            // the messages already queued keep the one they have.
+            if !self.queue.is_full() || self.queue.iter().any(|q| q.dest == dest && q.ptype == ptype && q.payload == payload) {
+                self.pending.retain(|p| p.target != dest);
+            }
             let mut token = [0u8; 16];
             token[..8].copy_from_slice(&(msg_id ^ now_ms.rotate_left(17)).to_le_bytes());
             token[8] = tries;
@@ -1549,7 +1571,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             let p = self.pending.swap_remove(i);
             if !p.sent {
                 // Held back by the quota: send it now with the same token.
-                self.emit_request(p.target, p.token, p.old_tokens.clone(), now_ms, p.tries, &mut out);
+                self.emit_request(p.target, p.token, p.old_tokens.clone(), p.carried, now_ms, p.tries, &mut out);
                 continue;
             }
             if p.tries >= PATH_RETRIES {
@@ -1561,9 +1583,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     let _ = carry.push(q.payload.clone());
                 }
                 self.queue.retain(|q| q.dest != p.target);
-                self.awaiting.retain(|a| a.dest != p.target);
                 for m in carry {
                     self.start_carry(p.target, &m, now_ms);
+                }
+                while let Some(i) = self.awaiting.iter().position(|a| a.dest == p.target) {
+                    self.stop_awaiting(i);
                 }
                 continue;
             }
@@ -1573,11 +1597,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
             if old.is_full() {
                 old.remove(0);
             }
-            let _ = old.push(p.token);
+            let _ = old.push((p.token, p.carries));
             // A ring search that found nothing: now everywhere, and it does
             // not count as one of the retries.
             let tries = if p.ringed { p.tries } else { p.tries + 1 };
-            self.emit_request(p.target, token, old, now_ms, tries, &mut out);
+            self.emit_request(p.target, token, old, p.carried, now_ms, tries, &mut out);
         }
         let mut i = 0;
         while i < self.forwards.len() {
@@ -1646,12 +1670,25 @@ impl<const R: usize, const D: usize> Router<R, D> {
         } else {
             payload
         };
-        self.send_stamped(ptype, dest, payload, req_token, now_ms)
+        let (msg_id, out) = self.send_stamped(ptype, dest, payload, req_token, now_ms)?;
+        // The application sends a message we carry: a new send of its own,
+        // with its resends and a new carry time, so that the end of the old
+        // time does not drop it.
+        if let Some(c) = self.carried.iter_mut().find(|c| c.id == msg_id) {
+            c.until_ms = c.until_ms.max(now_ms + self.carry_ttl_ms);
+            c.tokens = c.tokens.max(self.carry_copies);
+            c.own = true;
+            if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == msg_id) {
+                a.tries = 0;
+            }
+        }
+        Ok((msg_id, out))
     }
 
     /// `send_typed` for a payload that is complete, with its stamp if the type
     /// has one. A resend uses it: the bytes, and so the message ID the
-    /// acknowledgement names, must be those of the first send.
+    /// acknowledgement names, must be those of the first send. Routing a
+    /// carried message uses it too: that does not renew its carry time.
     fn send_stamped(
         &mut self,
         ptype: PacketType,
@@ -1841,6 +1878,21 @@ impl<const R: usize, const D: usize> Router<R, D> {
 
     /// Hands carried messages to neighbours heard recently.
     fn carry_step(&mut self, now_ms: u64, out: &mut Actions) {
+        // A message whose carry time is over is given up: nothing sends it
+        // again, which would start the time anew. An acknowledgement of a copy
+        // already on its way still counts.
+        for i in 0..self.carried.len() {
+            let c = &self.carried[i];
+            if c.until_ms > now_ms {
+                continue;
+            }
+            let (dest, id) = (c.dest, c.id);
+            self.drop_unsent(dest, id);
+            if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == id) {
+                a.tries = E2E_RETRIES;
+                a.expired = true;
+            }
+        }
         self.carried.retain(|c| c.until_ms > now_ms);
         self.carry_done.retain(|d| d.until_ms > now_ms);
         let here: heapless::Vec<PathId, 32> = self
@@ -1869,7 +1921,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 let mut token = [0u8; 16];
                 token[..8].copy_from_slice(&(id ^ now_ms.rotate_left(29)).to_le_bytes());
                 token[8] = 0xCA;
-                if let Ok((_, more)) = self.send_typed(PacketType::Data, dest, &payload, token, now_ms) {
+                if let Ok((_, more)) = self.send_stamped(PacketType::Data, dest, &payload, token, now_ms) {
                     for m in more {
                         let _ = out.push(m);
                     }
@@ -1905,7 +1957,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 token[..8].copy_from_slice(&(id ^ now_ms.rotate_left(31)).to_le_bytes());
                 token[8] = 0xCB;
                 self.stats.carry_rerouted += 1;
-                if let Ok((_, more)) = self.send_typed(PacketType::Data, dest, &payload, token, now_ms) {
+                if let Ok((_, more)) = self.send_stamped(PacketType::Data, dest, &payload, token, now_ms) {
                     for m in more {
                         let _ = out.push(m);
                     }
@@ -2094,6 +2146,8 @@ impl<const R: usize, const D: usize> Router<R, D> {
         }
         let c = self.carried.swap_remove(i);
         if c.own && relay {
+            self.awaiting.retain(|a| a.msg_id != id);
+            self.drop_unsent(c.dest, id);
             let _ = out.push(Action::CarryAcked { msg_id: id });
         }
         if self.carry_done.is_full() {
@@ -2148,8 +2202,25 @@ impl<const R: usize, const D: usize> Router<R, D> {
         };
         let a = self.awaiting.remove(i);
         self.routes.confirm(&a.dest, now_ms);
+        self.drop_unsent(a.dest, msg_id);
         let _ = out.push(Action::Acked { msg_id });
         out
+    }
+
+    /// Message `msg_id` to `dest` is not to be sent any more (delivered, or no
+    /// longer carried): a copy waiting for a route is dropped, and the search
+    /// for the route if nothing else waits for it.
+    fn drop_unsent(&mut self, dest: Address, msg_id: u64) {
+        for p in self.pending.iter_mut().filter(|p| p.carried == Some(msg_id)) {
+            p.carried = None;
+        }
+        // The queue never holds the same message twice.
+        let copy = self.queue.iter().position(|q| q.dest == dest && packet_id(q.ptype, &q.dest, &q.payload) == msg_id);
+        let Some(i) = copy else { return };
+        self.queue.remove(i);
+        if !self.queue.iter().any(|q| q.dest == dest) && !self.traces.iter().any(|t| t.0 == dest && !t.2) {
+            self.pending.retain(|p| p.target != dest);
+        }
     }
 
     /// Message `msg_id` has been left at a post office, which delivers it
@@ -2178,14 +2249,42 @@ impl<const R: usize, const D: usize> Router<R, D> {
     /// only with `proof`. Call it right after sending.
     pub fn expect_proof(&mut self, msg_id: u64, proof: Proof) {
         self.expected.retain(|(id, _)| *id != msg_id);
+        match self.awaiting.iter_mut().find(|a| a.msg_id == msg_id) {
+            Some(a) => a.proof = Some(proof),
+            None => self.keep_proof(msg_id, proof),
+        }
+    }
+
+    /// Keeps the proof of a message that is not awaiting. When full, one for a
+    /// message that is neither queued nor carried makes room.
+    fn keep_proof(&mut self, msg_id: u64, proof: Proof) {
         if self.expected.is_full() {
-            self.expected.remove(0);
+            let queued = |id| self.queue.iter().any(|q| packet_id(q.ptype, &q.dest, &q.payload) == id);
+            let i = self
+                .expected
+                .iter()
+                .position(|&(id, _)| !queued(id) && !self.carried.iter().any(|c| c.id == id))
+                .unwrap_or(0);
+            self.expected.remove(i);
         }
         let _ = self.expected.push((msg_id, proof));
     }
 
+    /// Stops awaiting entry `i` without a delivery: the message may still be
+    /// queued or carried, so its proof is kept.
+    fn stop_awaiting(&mut self, i: usize) -> AwaitAck {
+        let a = self.awaiting.remove(i);
+        if let Some(proof) = a.proof {
+            self.keep_proof(a.msg_id, proof);
+        }
+        a
+    }
+
     /// Does an acknowledgement of `msg_id` with the bytes `got` count?
     fn proven(&mut self, msg_id: u64, got: &[u8]) -> bool {
+        if let Some(proof) = self.awaiting.iter().find(|a| a.msg_id == msg_id).and_then(|a| a.proof) {
+            return proof == got;
+        }
         let Some(i) = self.expected.iter().position(|(id, _)| *id == msg_id) else {
             return true;
         };
@@ -2258,16 +2357,24 @@ impl<const R: usize, const D: usize> Router<R, D> {
 
     fn request_path(&mut self, dest: Address, token: [u8; 16], now_ms: u64, out: &mut Actions) {
         if self.pending.is_full() {
-            self.pending.remove(0);
+            // A search that queued messages wait for is never pushed out (they
+            // would never be sent or given up): if all are such, this one is
+            // not started.
+            let idle = self.pending.iter().position(|p| !self.queue.iter().any(|q| q.dest == p.target));
+            let Some(i) = idle else { return };
+            self.pending.remove(i);
         }
-        self.emit_request(dest, Address(token), heapless::Vec::new(), now_ms, 0, out);
+        self.emit_request(dest, Address(token), heapless::Vec::new(), None, now_ms, 0, out);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_request(
         &mut self,
         dest: Address,
         token: Address,
-        old_tokens: heapless::Vec<Address, 2>,
+        mut old_tokens: heapless::Vec<(Address, bool), 2>,
+        // The message earlier attempts carried.
+        before: Option<u64>,
         now_ms: u64,
         tries: u8,
         out: &mut Actions,
@@ -2280,7 +2387,8 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 token,
                 old_tokens,
                 target: dest,
-                carried: None,
+                carried: before,
+                carries: false,
                 ringed: false,
                 retry_at_ms: (now_ms / 60_000 + 1) * 60_000,
                 tries,
@@ -2327,12 +2435,19 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 carried = Some(id);
             }
         }
+        // Earlier attempts count only for the message they carried.
+        if carried.is_some() && carried != before {
+            old_tokens.iter_mut().for_each(|t| t.1 = false);
+        }
+        let carries = carried.is_some();
+        let carried = carried.or(before);
         let wait = if ringed { RING_RETRY_MS } else { self.path_retry_ms as u64 * if self.load_control && self.load_high { 2 } else { 1 } };
         let _ = self.pending.push(PendingRequest {
             token,
             old_tokens,
             target: dest,
             carried,
+            carries,
             ringed,
             retry_at_ms: now_ms + wait,
             tries,
@@ -2359,18 +2474,26 @@ impl<const R: usize, const D: usize> Router<R, D> {
             // No end-to-end acknowledgement: the tunnel handles loss itself (NACK).
         } else if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == msg_id) {
             a.sent_ms = now_ms;
+            if a.expired {
+                // Sent anew.
+                a.expired = false;
+                a.tries = 0;
+            }
         } else {
+            // Taken first: making room below keeps a proof in the same table.
+            let proof = self.expected.iter().position(|(id, _)| *id == msg_id).map(|i| self.expected.remove(i).1);
             if self.awaiting.is_full() {
-                self.awaiting.remove(0);
+                self.stop_awaiting(0);
             }
             let _ = self.awaiting.push(AwaitAck {
-                token: ack_token(msg_id),
                 msg_id,
                 ptype,
                 dest,
                 payload: Buf::from_slice(payload).unwrap_or_default(),
                 sent_ms: now_ms,
                 tries: 0,
+                proof,
+                expired: false,
             });
         }
         let header = Header::new(ptype, dest).with_path(path);
@@ -2684,7 +2807,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 let Some(i) = self
                     .pending
                     .iter()
-                    .position(|p| p.token == h.dest || p.old_tokens.contains(&h.dest))
+                    .position(|p| p.token == h.dest || p.old_tokens.iter().any(|t| t.0 == h.dest))
                 else {
                     self.anchor_path_response(pkt, id, now_ms, out);
                     return;
@@ -2696,9 +2819,13 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     return;
                 };
                 let req = self.pending.swap_remove(i);
+                // The reply speaks only for what its own request carried.
+                let carried = req.carried.filter(|_| {
+                    if req.token == h.dest { req.carries } else { req.old_tokens.contains(&(h.dest, true)) }
+                });
                 // Without the expected proof the message stays queued and goes
                 // along the route just learned.
-                if let Some(msg_id) = req.carried
+                if let Some(msg_id) = carried
                     && self.proven(msg_id, pkt.payload.get(1 + 2 * forward.len()..).unwrap_or_default())
                 {
                     self.awaiting.retain(|a| a.msg_id != msg_id);
@@ -2712,7 +2839,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 self.learn_route(req.target, forward, now_ms, out);
             }
             PacketType::Ack => {
-                let Some(i) = self.awaiting.iter().position(|a| a.token == h.dest) else {
+                let Some(i) = self.awaiting.iter().position(|a| ack_token(a.msg_id) == h.dest) else {
                     self.anchor_relay_back(pkt, id, now_ms, out);
                     return;
                 };
@@ -2724,12 +2851,15 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     }
                     return;
                 }
-                if self.dedup.contains(id) || !self.proven(msg_id, pkt.payload) {
+                // The same bytes may have acknowledged an earlier send of
+                // this message: it is awaited again, so they count again.
+                if !self.proven(msg_id, pkt.payload) {
                     return;
                 }
                 self.dedup.insert(id);
                 let a = self.awaiting.remove(i);
                 self.routes.confirm(&a.dest, now_ms);
+                self.drop_unsent(a.dest, msg_id);
                 let _ = out.push(Action::Acked { msg_id });
                 self.carry_delivered_notice(msg_id, false, Some(pkt.payload), now_ms, out);
             }
@@ -2835,17 +2965,26 @@ impl<const R: usize, const D: usize> Router<R, D> {
         // is suspect (it is looked for again next time).
         // Only with `drop_unacked_routes` (or when we answer from routes).
         let dead: heapless::Vec<Address, MAX_ANCHORED> =
-            if self.proxy_reply || self.drop_unacked_routes { self.anchored.iter().filter(|a| a.forward && a.until_ms <= now_ms).map(|a| a.target).collect() } else { heapless::Vec::new() };
+            if self.proxy_reply || self.drop_unacked_routes { self.anchored.iter().filter(|a| a.forward && !a.done && a.until_ms <= now_ms).map(|a| a.target).collect() } else { heapless::Vec::new() };
+        // Each is judged once.
+        self.anchored.iter_mut().filter(|a| a.forward && a.until_ms <= now_ms).for_each(|a| a.done = true);
         for t in dead {
             if self.routes.get(&t).is_some_and(|r| r.confirmed_ms < now_ms.saturating_sub(self.anchor_ttl_ms)) {
                 self.routes.remove(&t);
             }
         }
-        self.anchored.retain(|a| a.until_ms > now_ms && a.key != key);
+        self.anchored.retain(|a| a.key != key);
         if self.anchored.is_full() {
-            self.anchored.remove(0);
+            // An expired leg goes first, then one that is done, then the oldest.
+            let i = self
+                .anchored
+                .iter()
+                .position(|a| a.until_ms <= now_ms)
+                .or_else(|| self.anchored.iter().position(|a| a.done))
+                .unwrap_or(0);
+            self.anchored.remove(i);
         }
-        let _ = self.anchored.push(Anchored { key, target, back, until_ms: now_ms + self.anchor_ttl_ms, forward });
+        let _ = self.anchored.push(Anchored { key, target, back, until_ms: now_ms + self.anchor_ttl_ms, forward, done: false, repeats: 0 });
     }
 
     /// Reply to a request we split: learn the onward route to the target and send
@@ -2882,36 +3021,55 @@ impl<const R: usize, const D: usize> Router<R, D> {
     }
 
     /// Acknowledgement for a message we forwarded as an anchor: send it back.
+    /// Once for each time the message was forwarded, so a repeated
+    /// acknowledgement (the same bytes) goes back after a resend.
     fn anchor_relay_back(&mut self, pkt: &Packet, id: u64, now_ms: u64, out: &mut Actions) {
         let h = &pkt.header;
-        let Some(i) = self.anchored.iter().position(|a| a.key == h.dest && a.until_ms > now_ms) else {
+        let Some(a) = self.anchored.iter_mut().find(|a| a.key == h.dest && a.until_ms > now_ms && !a.done) else {
             return;
         };
-        if !self.dedup.insert(id) {
-            return;
-        }
-        let a = self.anchored.swap_remove(i);
-        if a.forward {
+        a.done = true;
+        let (key, target, back, forward) = (a.key, a.target, a.back.clone(), a.forward);
+        self.dedup.insert(id);
+        if forward {
             // The message we forwarded got through: the route works.
-            self.routes.confirm(&a.target, now_ms);
+            self.routes.confirm(&target, now_ms);
         }
-        let header = Header::new(h.ptype, a.key).with_path(a.back);
+        let header = Header::new(h.ptype, key).with_path(back);
         self.stats.forwarded += 1;
         self.emit_routed(&header, pkt.payload, SOURCE_ROUTE_DELAY_MS, now_ms, out);
     }
 
     /// A message whose path ends at us, but which is for someone else: forward it
     /// along our own route and remember the way back for the acknowledgement.
+    ///
+    /// A copy of a message we forwarded is a resend by the sender, who got no
+    /// acknowledgement: it is forwarded again, but not before three quarters of
+    /// the acknowledgement timeout have passed (a looping or echoed packet comes
+    /// back sooner) and at most `ANCHOR_REPEATS` times.
     fn anchor_forward(&mut self, pkt: &Packet, path: &Path, id: u64, now_ms: u64, out: &mut Actions) {
         let h = &pkt.header;
         if h.dest == self.addr || self.energy == Energy::Critical {
             return;
         }
         let Some(route) = self.routes.get(&h.dest).map(|r| r.path.clone()) else { return };
+        let key = ack_token(id);
+        let mut repeats = 0;
         if !self.dedup.insert(id) {
-            return;
+            let gap = u64::from(self.ack_timeout_ms) * 3 / 4;
+            let Some(a) = self.anchored.iter().find(|a| a.key == key && a.forward) else { return };
+            let forwarded_ms = a.until_ms.saturating_sub(self.anchor_ttl_ms);
+            // Our own onward packet, heard again, has our route as its path.
+            let echo = *path == route && reversed(path) != a.back;
+            if now_ms < forwarded_ms + gap || a.repeats >= ANCHOR_REPEATS || echo {
+                return;
+            }
+            repeats = a.repeats + 1;
         }
-        self.remember_anchor_as(ack_token(id), h.dest, reversed(path), now_ms, true);
+        self.remember_anchor_as(key, h.dest, reversed(path), now_ms, true);
+        if let Some(a) = self.anchored.last_mut() {
+            a.repeats = repeats;
+        }
         let header = Header::new(h.ptype, h.dest).with_path(route);
         self.stats.forwarded += 1;
         self.emit_routed(&header, pkt.payload, SOURCE_ROUTE_DELAY_MS, now_ms, out);
@@ -4358,7 +4516,7 @@ mod tests {
         assert_eq!(Packet::decode(&transmits(&again)[0]).unwrap().payload, &signature);
 
         // The post office.
-        let _ = office.awaiting.push(AwaitAck { token: ack_token(id), msg_id: id, ptype: PacketType::Deposit, dest: dest.addr, payload: body.clone(), sent_ms: 100, tries: 0 });
+        let _ = office.awaiting.push(AwaitAck { msg_id: id, ptype: PacketType::Deposit, dest: dest.addr, payload: body.clone(), sent_ms: 100, tries: 0, proof: None, expired: false });
         office.expect_signature(id);
         for forged in [&[][..], &[0; PROOF_LEN]] {
             let header = Header::new(PacketType::Ack, ack_token(id)).with_path(Path::new());
@@ -4521,5 +4679,450 @@ mod tests {
             a.send_direct(Address([5; 16]), &big, [0; 16], 0).err(),
             Some(SendError::TooLarge)
         );
+    }
+
+    // ---------- repeated packets through anchors ----------
+
+    /// A route is learned over A, repeater, `middle`, repeater, B. Then a
+    /// deposit is sent while one direction beyond the middle node is lost
+    /// until just before the first resend. Returns (delivered, acknowledged).
+    fn outage_behind(middle: Role, lost_type: PacketType) -> (bool, bool) {
+        let anchors: &[u8] = if middle == Role::Anchor { &[2] } else { &[] };
+        let mut nodes = line(4, anchors);
+        let dest = nodes[4].addr;
+        // The repeater whose link to the middle node is down.
+        let far = nodes[3].id;
+        let mut now = 0;
+        let (_, out) = nodes[0].send_direct(dest, b"find the route", [1; 16], now).unwrap();
+        run_line(&mut nodes, transmits(&out).into_iter().map(|p| (0, p)).collect(), &mut now);
+        now += 60_000;
+        let (msg, out) = nodes[0].send_typed(PacketType::Deposit, dest, b"stored mail", [2; 16], now).unwrap();
+        let until = now + 19_000;
+        // Deposits leave the middle node with no hops yet; acknowledgements
+        // reach it after one hop. Both have the far repeater first in the path.
+        let hops = if lost_type == PacketType::Ack { 1 } else { 0 };
+        let start = transmits(&out).into_iter().map(|p| (0, p)).collect();
+        let ev = run_line_losing(&mut nodes, start, &mut now, |p, at| {
+            at < until && p.header.ptype == lost_type && p.header.hops == hops && p.header.path.as_ref().is_some_and(|path| path.first() == Some(&far))
+        });
+        let delivered = ev.iter().any(|(i, a)| *i == 4 && matches!(a, Action::Deliver { ptype: PacketType::Deposit, .. }));
+        (delivered, acked(&ev, msg))
+    }
+
+    #[test]
+    fn an_anchor_forwards_the_resend_of_a_lost_message() {
+        assert_eq!(outage_behind(Role::Repeater, PacketType::Deposit), (true, true), "control");
+        assert_eq!(outage_behind(Role::Anchor, PacketType::Deposit), (true, true));
+    }
+
+    #[test]
+    fn an_anchor_passes_the_repeated_acknowledgement_back() {
+        assert_eq!(outage_behind(Role::Repeater, PacketType::Ack), (true, true), "control");
+        assert_eq!(outage_behind(Role::Anchor, PacketType::Ack), (true, true));
+    }
+
+    /// Two anchors whose routes point at each other. However slowly the packet
+    /// goes round, it dies; a copy that comes back at once is not forwarded.
+    #[test]
+    fn a_forwarding_loop_between_anchors_ends() {
+        for pause in [100u64, 16_000, 200_000] {
+            let mut anchors = [node(1, Role::Anchor), node(2, Role::Anchor)];
+            let dest = Address([9; 16]);
+            for a in &mut anchors {
+                a.add_route(dest, Path::new(), 0);
+            }
+            let header = Header::new(PacketType::Data, dest).with_path(Path::new());
+            let mut packet = Some(encode(&header, b"round and round").unwrap());
+            let (mut now, mut turns) = (0, 0usize);
+            while let Some(p) = packet {
+                now += pause;
+                packet = transmits(&anchors[turns % 2].on_receive(&p, 5, now)).first().cloned();
+                if packet.is_some() {
+                    turns += 1;
+                }
+                assert!(turns <= 2 * (1 + usize::from(ANCHOR_REPEATS)), "pause {pause} ms: still going round");
+            }
+            if pause < 1_000 {
+                assert_eq!(turns, 2, "each anchor once");
+            }
+        }
+    }
+
+    // ---------- acknowledgements and resends ----------
+
+    /// A, one repeater and B with the route already learned.
+    fn learned_line(now: &mut u64) -> Vec<R> {
+        let mut nodes = line(2, &[]);
+        let dest = nodes[2].addr;
+        let (_, out) = nodes[0].send_direct(dest, b"find the route", [1; 16], *now).unwrap();
+        run_line(&mut nodes, transmits(&out).into_iter().map(|p| (0, p)).collect(), now);
+        nodes
+    }
+
+    #[test]
+    fn a_repeated_acknowledgement_counts_for_a_message_awaited_again() {
+        let mut now = 0;
+        let mut nodes = learned_line(&mut now);
+        let dest = nodes[2].addr;
+        // Too long to travel in a path request.
+        let text = [0x55u8; MAX_DIRECT_PAYLOAD - 4];
+        for token in [2u8, 3] {
+            now += 1_000;
+            let (msg, out) = nodes[0].send_direct(dest, &text, [token; 16], now).unwrap();
+            let start = transmits(&out).into_iter().map(|p| (0, p)).collect();
+            let ev = run_line(&mut nodes, start, &mut now);
+            assert!(acked(&ev, msg), "send with token {token}");
+            assert!(nodes[0].awaiting.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_acknowledgement_for_nothing_awaited_is_not_counted_twice() {
+        let mut a = node(1, Role::Client);
+        let b = Address([5; 16]);
+        a.add_route(b, Path::new(), 0);
+        let (id, _) = a.send_direct(b, b"once", [1; 16], 0).unwrap();
+        let ack = encode(&Header::new(PacketType::Ack, ack_token(id)).with_path(Path::new()), &[]).unwrap();
+        assert!(a.on_receive(&ack, 5, 10).contains(&Action::Acked { msg_id: id }));
+        assert!(!a.on_receive(&ack, 5, 20).contains(&Action::Acked { msg_id: id }));
+    }
+
+    /// The reply of `dest` to a path request.
+    fn answer(dest: &mut R, request: &[u8], now: u64) -> Buf {
+        dest.on_receive(request, 5, now);
+        reply(dest, now).remove(0)
+    }
+
+    /// Ticks `n` until it has sent `count` more packets; returns them.
+    fn next_sent(n: &mut R, count: usize, now: &mut u64) -> Vec<Buf> {
+        let mut sent = Vec::new();
+        while sent.len() < count {
+            *now = n.next_deadline().expect("something scheduled").max(*now);
+            sent.extend(transmits(&n.tick(*now)));
+        }
+        sent
+    }
+
+    #[test]
+    fn a_late_reply_confirms_only_the_message_its_request_carried() {
+        let mut a = node(1, Role::Client);
+        let mut b = node(5, Role::Client);
+        let dest = b.addr;
+        // A deposit cannot travel in the request: the first request is bare.
+        let (_, out) = a.send_typed(PacketType::Deposit, dest, b"first", [1; 16], 0).unwrap();
+        let first = transmits(&out)[0].clone();
+        let (msg, _) = a.send_direct(dest, b"message M", [2; 16], 100).unwrap();
+        // The repeat carries M and is lost.
+        let mut now = 100;
+        next_sent(&mut a, 1, &mut now);
+        let late = answer(&mut b, &first, now);
+        let got = a.on_receive(&late, 5, now + 500);
+        assert!(!got.contains(&Action::Acked { msg_id: msg }), "{got:?}");
+        // M goes along the route that was learned.
+        assert!(transmits(&got).iter().any(|p| Packet::decode(p).unwrap().payload == b"message M"));
+    }
+
+    #[test]
+    fn a_late_reply_still_confirms_the_message_it_did_carry() {
+        // The first two requests carry M, the third is bare.
+        for answered in 0..3usize {
+            let mut a = node(1, Role::Client);
+            let mut b = node(5, Role::Client);
+            let dest = b.addr;
+            let (msg, out) = a.send_direct(dest, b"message M", [1; 16], 0).unwrap();
+            let mut requests = transmits(&out);
+            let mut now = 0;
+            requests.extend(next_sent(&mut a, 2, &mut now));
+            let r = answer(&mut b, &requests[answered], now);
+            let got = a.on_receive(&r, 5, now + 500);
+            assert_eq!(got.contains(&Action::Acked { msg_id: msg }), answered != 2, "reply to request {answered}");
+        }
+    }
+
+    /// A has sent a message along a route, heard nothing and is looking for a
+    /// new route (the message queued again) when the acknowledgement comes.
+    #[test]
+    fn a_late_acknowledgement_removes_the_queued_resend() {
+        let mut a = node(1, Role::Client);
+        let mut b = node(5, Role::Client);
+        let dest = b.addr;
+        a.add_route(dest, Path::new(), 0);
+        let (msg, _) = a.send_typed(PacketType::Deposit, dest, b"stored mail", [1; 16], 0).unwrap();
+        let mut now = 0;
+        let request = next_sent(&mut a, 1, &mut now)[0].clone();
+        let ack = encode(&Header::new(PacketType::Ack, ack_token(msg)).with_path(Path::new()), &[]).unwrap();
+        assert!(a.on_receive(&ack, 5, now + 10).contains(&Action::Acked { msg_id: msg }));
+        assert!(a.queue.is_empty() && a.pending.is_empty(), "nothing left to send");
+        // A reply that is still on its way brings no copy.
+        let r = answer(&mut b, &request, now + 20);
+        assert!(transmits(&a.on_receive(&r, 5, now + 1_000)).is_empty());
+        assert_eq!(a.next_deadline(), None);
+    }
+
+    #[test]
+    fn a_late_acknowledgement_leaves_other_messages_waiting_for_the_route() {
+        let mut a = node(1, Role::Client);
+        let mut b = node(5, Role::Client);
+        let dest = b.addr;
+        a.add_route(dest, Path::new(), 0);
+        let (msg, _) = a.send_direct(dest, b"first", [1; 16], 0).unwrap();
+        let mut now = 0;
+        let request = next_sent(&mut a, 1, &mut now)[0].clone();
+        let (other, _) = a.send_direct(dest, b"second", [2; 16], now).unwrap();
+        let ack = encode(&Header::new(PacketType::Ack, ack_token(msg)).with_path(Path::new()), &[]).unwrap();
+        a.on_receive(&ack, 5, now + 10);
+        assert_eq!((a.queue.len(), a.pending.len()), (1, 1));
+        // The request carried the delivered message: the reply does not report
+        // it a second time, and the other message goes out.
+        let r = answer(&mut b, &request, now + 20);
+        let got = a.on_receive(&r, 5, now + 1_000);
+        assert!(!got.contains(&Action::Acked { msg_id: msg }), "{got:?}");
+        assert_eq!(transmits(&got).len(), 1);
+        assert!(a.awaiting.iter().any(|w| w.msg_id == other));
+    }
+
+    // ---------- delivery proofs ----------
+
+    #[test]
+    fn a_proof_is_still_required_after_many_newer_messages() {
+        let mut a = node(1, Role::Client);
+        let mut ids = Vec::new();
+        for n in 0..MAX_AWAIT as u8 {
+            let dest = Address([40 + n; 16]);
+            a.add_route(dest, Path::new(), 0);
+            let (id, _) = a.send_direct(dest, &[n; 8], [n; 16], 0).unwrap();
+            a.expect_proof(id, [n; PROOF_LEN]);
+            ids.push(id);
+        }
+        for (n, &id) in ids.iter().enumerate() {
+            let header = Header::new(PacketType::Ack, ack_token(id)).with_path(Path::new());
+            let forged = encode(&header, &[]).unwrap();
+            assert!(!a.on_receive(&forged, 5, 10).contains(&Action::Acked { msg_id: id }), "message {n} confirmed without proof");
+            let real = encode(&header, &[n as u8; PROOF_LEN]).unwrap();
+            assert!(a.on_receive(&real, 5, 20).contains(&Action::Acked { msg_id: id }), "message {n} not confirmed");
+        }
+    }
+
+    /// The proof stays with a message that is queued again for a resend, and
+    /// with one that is carried after the last resend.
+    #[test]
+    fn the_proof_follows_a_message_into_the_queue_and_the_carry_store() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        let dest = Address([5; 16]);
+        a.add_route(dest, Path::new(), 0);
+        let (msg, _) = a.send_direct(dest, b"sealed", [1; 16], 0).unwrap();
+        a.expect_proof(msg, PROOF);
+        let forged = encode(&Header::new(PacketType::Carry, ack_token(msg)), &[]).unwrap();
+        let mut now = 0;
+        while a.carried_count() == 0 {
+            now = a.next_deadline().expect("something scheduled").max(now);
+            a.tick(now);
+        }
+        // Many newer messages with proofs.
+        for n in 0..200u64 {
+            a.expect_proof(n, [1; PROOF_LEN]);
+        }
+        assert!(!a.on_receive(&forged, 5, now + 10).contains(&Action::CarryAcked { msg_id: msg }));
+        let real = encode(&Header::new(PacketType::Carry, ack_token(msg)), &PROOF).unwrap();
+        assert!(a.on_receive(&real, 5, now + 20).contains(&Action::CarryAcked { msg_id: msg }));
+    }
+
+    // ---------- lifetime of carried messages ----------
+
+    #[test]
+    fn a_carried_message_is_not_carried_again_after_its_lifetime() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        a.carry_ttl_ms = 320_000;
+        let dest = Address([5; 16]);
+        a.start_carry(dest, b"nobody home", 0);
+        let mut last_sent = 0;
+        let mut now = 0;
+        while now < 3_600_000 {
+            now += 1_000;
+            // A repeater is heard, so the message is routed again now and then.
+            a.note_role(0x7777, Role::Repeater, None, 0, 5, now); a.neighbors.heard(0x7777, None, 5, 0, now);
+            for p in transmits(&a.tick(now)) {
+                if Packet::decode(&p).unwrap().header.ptype == PacketType::PathRequest {
+                    last_sent = now;
+                }
+            }
+        }
+        assert_eq!(a.carried_count(), 0, "still carried after an hour");
+        assert!(last_sent <= 330_000, "last search at {last_sent} ms");
+        assert!(a.queue.is_empty() && a.pending.is_empty() && a.awaiting.is_empty());
+    }
+
+    #[test]
+    fn an_acknowledgement_just_after_the_carry_lifetime_still_counts() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        a.carry_ttl_ms = 10_000;
+        let dest = Address([5; 16]);
+        a.add_route(dest, Path::new(), 0);
+        a.start_carry(dest, b"sealed", 0);
+        let msg = packet_id(PacketType::Data, &dest, b"sealed");
+        a.note_role(0x7777, Role::Repeater, None, 0, 5, 1_000); a.neighbors.heard(0x7777, None, 5, 0, 1_000);
+        a.tick(1_000); // routed along the known route
+        a.tick(15_000); // the carried copy expires
+        assert_eq!(a.carried_count(), 0);
+        let ack = encode(&Header::new(PacketType::Ack, ack_token(msg)).with_path(Path::new()), &[]).unwrap();
+        assert!(a.on_receive(&ack, 5, 16_000).contains(&Action::Acked { msg_id: msg }));
+    }
+
+    #[test]
+    fn a_delivered_notice_removes_the_routed_copy_too() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        let dest = Address([5; 16]);
+        a.start_carry(dest, b"sealed", 0);
+        let msg = packet_id(PacketType::Data, &dest, b"sealed");
+        a.note_role(0x7777, Role::Repeater, None, 0, 5, 1_000); a.neighbors.heard(0x7777, None, 5, 0, 1_000);
+        a.tick(1_000); // looks for a route: the copy waits in the queue
+        assert_eq!(a.queue.len(), 1);
+        let notice = encode(&Header::new(PacketType::Carry, ack_token(msg)), &[]).unwrap();
+        assert!(a.on_receive(&notice, 5, 2_000).contains(&Action::CarryAcked { msg_id: msg }));
+        assert!(a.queue.is_empty() && a.pending.is_empty() && a.awaiting.is_empty());
+    }
+
+    // ---------- the application sends a carried message again ----------
+
+    /// `a` gives up on a message to `b` and carries it; 115 s into the carry
+    /// time of 120 s the application sends the same bytes again, and that copy
+    /// is lost. The link works from 8 s later. Returns whether `b` got it and
+    /// `a` was told.
+    fn app_sends_a_carried_message_again(with_route: bool) -> (bool, bool) {
+        let mut nodes = [node(1, Role::Client), node(2, Role::Client)];
+        nodes[0].carry_copies = 4;
+        nodes[0].carry_ttl_ms = 120_000;
+        let dest = nodes[1].addr;
+        let mut now = 1000;
+        nodes[0].send_direct(dest, b"msg", [1; 16], now).unwrap();
+        while nodes[0].carried_count() == 0 {
+            now = nodes[0].next_deadline().expect("something scheduled").max(now);
+            nodes[0].tick(now);
+        }
+        let carried_at = now;
+        idle(&mut nodes[0], &mut now, carried_at + 115_000);
+        if with_route {
+            nodes[0].add_route(dest, Path::new(), now);
+        }
+        let (msg, _lost) = nodes[0].send_direct(dest, b"msg", [2; 16], now).unwrap();
+        idle(&mut nodes[0], &mut now, carried_at + 123_000);
+        let ev = run_line(&mut nodes, Vec::new(), &mut now);
+        (
+            ev.iter().any(|(i, a)| *i == 1 && matches!(a, Action::Deliver { .. })),
+            ev.contains(&(0, Action::Acked { msg_id: msg })),
+        )
+    }
+
+    /// Ticks `a` up to `until`; what it sends is lost.
+    fn idle(a: &mut R, now: &mut u64, until: u64) {
+        while let Some(d) = a.next_deadline().filter(|&d| d <= until) {
+            *now = d.max(*now);
+            a.tick(*now);
+        }
+        *now = until;
+    }
+
+    #[test]
+    fn a_send_just_before_the_carry_time_ends_is_not_dropped_without_a_route() {
+        assert_eq!(app_sends_a_carried_message_again(false), (true, true));
+    }
+
+    #[test]
+    fn a_send_just_before_the_carry_time_ends_is_not_dropped_with_a_route() {
+        assert_eq!(app_sends_a_carried_message_again(true), (true, true));
+    }
+
+    #[test]
+    fn a_message_sent_again_by_the_application_is_carried_for_a_new_time_only() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        a.carry_ttl_ms = 320_000;
+        let dest = Address([5; 16]);
+        a.start_carry(dest, b"nobody home", 0);
+        let mut now = 0;
+        idle(&mut a, &mut now, 310_000);
+        a.send_direct(dest, b"nobody home", [2; 16], now).unwrap();
+        idle(&mut a, &mut now, 600_000);
+        assert_eq!(a.carried_count(), 1, "carried after the new send failed");
+        idle(&mut a, &mut now, 640_000);
+        assert_eq!(a.carried_count(), 0, "the new time has an end too");
+        assert!(a.queue.is_empty() && a.pending.is_empty() && a.awaiting.is_empty());
+    }
+
+    #[test]
+    fn a_send_by_the_application_gets_its_own_resends() {
+        let mut a = node(1, Role::Relay);
+        a.carry_copies = 4;
+        let dest = Address([5; 16]);
+        a.add_route(dest, Path::new(), 0);
+        a.start_carry(dest, b"sealed", 0);
+        a.note_role(0x7777, Role::Repeater, None, 0, 5, 1_000); a.neighbors.heard(0x7777, None, 5, 0, 1_000);
+        a.tick(1_000); // the carrier routes it itself
+        let mut now = 1_000;
+        while a.awaiting[0].tries < E2E_RETRIES {
+            now = a.next_deadline().expect("something scheduled").max(now);
+            a.tick(now);
+        }
+        a.send_direct(dest, b"sealed", [2; 16], now).unwrap();
+        assert_eq!(a.awaiting[0].tries, 0);
+    }
+
+    // ---------- the queue and the path requests ----------
+
+    /// Messages to unknown recipients the queue still takes after everything
+    /// has timed out, when `traces` trace routes follow the first message.
+    fn free_slots_after_traces(traces: u8) -> usize {
+        let mut a = node(1, Role::Client);
+        a.send_direct(Address([100; 16]), b"first", [1; 16], 0).unwrap();
+        for i in 0..traces {
+            a.send_trace(Address([120 + i; 16]), [i + 2; 16], 0);
+        }
+        let mut now = 0;
+        while let Some(d) = a.next_deadline() {
+            now = d.max(now);
+            a.tick(now);
+        }
+        (0..MAX_QUEUE as u8 + 1)
+            .take_while(|&i| a.send_direct(Address([200 + i; 16]), b"later", [50 + i; 16], now).is_ok())
+            .count()
+    }
+
+    #[test]
+    fn a_queued_message_keeps_its_path_request_when_many_are_open() {
+        assert_eq!(free_slots_after_traces(7), MAX_QUEUE);
+        assert_eq!(free_slots_after_traces(8), MAX_QUEUE);
+        assert_eq!(free_slots_after_traces(20), MAX_QUEUE);
+    }
+
+    #[test]
+    fn a_path_request_for_a_queued_message_is_not_pushed_out() {
+        let mut a = node(1, Role::Client);
+        for i in 0..MAX_PENDING as u8 {
+            a.send_direct(Address([100 + i; 16]), b"waiting", [i; 16], 0).unwrap();
+        }
+        let out = a.send_trace(Address([200; 16]), [99; 16], 0);
+        assert!(transmits(&out).is_empty());
+        assert!(a.queue.iter().all(|q| a.pending.iter().any(|p| p.target == q.dest)));
+    }
+
+    /// A resend that finds the queue full must not take away the path request
+    /// of the messages that are already queued for the same recipient.
+    #[test]
+    fn a_resend_that_does_not_fit_leaves_the_queued_messages_their_request() {
+        let mut a = node(1, Role::Client);
+        let dest = Address([5; 16]);
+        a.add_route(dest, Path::new(), 0);
+        a.send_typed(PacketType::Deposit, dest, b"sent along the route", [1; 16], 0).unwrap();
+        a.forget_route(&dest);
+        for i in 0..MAX_QUEUE as u8 {
+            a.send_direct(dest, &[i; 4], [10 + i; 16], 15_000).unwrap();
+        }
+        a.tick(DEFAULT_ACK_TIMEOUT_MS as u64);
+        assert!(!a.queue.is_empty());
+        assert!(a.pending.iter().any(|p| p.target == dest), "queued messages without a path request");
     }
 }

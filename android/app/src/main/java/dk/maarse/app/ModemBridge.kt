@@ -71,6 +71,10 @@ object ModemBridge {
 
     val isRunning get() = running
 
+    /** The radio is connected right now. */
+    @Volatile var connected = false
+        private set
+
     fun stop() {
         running = false
         runCatching { server?.close() }
@@ -103,6 +107,7 @@ object ModemBridge {
             var asked = false
             val listener = object : LinkListener {
                 override fun onOpen(link: Link) {
+                    connected = true
                     Node.note("Radio connected as the phone node's LoRa modem")
                     link.send(Cmd.getBlePin())
                 }
@@ -123,6 +128,7 @@ object ModemBridge {
                     writer.execute { runCatching { out.write(frame); out.flush() }.onFailure { done.countDown() } }
                 }
                 override fun onClosed(link: Link, why: String) {
+                    connected = false
                     Node.note("Radio (modem): $why")
                     done.countDown()
                 }
@@ -143,6 +149,7 @@ object ModemBridge {
             }, "modem-bridge-in")
             reader.start()
             done.await()
+            connected = false
             writer.shutdownNow()
             Node.post { link?.close() }
         }

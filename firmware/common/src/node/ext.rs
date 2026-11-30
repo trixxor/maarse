@@ -122,10 +122,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     emit(&ev);
                 }
             }
-            Command::Scan => {
+            Command::Scan { alias } => {
                 self.client_scan = Some(Instant::now());
-                let actions = self.router.scan(now_ms());
-                emit(&Event::ScanStarted { sent: !actions.is_empty() });
+                let actions = match alias {
+                    Some(alias) => self.router.scan_as(alias, now_ms()),
+                    None => self.router.scan(now_ms()),
+                };
+                let sent = !actions.is_empty();
+                emit(&Event::ScanStarted { sent, radio: sent.then_some(self.radio) });
                 self.apply(actions);
             }
             Command::GetSharing => emit(&Event::Sharing(self.ext.sharing)),

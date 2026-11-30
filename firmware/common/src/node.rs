@@ -1058,7 +1058,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         #[cfg(feature = "wifi")]
         {
             let linked = crate::bus::WIFI_STATE.load(Relaxed) == maarse_core::companion::wifi_state::LINKED as u32;
-            if !self.wifi_modem() && linked {
+            // A scan is for radios in direct reach: never over the backbone.
+            if !self.wifi_modem() && linked && !maarse_core::scan::is_scan(&packet) {
                 let _ = crate::bus::NET_TX.try_send((packet.clone(), 0));
             }
         }
@@ -1117,9 +1118,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     }
                 }
                 Action::SignedAck { .. } => {}
-                Action::ScanAnswer { from, role, snr_db, up_snr_db } => {
+                Action::ScanAnswer { from, role, snr_db, up_snr_db, moving } => {
                     let rssi = self.router.neighbors.get(from.path_id()).map_or(0, |n| n.rssi);
-                    emit(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr: snr_db, rssi, up_snr: up_snr_db.unwrap_or(NO_UP_SNR) });
+                    emit(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr: snr_db, rssi, up_snr: up_snr_db.unwrap_or(NO_UP_SNR), moving });
                     // A person who scans wants names: ask for those we miss.
                     if self.client_scan.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) && self.known.get(&from).is_none() {
                         self.ask_key(from);
@@ -1150,7 +1151,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             let _ = RADIO_TX.try_send(TxReq { packet: pkt, delay_ms: 0, id: 0, sf: 0 });
             return;
         }
-        if self.modem {
+        if self.modem || maarse_core::scan::is_scan(&pkt) {
             return;
         }
         let actions = self.router.on_receive(&pkt, NET_SNR, now_ms());
@@ -1701,7 +1702,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             // Handled in node/ext.rs.
             Command::TraceRoute { .. }
             | Command::GetNeighbors
-            | Command::Scan
+            | Command::Scan { .. }
             | Command::SetSharing(_)
             | Command::GetSharing
             | Command::SetName { .. }

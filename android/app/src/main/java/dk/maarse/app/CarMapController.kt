@@ -137,7 +137,9 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
         }
     }
 
-    fun spots() = if (CarMap.coverageTrusted(Node.prefs.mode)) History.spots.value else emptyList()
+    private fun canDrive() = CarMap.warDriving(Node.prefs.mode, ModemBridge.enabled(carContext))
+
+    fun spots() = if (canDrive()) History.spots.value else emptyList()
 
     // ---------- drawing ----------
 
@@ -193,7 +195,7 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
 
     private fun scene(credit: String): CarMapRenderer.Scene {
         val spots = spots()
-        val note = if (!CarMap.coverageTrusted(Node.prefs.mode)) tr("War driving needs radio")
+        val note = if (!canDrive()) tr("War driving needs radio")
         else if (spots.isEmpty()) tr("No war driving points yet") else ""
         return CarMapRenderer.Scene(repeaters(), spots, car(), location?.takeIf { it.hasBearing() }?.bearing, selected, note, credit, status())
     }

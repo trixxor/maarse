@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.update
  * well they heard us. A radio with older firmware does not reply at all.
  */
 object ScanNearby {
-    /** One node that answered. [upSnr] is how well it heard us (dB), if it answered us. */
-    data class Hit(val addr: String, val role: Int, val snr: Int, val rssi: Int, val upSnr: Int?)
+    /** One node that answered. [upSnr] is how well it heard us (dB), if it answered us; [moving] if it says it moves. */
+    data class Hit(val addr: String, val role: Int, val snr: Int, val rssi: Int, val upSnr: Int?, val moving: Boolean = false)
 
     data class State(
         val scanning: Boolean = false,
@@ -64,5 +64,5 @@ object ScanNearby {
     }
 
     /** Answers are listed whoever asked: they are all nodes in reach. */
-    fun onAnswer(e: Ev.ScanAnswer) = state.update { it.copy(hits = merge(it.hits, Hit(e.addr, e.role, e.snr, e.rssi, e.upSnr))) }
+    fun onAnswer(e: Ev.ScanAnswer) = state.update { it.copy(hits = merge(it.hits, Hit(e.addr, e.role, e.snr, e.rssi, e.upSnr, e.moving))) }
 }

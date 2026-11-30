@@ -128,6 +128,13 @@ object CarMap {
      */
     fun coverageTrusted(mode: Mode) = mode == Mode.BLE
 
+    /**
+     * War driving needs a radio that goes where we go: the radio as the node, or the phone node with its radio as
+     * modem. In the second case only answers to scans count, as scans travel by radio only, while the neighbour list
+     * mixes in what is heard over the internet.
+     */
+    fun warDriving(mode: Mode, modem: Boolean) = coverageTrusted(mode) || (mode == Mode.PHONE && modem)
+
     /** The point closest to a tap, if one is within [reach] pixels. */
     fun hit(points: List<Point>, view: View, x: Float, y: Float, reach: Float): Point? =
         points.map { it to hypot(view.x(it.at.lon) - x, view.y(it.at.lat) - y) }

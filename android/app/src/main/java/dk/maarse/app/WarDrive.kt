@@ -94,6 +94,34 @@ object WarDrive {
         return found
     }
 
+    /** Whether what a node answers counts: not one of our own ([own]), and not one that moves. */
+    fun counts(addr: String, moving: Boolean, own: Set<String>) = !moving && addr !in own
+
+    /**
+     * A single scan without an answer may just be a lost packet. Silence is believed from the second in a row, and then
+     * both places are silent; every further one is silent at once.
+     */
+    class Silence<T : Any> {
+        private var held: T? = null
+        private var streak = 0
+
+        /** A scan went unanswered at [place]: the places to save as silent now. */
+        fun missed(place: T): List<T> {
+            streak++
+            if (streak == 1) {
+                held = place
+                return emptyList()
+            }
+            return listOfNotNull(held, place).also { held = null }
+        }
+
+        /** Something answered: whatever was held back is not silent after all. */
+        fun answered() {
+            streak = 0
+            held = null
+        }
+    }
+
     /** Is it time for the next scan? [last] and [lastMs] are where and when the previous one was asked. */
     fun scanDue(last: CarMap.Geo?, lastMs: Long, here: CarMap.Geo, nowMs: Long): Boolean =
         last == null || (nowMs - lastMs >= SCAN_EVERY_MS && Drive.km(last, here) * 1000 >= SCAN_MOVE_M)

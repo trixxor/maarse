@@ -328,7 +328,7 @@
     const e = p.equipment || {};
     return `<b><i style="background:${COLOURS[quality(p.kind === "silent" ? null : p.snr)]}"></i>My point</b>
       <p>${esc(new Date(+p.t).toLocaleString())}</p>
-      <p>${p.kind === "silent" ? "Silent: nothing was heard" : `SNR ${esc(p.snr)} dB · RSSI ${esc(p.rssi)} dBm<br>Heard ${esc(nodeName(String(p.node || "")))}`}</p>
+      <p>${p.kind === "silent" ? "Silent: nothing was heard" : `SNR ${esc(p.snr)} dB${p.rssi == null ? "" : ` · RSSI ${esc(p.rssi)} dBm`}${p.snr_up == null ? "" : `<br>It heard you ${esc(p.snr_up)} dB`}<br>Heard ${esc(nodeName(String(p.node || "")))}`}</p>
       <p>${esc(ANTENNAS[e.antenna] || e.antenna || "")} · ${esc(PLACEMENTS[e.placement] || e.placement || "")}</p>
       <p>${p.published ? "Visible to everyone" : "Not visible to others yet"}</p>`;
   }

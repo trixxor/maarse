@@ -1124,26 +1124,38 @@ busy, quota, area scope) / not forwarded (duplicate or not needed).
 announces every 6 h on forwarding nodes, a host's radio announce at that interval too. `tools/sim-experiments/quiet.mjs`
 compares it with the earlier rules (`"hello"`, hosts announcing every 10 minutes). Both runs set `no_link_oracle`, so
 nodes learn about neighbours only from packets (the simulator otherwise tells them once a minute who is there; the
-regression suite still does).
+regression suite still does). Both use the radios' preamble of 16 symbols and 34 bytes of session overhead on a text
+message. Reproduce with `SEEDS=4 node tools/sim-experiments/quiet.mjs`.
 
 | Scenario | Shown | Acknowledged | Airtime |
 | --- | --- | --- | --- |
-| National, 12 messages a minute | 92.0 to 95.9 % | 83.8 to 94.3 % | -34 % |
-| National, 30 a minute | 84.6 to 89.8 % | 68.9 to 78.9 % | -19 % |
-| National, traffic from two hours after the start | 91.3 to 96.3 % | 81.8 to 96.3 % | -68 % |
-| Car on the E45 | 97.1 to 99.0 % | 96.4 to 98.4 % | -24 % |
-| Town with patchy coverage | 72.5 to 75.0 % | 62.7 to 63.5 % | +15 % |
-| Forest with a bridge on a hill | 98.7 to 98.1 % | 98.1 to 96.4 % | +8 % |
-| Mail to handhelds that were off for half an hour | 100 % both | – | -53 % |
-| No messages: airtime per radio and day | – | – | 1386 to 372 s (own packets 45 to 9 s) |
+| National, 12 messages a minute | 88.9 to 94.9 % | 75.9 to 89.4 % | -32 % |
+| National, 30 a minute | 80.8 to 84.0 % | 63.8 to 68.4 % | -16 % |
+| National, traffic from two hours after the start | 88.7 to 96.0 % | 78.2 to 93.9 % | -79 % |
+| Car on the E45 | 92.9 % both | 89.9 to 90.0 % | -5 % |
+| Town with patchy coverage | 64.4 to 69.3 % | 53.2 to 56.2 % | +16 % |
+| Forest with a bridge on a hill | 99.4 to 98.6 % | 98.2 to 96.7 % | +3 % |
+| Mail to handhelds that were off for half an hour | 97.8 to 98.1 % | – | -56 % |
+| Journey with the internet down (3 networks) | 36.0 to 37.3 % | – | -30 % |
+| No messages: airtime per radio and day (1 network) | – | – | 1381 to 223 s (own packets 52 to 7 s) |
 
-Mail arrived a median 0.4 minutes after switching on before and 0.3 after, and nine in ten within 3.2 and 0.7
-minutes. The journey with the internet down delivers 36 and 37 % here; the regression suite has the same level, far
-from its stored baseline of 2026-11-16, with or without this change.
+Mail arrived a median 0.5 minutes after switching on before and 0.4 after, and nine in ten within 4.8 minutes before
+and 1.6 after. The regression suite delivers about the same on the journey with the internet down, far from its stored
+baseline of 2026-11-16, with or without this change. Few networks make a scenario noisy: the car moved from +16 % to
+-5 % airtime between 8 and 32 of them.
 
-Tried: also remembering relays and clients for 13 h (town: more relays, 3 % more airtime than remembering only
-repeaters and anchors); forgetting a silent next hop at once instead of asking it first (national: 2.5 points fewer
-acknowledged). Simulated only: no radios, and no terrain.
+**Corrected 2026-11-30.** The table first published here used the simulator's older packet sizes (preamble 8, no
+session overhead) and showed larger savings on the car (-24 %) and higher delivery everywhere.
+
+**Still more optimistic than the radios** (2026-11-30, simulated only): the engine has no processing time on a node,
+loses fewer packets than real radios, adds a random wait of up to one flood slot to every transmission although neither
+firmware nor host does, gives hosts a flood slot of 200 ms or more where maarse-host uses 5 ms, and keeps other
+queue and contact table sizes than the firmware. Read the table as a comparison between two rule sets, not as figures to
+expect in the field.
+
+Tried, with the older packet sizes: also remembering relays and clients for 13 h (town: more relays, 3 % more airtime
+than remembering only repeaters and anchors); forgetting a silent next hop at once instead of asking it first
+(national: 2.5 points fewer acknowledged). Simulated only: no radios, and no terrain.
 
 ## What the UI does
 

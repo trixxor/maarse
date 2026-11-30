@@ -43,6 +43,11 @@ import dk.maarse.app.Mode
 import dk.maarse.app.Names
 import dk.maarse.app.Node
 import dk.maarse.app.ScanNearby
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dk.maarse.app.Mapping
 import dk.maarse.app.STATS
 import dk.maarse.app.STAT_GROUPS
 import dk.maarse.app.GPS_STATES
@@ -255,6 +260,8 @@ private fun NeighboursPage() {
 private fun ScanCard() {
     val scan by ScanNearby.state.collectAsState()
     val nodes by Node.nodes.collectAsState()
+    val context = LocalContext.current
+    var own by remember { mutableStateOf(Mapping.own(context)) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FilledTonalButton(onClick = { ScanNearby.start() }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !scan.scanning) {
             Text(if (scan.scanning) "Scanning…" else "Scan nearby", maxLines = 1)
@@ -274,9 +281,14 @@ private fun ScanCard() {
                         Text(title, fontWeight = FontWeight.Medium)
                         Text(listOfNotNull(
                             tr(roleName(hit.role)),
+                            if (hit.moving) tr("moving") else null,
                             tr("We hear it {0} dB", hit.snr),
                             hit.upSnr?.let { tr("It hears us {0} dB", it) },
                         ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val ours = hit.addr in own
+                        TextButton(onClick = { Mapping.setOwn(context, hit.addr, !ours); own = Mapping.own(context) }) {
+                            Text(if (ours) "Count in war driving again" else "Mine: leave out of war driving")
+                        }
                     }
                 }
                 if (i < scan.hits.size - 1) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

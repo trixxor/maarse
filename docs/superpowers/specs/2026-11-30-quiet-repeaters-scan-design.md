@@ -154,6 +154,17 @@ Documentation follows each stage: protocol specification, guide, war driving req
 - The XIAO and WisMesh firmware leave the old hello code out (`quiet-only`). That left the XIAO about 0.5 KB, so
   the user had its sensor setups switched off (battery and chip temperature stay): about 29 KB free.
 
+## Changes after review (user, 2026-11-30, second round)
+
+- Scans and answers travel by radio only (the first version also sent them over internet links, where far-away radios
+  would have answered).
+- War driving also with the phone as node and the radio as its modem (web: maarse-host on the same computer): only
+  answers to scans count, dBm may be missing.
+- One answer is earned every 15 s, not 20: a single driver's scans must not outrun a repeater.
+- Moving nodes and the driver's own repeaters are left out.
+- Silence is saved only after two unanswered scans in a row.
+- War driving scans under a passing name kept for one trip.
+
 ## Later: repeater memory (idea from the user, not yet designed)
 
 The phone remembers, per place (the 1 km war driving field), which repeaters answered and how well both ways. Before

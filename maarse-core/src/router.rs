@@ -396,8 +396,9 @@ pub enum Action {
     /// [`Router::expect_signature`]), not yet counted: check it and call
     /// [`Router::accept`].
     SignedAck { msg_id: u64, signature: Signature },
-    /// A node answered a scan (ours or somebody else's). `up_snr_db` is how well it heard us, if it answered us.
-    ScanAnswer { from: Address, role: Role, snr_db: i8, up_snr_db: Option<i8> },
+    /// A node answered a scan (ours or somebody else's). `up_snr_db` is how well it heard us, if it answered us;
+    /// `moving` says that it moves, so hearing it says nothing lasting about a place.
+    ScanAnswer { from: Address, role: Role, snr_db: i8, up_snr_db: Option<i8>, moving: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -685,6 +686,8 @@ pub struct Router<const R: usize, const D: usize> {
     answers_saved: u8,
     answer_earned_ms: u64,
     last_scan_ms: Option<u64>,
+    /// The passing name our scans go under, and when it was last asked for (see `scan::ALIAS_MS`).
+    alias: Option<(Address, u64)>,
     hello_iv_ms: u64,
     hello_at_ms: u64,
     hello_sig: u32,
@@ -849,6 +852,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             answers_saved: crate::scan::ANSWER_BURST,
             answer_earned_ms: 0,
             last_scan_ms: None,
+            alias: None,
             hello_iv_ms: HELLO_MIN_MS,
             hello_at_ms: 0,
             hello_sig: u32::MAX,
@@ -1330,6 +1334,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
             return;
         }
         let id = h.dest.path_id();
+        // A question under a passing name: answered, and nothing remembered.
+        if p[0] & crate::scan::SCAN_FLAG != 0 && crate::scan::decode(p).is_some_and(|f| f.kind == crate::scan::Kind::AskUnnamed) {
+            self.plan_answer(id, snr_db, now_ms);
+            return;
+        }
         self.neighbors.heard(id, Some(h.dest), snr_db, self.rx_rssi, now_ms);
         self.dead_hops.retain(|(d, _)| *d != id);
         if p[0] & crate::scan::SCAN_FLAG != 0 {
@@ -1385,14 +1394,16 @@ impl<const R: usize, const D: usize> Router<R, D> {
         let Some(role) = Role::from_u8(frame.role) else { return };
         self.note_hello_fields(from, role, frame.flags, frame.bridge, frame.time, now_ms);
         match frame.kind {
-            crate::scan::Kind::Ask => self.plan_answer(from.path_id(), snr_db, now_ms),
+            crate::scan::Kind::Ask | crate::scan::Kind::AskUnnamed => self.plan_answer(from.path_id(), snr_db, now_ms),
             crate::scan::Kind::Answer(askers) => {
-                let up_snr_db = askers.iter().find(|(id, _)| *id == self.id).map(|(_, s)| *s);
+                let alias = self.alias_in_use(now_ms).map(|a| a.path_id());
+                let up_snr_db = askers.iter().find(|(id, _)| *id == self.id || Some(*id) == alias).map(|(_, s)| *s);
                 if let Some(snr) = up_snr_db {
                     self.neighbors.set_up_snr(from.path_id(), snr);
                 }
                 self.note_mail_waiting(frame.mail);
-                let _ = out.push(Action::ScanAnswer { from, role, snr_db, up_snr_db });
+                let moving = frame.flags & crate::appdata::ROLE_MOBILE != 0;
+                let _ = out.push(Action::ScanAnswer { from, role, snr_db, up_snr_db, moving });
             }
         }
     }
@@ -1468,19 +1479,32 @@ impl<const R: usize, const D: usize> Router<R, D> {
         };
         let mut payload = heapless::Vec::new();
         crate::scan::encode(&frame, &mut payload);
-        self.emit_hello(&payload, now_ms, out);
+        self.emit_hello(self.addr, &payload, now_ms, out);
+    }
+
+    /// The question under a passing name: nothing about us goes with it.
+    fn send_unnamed_ask(&mut self, alias: Address, now_ms: u64, out: &mut Actions) {
+        let frame = crate::scan::Frame { role: Role::Client.as_u8(), flags: 0, bridge: 0xFFFF, time: None, kind: crate::scan::Kind::AskUnnamed, mail: &[] };
+        let mut payload = heapless::Vec::new();
+        crate::scan::encode(&frame, &mut payload);
+        self.emit_hello(alias, &payload, now_ms, out);
+    }
+
+    /// The passing name still in use.
+    fn alias_in_use(&self, now_ms: u64) -> Option<Address> {
+        self.alias.filter(|(_, at)| now_ms < at + crate::scan::ALIAS_MS).map(|(a, _)| a)
     }
 
     fn send_hello(&mut self, now_ms: u64, out: &mut Actions) {
         let payload = self.hello_payload(now_ms);
         self.stats.hellos += 1;
-        self.emit_hello(&payload, now_ms, out);
+        self.emit_hello(self.addr, &payload, now_ms, out);
     }
 
-    fn emit_hello(&mut self, payload: &[u8], now_ms: u64, out: &mut Actions) {
-        let header = Header::new(PacketType::Hello, self.addr);
+    fn emit_hello(&mut self, from: Address, payload: &[u8], now_ms: u64, out: &mut Actions) {
+        let header = Header::new(PacketType::Hello, from);
         if let Ok(packet) = encode(&header, payload) {
-            let id = packet_id(PacketType::Hello, &self.addr, payload) ^ now_ms;
+            let id = packet_id(PacketType::Hello, &from, payload) ^ now_ms;
             let _ = out.push(Action::Transmit { packet, delay_ms: 0, id });
         }
     }
@@ -1493,13 +1517,23 @@ impl<const R: usize, const D: usize> Router<R, D> {
         out
     }
 
+    /// As [`Router::scan`], under the passing name `alias`, so that listeners cannot follow our address along a
+    /// route. Our own scans keep the name for [`crate::scan::ALIAS_MS`] after the last such call.
+    pub fn scan_as(&mut self, alias: Address, now_ms: u64) -> Actions {
+        self.alias = Some((alias, now_ms));
+        self.scan(now_ms)
+    }
+
     fn scan_into(&mut self, now_ms: u64, out: &mut Actions) {
         if self.last_scan_ms.is_some_and(|t| now_ms < t + crate::scan::SCAN_EVERY_MS) {
             return;
         }
         self.last_scan_ms = Some(now_ms);
         self.stats.scans += 1;
-        self.send_scan_frame(crate::scan::Kind::Ask, &[], now_ms, out);
+        match self.alias_in_use(now_ms) {
+            Some(alias) => self.send_unnamed_ask(alias, now_ms, out),
+            None => self.send_scan_frame(crate::scan::Kind::Ask, &[], now_ms, out),
+        }
     }
 
     /// Quiet mode scans on its own where it needs to know who is in reach.
@@ -1507,6 +1541,15 @@ impl<const R: usize, const D: usize> Router<R, D> {
         if self.is_quiet() && self.hello {
             self.scan_into(now_ms, out);
         }
+    }
+
+    /// An ordinary hello now. For a host's internet links, where it costs no airtime: the sender chooses the links.
+    pub fn hello_now(&mut self, now_ms: u64) -> Actions {
+        let mut out = Actions::new();
+        if self.hello {
+            self.send_hello(now_ms, &mut out);
+        }
+        out
     }
 
     /// Called after our own announce: a post office with mail waiting says so once (quiet mode).
@@ -4905,13 +4948,13 @@ mod tests {
         assert!(sent[0].0 >= 100_500);
         assert_eq!(scan_kind(&sent[0].1), Some(crate::scan::Kind::Answer([(2, -7)].into_iter().collect())));
         let out = a.on_receive(&sent[0].1, 4, 103_000);
-        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 4, up_snr_db: Some(-7) }), "{out:?}");
+        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 4, up_snr_db: Some(-7), moving: false }), "{out:?}");
         let n = a.neighbors.get(3).unwrap();
         assert_eq!((n.role, n.up_snr, n.addr), (Some(Role::Repeater), Some(-7), Some(r.addr)));
         // Somebody else's answer is still a repeater we heard.
         let mut other = started(9, Role::Client);
         let out = other.on_receive(&sent[0].1, 1, 103_000);
-        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 1, up_snr_db: None }));
+        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 1, up_snr_db: None, moving: false }));
     }
 
     #[test]
@@ -4946,13 +4989,58 @@ mod tests {
             r.on_receive(&ask[0], 5, t);
             answers += run_until(&mut r, t, t + 9_999).iter().filter(|(_, p)| matches!(scan_kind(p), Some(crate::scan::Kind::Answer(_)))).count();
         }
-        // The saved-up answers and one every 20 s from then on.
-        let most = crate::scan::ANSWER_BURST as usize + 3_600 / 20;
-        assert!((180..=most).contains(&answers), "{answers}");
+        // The saved-up answers and one every 15 s from then on: as often as a war driver scans.
+        assert_eq!(crate::scan::ANSWER_REFILL_MS, 15_000);
+        let most = crate::scan::ANSWER_BURST as usize + 3_600 / 15;
+        assert!((240..=most).contains(&answers), "{answers}");
         // After a quiet spell it answers at once again.
         let ask = transmits(&a.scan(10_000_000));
         r.on_receive(&ask[0], 5, 10_000_000);
         assert_eq!(run_until(&mut r, 10_000_000, 10_003_000).len(), 1);
+    }
+
+    #[test]
+    fn a_scan_under_another_name_is_answered_but_not_remembered() {
+        let mut a = started(2, Role::Client);
+        let mut r = started(3, Role::Repeater);
+        let alias = Address([0x5a; 16]);
+        let ask = transmits(&a.scan_as(alias, 100_000));
+        assert_eq!(ask.len(), 1);
+        let p = Packet::decode(&ask[0]).unwrap();
+        assert_eq!(p.header.dest, alias, "not our own address");
+        let f = crate::scan::decode(p.payload).unwrap();
+        assert_eq!((f.kind, f.role, f.flags & !crate::appdata::HELLO_TIME, f.time), (crate::scan::Kind::AskUnnamed, 0, 0, None), "and nothing else about us");
+        r.on_receive(&ask[0], -7, 100_000);
+        assert!(r.neighbors.get(alias.path_id()).is_none(), "a passing name is not a neighbour");
+        let sent = run_until(&mut r, 100_000, 103_000);
+        let out = a.on_receive(&sent[0].1, 4, 103_000);
+        assert!(out.iter().any(|x| matches!(x, Action::ScanAnswer { up_snr_db: Some(-7), .. })), "the answer to the name is ours: {out:?}");
+        // The radio's own scans keep the name while it is in use, and drop it afterwards.
+        let soon = transmits(&a.scan(150_000));
+        assert_eq!(Packet::decode(&soon[0]).unwrap().header.dest, alias);
+        let later = transmits(&a.scan(150_000 + crate::scan::ALIAS_MS));
+        assert_eq!(Packet::decode(&later[0]).unwrap().header.dest, a.addr);
+        // And an answer to the old name is no longer ours.
+        let ask = transmits(&a.scan_as(alias, 1_000_000));
+        r.on_receive(&ask[0], 2, 1_000_000);
+        let sent = run_until(&mut r, 1_000_000, 1_003_000);
+        let out = a.on_receive(&sent[0].1, 4, 1_000_000 + crate::scan::ALIAS_MS + 1);
+        assert!(out.iter().any(|x| matches!(x, Action::ScanAnswer { up_snr_db: None, .. })), "{out:?}");
+    }
+
+    #[test]
+    fn an_answer_says_whether_the_node_moves() {
+        let mut a = started(2, Role::Client);
+        let mut r = started(3, Role::Repeater);
+        for (t, moving) in [(100_000, false), (200_000, true)] {
+            r.mobile = moving;
+            let ask = transmits(&a.scan(t));
+            r.on_receive(&ask[0], 5, t);
+            let sent = run_until(&mut r, t, t + 3_000);
+            let answer = sent.iter().find(|(_, p)| matches!(scan_kind(p), Some(crate::scan::Kind::Answer(_)))).unwrap();
+            let out = a.on_receive(&answer.1, 4, answer.0);
+            assert!(out.iter().any(|x| matches!(x, Action::ScanAnswer { moving: m, .. } if *m == moving)), "{moving} {out:?}");
+        }
     }
 
     #[test]

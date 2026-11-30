@@ -99,8 +99,11 @@ object Cmd {
     /** via: 0 the node's choice, 1 radio only, 2 internet links only (a host with both; other nodes ignore it). */
     fun traceRoute(req: Int, dest: String, via: Int = 0) = frame(0x20) { u16(req); addr(dest); if (via != 0) u8(via) }
     fun getNeighbors() = frame(0x21)
-    /** Ask the nodes in direct radio reach to answer; the node replies [Ev.ScanStarted]. */
-    fun scan() = frame(0x48)
+    /**
+     * Ask the nodes in direct radio reach to answer; the node replies [Ev.ScanStarted]. With [alias] (32 hex
+     * characters) the question goes out under that passing name, so listeners cannot follow our address along a route.
+     */
+    fun scan(alias: String? = null) = frame(0x48) { if (alias != null) addr(alias) }
     /** Asks the host to check its backbone DHT; answered with [Ev.DhtLine]s (a radio node ignores it). */
     fun dhtCheck(req: Int) = frame(0x45) { u16(req) }
     fun setSharing(prec: Int, latE7: Int, lonE7: Int, tel: Boolean) = frame(0x22) {
@@ -189,10 +192,13 @@ sealed class Ev {
     data class Admins(val list: List<String>) : Ev()
     /** `own`: the node has its own Bluetooth code, not the factory code. */
     data class BlePin(val own: Boolean) : Ev()
-    /** Whether a scan went out ([sent] false: one went moments ago). Older firmware does not reply. */
-    data class ScanStarted(val sent: Boolean) : Ev()
+    /**
+     * Whether a scan went out ([sent] false: one went moments ago, or there is no radio) and, when known, the settings
+     * of the radio that sent it. Older firmware does not reply.
+     */
+    data class ScanStarted(val sent: Boolean, val radio: RadioCfg?) : Ev()
     /** A node answered a scan; [upSnr] is how well it heard us, null if the answer was to somebody else. */
-    data class ScanAnswer(val addr: String, val role: Int, val snr: Int, val rssi: Int, val upSnr: Int?) : Ev()
+    data class ScanAnswer(val addr: String, val role: Int, val snr: Int, val rssi: Int, val upSnr: Int?, val moving: Boolean) : Ev()
     data class RemoteReply(val from: String, val inner: Ev?) : Ev()
     data class Trace(val req: Int, val dest: String, val path: List<Int>, val out: List<Int>, val back: List<Int>) : Ev()
     data class Neighbors(val part: Int, val last: Boolean, val items: List<Neighbor>) : Ev()
@@ -278,8 +284,9 @@ fun decodeEvent(f: ByteArray): Ev {
         0x92 -> Ev.Radio(RadioCfg(r.u32(1), r.u32(5), r.u8(9), r.u8(10), r.s8(11), r.u16(12), r.u16(14), r.u8(16)))
         0x93 -> Ev.RemoteReply(r.addr(1), if (f.size > 17) decodeEvent(f.copyOfRange(17, f.size)) else null)
         0xc1 -> Ev.BlePin(r.u8(1) != 0)
-        0xc2 -> Ev.ScanAnswer(r.addr(1), r.u8(17), r.s8(18), r.s16(19), r.s8(21).takeIf { it != -128 })
-        0xc3 -> Ev.ScanStarted(r.u8(1) != 0)
+        0xc2 -> Ev.ScanAnswer(r.addr(1), r.u8(17), r.s8(18), r.s16(19), r.s8(21).takeIf { it != -128 }, f.size > 22 && r.u8(22) != 0)
+        0xc3 -> Ev.ScanStarted(r.u8(1) != 0, if (f.size < 18) null else
+            RadioCfg(r.u32(2), r.u32(6), r.u8(10), r.u8(11), r.s8(12), r.u16(13), r.u16(15), r.u8(17)))
         0x94 -> Ev.Admins((1..f.size - 16 step 16).map { r.addr(it) })
         0x95 -> Ev.Regions(r.u8(1) != 0, r.txt(2))
         0xa0 -> {

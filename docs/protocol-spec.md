@@ -173,12 +173,28 @@ and ignores the rest.
 role|0x80 (1) | flags (1) | bridge (u16) | [time (u32), stratum (1)] | kind (1) | ...
 kind 1, ask:    nothing more
 kind 2, answer: count (1) | count x ( asker PathId (u16 BE) | SNR dB (i8) ) | PathIds with mail waiting
+kind 3, ask under a passing name: nothing more
 ```
+
+A host also sends an ordinary hello to its internet links when one comes up and
+with its ten-minute announce there: it costs no airtime and keeps its neighbours
+on the internet known.
+
+**Scans travel by radio only.** Hosts and Wi-Fi radios never send a scan or an
+answer over an internet link, and a host sends none over a LoRa trunk; one that
+arrives that way is dropped. Otherwise radios far from the asker would answer.
+
+A **passing name** (kind 3) is a random address in `dest`, with role client and no
+flags, bridge or time: whoever hears it answers, and remembers nothing about the
+sender. War driving uses one name per trip, so the radio's address is not repeated
+along the route; the radio's own scans keep it for 2 minutes after the last such
+scan, and answers to it count as answers to the radio. Its announces and hellos,
+and a key request for an unknown responder, still carry its own address or path ID.
 
 A scan is never forwarded. Repeaters, anchors and relays answer after a random
 0.5-3 s; one answer serves up to 4 askers heard meanwhile and says how well each
 was heard. A node asks at most once in 10 s and answers at most once in 5 s; it
-saves up 30 answers and earns one every 20 s, so that somebody who keeps asking
+saves up 30 answers and earns one every 15 s, so that somebody who keeps asking
 cannot spend its airtime (askers then go unanswered). Clients do not answer. A
 node that knows it has moved 500 m scans again, at most once a minute; so does a
 node that needs a path and knows no forwarder.
@@ -1655,7 +1671,7 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x39 | Sensor | req (2) \| dest (16, all zeros = the connected node or the host) \| op (1) \| data | sensor nodes: recipe, owners, status, host operations (history, simulation); a command for another node goes to it as a control command; see `docs/sensors.md` | |
 | 0x46 | SetBlePin | code (u32, 0..999999, not 123456) | radio nodes (2026-11-27): a new Bluetooth code (section 9.8); locally or through `Remote` from an administrator. Other paired devices are forgotten. Reply `BlePin` |
 | 0x47 | GetBlePin | – | reply `BlePin`; the code is never sent |
-| 0x48 | Scan | – | ask the nodes in direct radio reach to answer (2026-11-30). Reply `ScanStarted`, then one `ScanAnswer` per answer within about 9 s. Earlier software does not reply |
+| 0x48 | Scan | – or passing name (16) | ask the nodes in direct radio reach to answer (2026-11-30). Reply `ScanStarted`, then one `ScanAnswer` per answer within about 9 s. With a name the question goes under it. Earlier software does not reply |
 | 0x44 | ConfirmRadio | – | keep the radio settings on trial (allowed through `Remote`); reply `Radio` with the settings in use. Without a trial it only answers that, so a repeated confirmation is harmless |
 
 ### 9.3 Events
@@ -1689,8 +1705,8 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0xa0 | TraceResult | req (2) \| dest (16) \| k (1) \| k × PathId (u16 LE) \| m (1) \| m × SNR out (i8) \| SNR back (rest) |
 | 0xa1 | Neighbors | part (1) \| last (1) \| n × neighbour (15) |
 | 0xc1 | BlePin | own (1) | 1: the node has its own Bluetooth code; 0: the factory code |
-| 0xc2 | ScanAnswer | address (16) \| role (1) \| SNR (i8) \| RSSI (i16, 0 = unknown) \| their SNR of us (i8, -128 = the answer was to others) | a node answered a scan |
-| 0xc3 | ScanStarted | sent (1) | reply to `Scan`; 0: nothing went out (asked less than 10 s ago, or a host without a radio) |
+| 0xc2 | ScanAnswer | address (16) \| role (1) \| SNR (i8) \| RSSI (i16, 0 = unknown) \| their SNR of us (i8, -128 = the answer was to others) \| moving (1) | a node answered a scan |
+| 0xc3 | ScanStarted | sent (1) \| radio settings (16, only when known) | reply to `Scan`; 0: nothing went out (asked less than 10 s ago, or a host without a radio). The settings are those of the radio that sent it (a host: its modem's) |
 | 0xc0 | DhtLine | req (2) \| level (1: 0 info, 1 good, 2 check, 3 problem) \| last (1) \| text (UTF-8, rest of the frame) |
 | 0xa2 | Sharing | sharing (10) |
 | 0xa3 | NodeInfo | addr (16) \| hops (1) \| app-data TLVs `0x03`/`0x04`/`0x05`, `0x06` role, `0x07` capabilities and `0x08` person claim (section 4.2). Role and person are forwarded since 2026-11-27; older hosts and radios leave them out, so a client shows such nodes as unknown kind. The role flags are sent as 0 |

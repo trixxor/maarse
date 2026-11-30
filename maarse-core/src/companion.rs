@@ -176,8 +176,9 @@ pub enum Command {
     GetBlePin,
     /// 0x48: ask the nodes in direct radio reach to answer. The node replies `ScanStarted`; each answer is a
     /// `ScanAnswer`. A node scans at most once in ten seconds, and answers arrive within a few seconds. A node from
-    /// before scans does not reply.
-    Scan,
+    /// before scans does not reply. With `alias`, the question goes out under that passing name (war driving), and
+    /// the node's own scans keep it for two minutes.
+    Scan { alias: Option<Address> },
     /// 0x45: check the backbone DHT from this host's point of view (contacts, records, a lookup). Answered with
     /// one `DhtLine` per line of the report, the last one marked. Only a host has a DHT; a radio node ignores it.
     DhtCheck { req: u16 },
@@ -626,9 +627,11 @@ pub enum Event {
     BlePin { own: bool },
     /// 0xc2: a node answered a scan (this node's or somebody else's): its address and role, how well we heard it,
     /// and how well it heard us if the answer was to us ([`NO_UP_SNR`] otherwise). RSSI 0 = unknown.
-    ScanAnswer { addr: Address, role: u8, snr: i8, rssi: i16, up_snr: i8 },
-    /// 0xc3: reply to `Scan`: whether the question went out now (not if the node scanned moments ago).
-    ScanStarted { sent: bool },
+    /// `moving`: the node says it moves.
+    ScanAnswer { addr: Address, role: u8, snr: i8, rssi: i16, up_snr: i8, moving: bool },
+    /// 0xc3: reply to `Scan`: whether the question went out now (not if the node scanned moments ago, or a host has
+    /// no radio), and the settings of the radio that sends it, when known.
+    ScanStarted { sent: bool, radio: Option<RadioConfig> },
     /// 0xc0: one line of a DHT check (`DhtCheck`): level 0 information, 1 good, 2 warning, 3 problem.
     DhtLine { req: u16, level: u8, last: bool, text: Text },
     /// 0xbe: GPS details, in the layout of [`crate::gpsinfo`].
@@ -1297,7 +1300,13 @@ impl Command {
             Command::ConfirmRadio => w.start(0x44),
             Command::SetBlePin { pin } => w.start(0x46).b(&pin.to_le_bytes()),
             Command::GetBlePin => w.start(0x47),
-            Command::Scan => w.start(0x48),
+            Command::Scan { alias } => {
+                w.start(0x48);
+                match alias {
+                    Some(a) => w.b(&a.0),
+                    None => w,
+                }
+            }
             Command::GetRadio => w.start(0x0b),
             Command::Remote { req, dest, frame } => w.start(0x0c).b(&req.to_le_bytes()).b(&dest.0).b(frame),
             Command::SetAdmins { admins } => {
@@ -1440,7 +1449,7 @@ impl Command {
                 Command::SetBlePin { pin }
             }
             0x47 => Command::GetBlePin,
-            0x48 => Command::Scan,
+            0x48 => Command::Scan { alias: r.addr().ok() },
             0x22 => Command::SetSharing(Sharing::from_bytes(r.take(Sharing::LEN)?).ok_or(FrameError::TooShort)?),
             0x23 => Command::GetSharing,
             0x24 => Command::SetName { name: r.text()? },
@@ -1663,9 +1672,15 @@ impl Event {
             Event::Gps { data } => w.start(0xbe).b(data),
             Event::DhtLine { req, level, last, text } => w.start(0xc0).b(&req.to_le_bytes()).b(&[*level, *last as u8]).b(text),
             Event::BlePin { own } => w.start(0xc1).b(&[*own as u8]),
-            Event::ScanStarted { sent } => w.start(0xc3).b(&[*sent as u8]),
-            Event::ScanAnswer { addr, role, snr, rssi, up_snr } => {
-                w.start(0xc2).b(&addr.0).b(&[*role, *snr as u8]).b(&rssi.to_le_bytes()).b(&[*up_snr as u8])
+            Event::ScanStarted { sent, radio } => {
+                w.start(0xc3).b(&[*sent as u8]);
+                match radio {
+                    Some(cfg) => w.b(&cfg.to_bytes()),
+                    None => w,
+                }
+            }
+            Event::ScanAnswer { addr, role, snr, rssi, up_snr, moving } => {
+                w.start(0xc2).b(&addr.0).b(&[*role, *snr as u8]).b(&rssi.to_le_bytes()).b(&[*up_snr as u8, *moving as u8])
             }
             Event::Sweep { seq, start_khz, step_khz, rssi } => {
                 w.start(0xbf).b(&seq.to_le_bytes()).b(&start_khz.to_le_bytes()).b(&step_khz.to_le_bytes()).b(rssi)
@@ -1947,8 +1962,15 @@ impl Event {
             0xbe => Event::Gps { data: r.text()? },
             0xc0 => Event::DhtLine { req: r.u16()?, level: r.u8()?, last: r.u8()? != 0, text: r.text()? },
             0xc1 => Event::BlePin { own: r.u8()? != 0 },
-            0xc3 => Event::ScanStarted { sent: r.u8()? != 0 },
-            0xc2 => Event::ScanAnswer { addr: r.addr()?, role: r.u8()?, snr: r.u8()? as i8, rssi: r.u16()? as i16, up_snr: r.u8()? as i8 },
+            0xc3 => Event::ScanStarted { sent: r.u8()? != 0, radio: r.take(RadioConfig::LEN).ok().and_then(RadioConfig::from_bytes) },
+            0xc2 => Event::ScanAnswer {
+                addr: r.addr()?,
+                role: r.u8()?,
+                snr: r.u8()? as i8,
+                rssi: r.u16()? as i16,
+                up_snr: r.u8()? as i8,
+                moving: r.u8()? != 0,
+            },
             0xbf => Event::Sweep { seq: r.u16()?, start_khz: r.u32()?, step_khz: r.u16()?, rssi: r.text()? },
             0xb9 => Event::SweepRecState { state: r.u8()?, elapsed_s: r.u16()?, duration_s: r.u16()?, sweeps: r.u16()?, bytes: r.u16()? },
             0xbb => Event::Site(crate::appdata::Site::from_bytes(r.text()?.as_slice()).ok_or(FrameError::TooShort)?),
@@ -2142,14 +2164,18 @@ mod tests {
     fn the_bluetooth_code_is_set_but_never_read_back() {
         roundtrip_cmd(Command::SetBlePin { pin: 42 });
         roundtrip_cmd(Command::GetBlePin);
-        roundtrip_cmd(Command::Scan);
-        assert_eq!(Command::Scan.encode()[2..], [0x48]);
-        let answer = Event::ScanAnswer { addr: Address([7; 16]), role: 1, snr: -7, rssi: -101, up_snr: NO_UP_SNR };
+        roundtrip_cmd(Command::Scan { alias: None });
+        roundtrip_cmd(Command::Scan { alias: Some(Address([9; 16])) });
+        assert_eq!(Command::Scan { alias: None }.encode()[2..], [0x48]);
+        assert_eq!(Command::Scan { alias: Some(Address([9; 16])) }.encode().len(), 2 + 17);
+        let answer = Event::ScanAnswer { addr: Address([7; 16]), role: 1, snr: -7, rssi: -101, up_snr: NO_UP_SNR, moving: true };
         let frame = answer.encode();
-        assert_eq!(frame.len(), 2 + 1 + 21);
+        assert_eq!(frame.len(), 2 + 1 + 22);
         assert_eq!(Event::decode(&frame[2..]), Ok(answer));
-        let started = Event::ScanStarted { sent: true }.encode();
-        assert_eq!(Event::decode(&started[2..]), Ok(Event::ScanStarted { sent: true }));
+        for radio in [None, Some(RadioConfig::EU_DEFAULT)] {
+            let started = Event::ScanStarted { sent: true, radio }.encode();
+            assert_eq!(Event::decode(&started[2..]), Ok(Event::ScanStarted { sent: true, radio }));
+        }
         let frame = Event::BlePin { own: true }.encode();
         assert_eq!(&frame[2..], &[0xc1, 1]);
         assert_eq!(Event::decode(&frame[2..]), Ok(Event::BlePin { own: true }));

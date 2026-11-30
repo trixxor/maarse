@@ -99,7 +99,7 @@ private class CarHomeScreen(carContext: CarContext, private val map: CarMapContr
             toast(tr("War driving stopped"))
         } else when (Mapping.ready(carContext)) {
             Mapping.Start.OK -> screenManager.push(CarWarDriveWarningScreen(carContext, map))
-            Mapping.Start.NO_RADIO_NODE -> toast(tr("War driving needs the radio as the node"))
+            Mapping.Start.NO_RADIO -> toast(tr("War driving needs a radio"))
             Mapping.Start.NO_SETUP -> screenManager.push(CarWarDriveSetupScreen(carContext))
             Mapping.Start.NO_LOCATION -> askForLocation()
         }

@@ -17,6 +17,11 @@ use rand_core::{OsRng, RngCore};
 
 use super::{Node, Only};
 
+/// A radio of our own surroundings: not an internet link, and not a long-distance trunk. Only these carry scans.
+pub(super) fn local_radio(link: &str) -> bool {
+    !crate::extra_links::is_backbone(link) && !link.starts_with("trunk ")
+}
+
 /// A node's key is asked for at most this often after it answered a scan.
 const KEY_ASK_EVERY: Duration = Duration::from_secs(60);
 
@@ -44,6 +49,17 @@ impl Node {
     pub(super) fn periodic_announce(&mut self) {
         let only = if Instant::now() >= self.next_radio_announce { Only::All } else { Only::Backbone };
         self.announce_on(only);
+        self.hello_to_internet();
+    }
+
+    /// Our neighbours on the internet hear from us as often as before (mail waiting, post office, time): there it
+    /// costs no airtime. The radio gets none.
+    pub(super) fn hello_to_internet(&mut self) {
+        for action in self.router.hello_now(self.now_ms()) {
+            if let maarse_core::Action::Transmit { packet, .. } = action {
+                self.send_links_only(&packet, Only::Backbone);
+            }
+        }
     }
 
     /// An announce has just gone out on the radio: plan the next one and let a post office say what is waiting.
@@ -80,9 +96,9 @@ impl Node {
     }
 
     /// A node answered a scan: tell the clients, and if a person asked, ask for its name when we do not know it.
-    pub(super) fn on_scan_answer(&mut self, from: Address, role: Role, snr: i8, up_snr: Option<i8>) {
+    pub(super) fn on_scan_answer(&mut self, from: Address, role: Role, snr: i8, up_snr: Option<i8>, moving: bool) {
         let rssi = self.router.neighbors.get(from.path_id()).map_or(0, |n| n.rssi);
-        self.broadcast(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr, rssi, up_snr: up_snr.unwrap_or(NO_UP_SNR) });
+        self.broadcast(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr, rssi, up_snr: up_snr.unwrap_or(NO_UP_SNR), moving });
         self.key_asked.retain(|_, at| at.elapsed() < KEY_ASK_EVERY);
         let asked_for = self.client_scan.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
         if asked_for && !self.announce_cache.contains_key(&from) && !self.key_asked.contains_key(&from) {
@@ -92,10 +108,20 @@ impl Node {
         }
     }
 
-    /// Asks the radio nodes in reach to answer; false if we asked moments ago or have no radio to ask over.
-    pub(super) fn scan(&mut self) -> bool {
-        let radio = self.links.values().any(|(n, _)| !crate::extra_links::is_backbone(n));
-        let actions = self.router.scan(self.now_ms());
+    /// The settings of a radio we scan with, when its modem has told them.
+    pub(super) fn scan_radio(&self) -> Option<RadioConfig> {
+        self.modem_radios.iter().find(|(id, _)| self.links.get(id).is_some_and(|(n, _)| local_radio(n))).map(|(_, c)| *c)
+    }
+
+    /// Asks the radio nodes in reach to answer, under the passing name `alias` if given; false if we asked moments
+    /// ago or have no radio to ask over.
+    pub(super) fn scan(&mut self, alias: Option<Address>) -> bool {
+        let radio = self.links.values().any(|(n, _)| local_radio(n));
+        let now = self.now_ms();
+        let actions = match alias {
+            Some(alias) => self.router.scan_as(alias, now),
+            None => self.router.scan(now),
+        };
         let sent = radio && !actions.is_empty();
         self.apply(actions.into_iter().collect());
         sent
@@ -104,7 +130,7 @@ impl Node {
     /// Our position changed: scan once we have moved far enough.
     pub(super) fn moved_to(&mut self, lat_e7: i32, lon_e7: i32) {
         if (lat_e7, lon_e7) != (0, 0) && self.move_trigger.due(lat_e7, lon_e7, self.now_ms()) {
-            let _ = self.scan();
+            let _ = self.scan(None);
         }
     }
 }
@@ -113,6 +139,7 @@ impl Node {
 mod tests {
     use super::*;
     use crate::node::file_interop_tests::cfg;
+    use crate::node::In;
     use maarse_core::packet::encode;
     use std::sync::mpsc::{Receiver, channel};
 
@@ -166,6 +193,79 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A scan asked by another radio, as the packet it sends.
+    fn somebody_asks() -> (maarse_core::PathId, Vec<u8>) {
+        let mut other = maarse_core::Router::<32, 64>::new(Address([0x2a; 16]), Role::Client);
+        let ask = other.scan(1_000);
+        let packet = ask.iter().find_map(|a| match a {
+            maarse_core::Action::Transmit { packet, .. } => Some(packet.to_vec()),
+            _ => None,
+        });
+        (other.id, packet.unwrap())
+    }
+
+    fn answers_after(n: &mut Node) -> usize {
+        let later = n.now_ms() + 10_000;
+        n.router
+            .tick(later)
+            .iter()
+            .filter(|a| matches!(a, maarse_core::Action::Transmit { packet, .. } if maarse_core::scan::is_scan(packet) && packet[18] != 0))
+            .count()
+    }
+
+    #[test]
+    fn internet_neighbours_still_hear_a_hello_and_the_radio_none() {
+        let (mut n, net, radio, dir) = host("internet-hello");
+        n.periodic_announce();
+        let _ = (net.try_iter().count(), radio.try_iter().count());
+        n.periodic_announce();
+        assert_eq!((of_type(&net, PacketType::Hello), of_type(&radio, PacketType::Hello)), (1, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn scans_travel_by_radio_only() {
+        let (mut n, net, radio, dir) = host("radio-only");
+        let (tc, trunk) = channel();
+        n.links.insert(3, ("trunk COM7".into(), tc.into()));
+        assert!(n.scan(None));
+        assert_eq!((of_type(&net, PacketType::Hello), of_type(&trunk, PacketType::Hello), of_type(&radio, PacketType::Hello)), (0, 0, 1));
+        // A question that comes over the internet or a long-distance trunk is not for us.
+        let (id, ask) = somebody_asks();
+        for link in [1, 3] {
+            n.handle(In::Packet { data: ask.clone(), snr: 8, link, open_channel: None });
+            assert!(n.router.neighbors.get(id).is_none(), "link {link}");
+        }
+        assert_eq!(answers_after(&mut n), 0);
+        // The same heard on the radio is answered.
+        n.handle(In::Packet { data: ask, snr: 8, link: 2, open_channel: None });
+        assert!(n.router.neighbors.get(id).is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_started_scan_says_what_the_modem_radio_is_set_to() {
+        let (mut n, _net, _radio, dir) = host("modem");
+        let (tx, client) = channel();
+        n.clients.insert(1, tx);
+        let frame = Event::Radio(RadioConfig::EU_DEFAULT).encode();
+        n.handle(In::ModemFrame { link: 2, frame: frame[2..].to_vec() });
+        let started = |client: &Receiver<Vec<u8>>| {
+            client.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()).find(|e| matches!(e, Event::ScanStarted { .. }))
+        };
+        let _ = n.ext_command(1, maarse_core::companion::Command::Scan { alias: None });
+        assert_eq!(started(&client), Some(Event::ScanStarted { sent: true, radio: Some(RadioConfig::EU_DEFAULT) }));
+        let _ = std::fs::remove_dir_all(dir);
+        // Without a radio nothing goes out.
+        let (mut n, _net, _radio, dir) = host("no-radio");
+        n.links.remove(&2);
+        let (tx, client) = channel();
+        n.clients.insert(1, tx);
+        let _ = n.ext_command(1, maarse_core::companion::Command::Scan { alias: None });
+        assert_eq!(started(&client), Some(Event::ScanStarted { sent: false, radio: None }));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_scan_answer_reaches_the_clients_and_an_unknown_name_is_asked_once() {
         let (mut n, _net, radio, dir) = host("answer");
@@ -173,16 +273,19 @@ mod tests {
         n.clients.insert(1, tx);
         let who = Address([6; 16]);
         // Nobody asked (the scan after a start): no airtime is spent on a name.
-        n.on_scan_answer(who, Role::Repeater, 4, None);
+        n.on_scan_answer(who, Role::Repeater, 4, None, false);
         assert_eq!(of_type(&radio, PacketType::KeyRequest), 0);
         client.try_iter().count();
         n.client_scan = Some(Instant::now());
-        n.on_scan_answer(who, Role::Repeater, 5, Some(-3));
-        n.on_scan_answer(who, Role::Repeater, 6, None);
+        n.on_scan_answer(who, Role::Repeater, 5, Some(-3), true);
+        n.on_scan_answer(who, Role::Repeater, 6, None, false);
         let events: Vec<Event> = client.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()).filter(|e| matches!(e, Event::ScanAnswer { .. })).collect();
         assert_eq!(
             events,
-            [Event::ScanAnswer { addr: who, role: 1, snr: 5, rssi: 0, up_snr: -3 }, Event::ScanAnswer { addr: who, role: 1, snr: 6, rssi: 0, up_snr: NO_UP_SNR }]
+            [
+                Event::ScanAnswer { addr: who, role: 1, snr: 5, rssi: 0, up_snr: -3, moving: true },
+                Event::ScanAnswer { addr: who, role: 1, snr: 6, rssi: 0, up_snr: NO_UP_SNR, moving: false },
+            ]
         );
         assert_eq!(of_type(&radio, PacketType::KeyRequest), 1);
         let _ = std::fs::remove_dir_all(dir);

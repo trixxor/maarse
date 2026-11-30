@@ -166,10 +166,11 @@ impl Node {
                     self.send_client(id, &ev);
                 }
             }
-            Command::Scan => {
+            Command::Scan { alias } => {
                 self.client_scan = Some(std::time::Instant::now());
-                let sent = self.scan();
-                self.send_client(id, &Event::ScanStarted { sent });
+                let sent = self.scan(alias);
+                let radio = if sent { self.scan_radio() } else { None };
+                self.send_client(id, &Event::ScanStarted { sent, radio });
             }
             Command::GetSharing => self.send_client(id, &Event::Sharing(self.ext.sharing)),
             Command::SetSharing(s) => {

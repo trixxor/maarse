@@ -25,6 +25,8 @@ scan finds who is in reach and how well each hears the asker. Design:
 
 - Much less airtime: see `docs/denmark/README.md`, "Quiet repeaters".
 - Radios and hosts must be updated before they answer scans.
+- Scans travel by radio only. War driving therefore also works with the phone as node and the radio as its modem,
+  counting only answers to scans.
 - Word of a change travels in one packet instead of a series; a lost one is caught by the next scan or announce.
 - The XIAO nRF52840 firmware had about 0.5 KB free with update signing, so its sensor setups were switched off
   ([sensors/README.md](../../sensors/README.md#xiao-nrf52840-switched-off-for-now)); that leaves about 29 KB.

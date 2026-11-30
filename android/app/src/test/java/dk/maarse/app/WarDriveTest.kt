@@ -30,6 +30,31 @@ class WarDriveTest {
         assertTrue(WarDrive.fixedNodes(listOf(neighbour("aaaaaaaa")), nodes).isEmpty())
     }
 
+    @Test fun silenceNeedsTwoScansInARowWithoutAnAnswer() {
+        val silence = WarDrive.Silence<String>()
+        assertEquals("one lost answer says nothing", emptyList<String>(), silence.missed("a"))
+        assertEquals("two do: both places", listOf("a", "b"), silence.missed("b"))
+        assertEquals(listOf("c"), silence.missed("c"))
+        silence.answered()
+        assertEquals(emptyList<String>(), silence.missed("d"))
+        silence.answered()
+        assertEquals("an answer in between starts over", emptyList<String>(), silence.missed("e"))
+    }
+
+    @Test fun ownAndMovingRepeatersDoNotCount() {
+        assertTrue(WarDrive.counts("aa", moving = false, own = setOf("bb")))
+        assertFalse(WarDrive.counts("bb", moving = false, own = setOf("bb")))
+        assertFalse(WarDrive.counts("aa", moving = true, own = emptySet()))
+    }
+
+    @Test fun warDrivingNeedsARadioOfOurOwn() {
+        assertTrue(CarMap.warDriving(Mode.BLE, modem = false))
+        assertTrue("the phone node with its radio as modem", CarMap.warDriving(Mode.PHONE, modem = true))
+        assertFalse(CarMap.warDriving(Mode.PHONE, modem = false))
+        assertFalse(CarMap.warDriving(Mode.REMOTE, modem = true))
+        assertFalse(CarMap.warDriving(Mode.SERVER, modem = true))
+    }
+
     @Test fun scansAfter200MetresButAtMostEvery15Seconds() {
         val here = CarMap.Geo(56.0, 10.0)
         fun north(metres: Double) = CarMap.Geo(56.0 + metres / 111_200.0, 10.0)

@@ -437,6 +437,8 @@ pub struct Node {
     key_asked: HashMap<Address, Instant>,
     /// When a client last asked for a scan: names are asked for its answers.
     client_scan: Option<Instant>,
+    /// What each modem radio last said it is set to.
+    modem_radios: HashMap<LinkId, maarse_core::companion::RadioConfig>,
     move_trigger: maarse_core::scan::MoveTrigger,
     announce_freshness: announce_freshness::AnnounceFreshness,
     /// Bordercast: requests from the backbone kept off the radio, by
@@ -731,6 +733,7 @@ impl Node {
             passed_on: HashMap::new(),
             key_asked: HashMap::new(),
             client_scan: None,
+            modem_radios: HashMap::new(),
             move_trigger: Default::default(),
             announce_freshness: announce_freshness::AnnounceFreshness::open(&cfg.data_dir.join("announce-freshness.bin"), unix_now())?,
             bc_dropped: HashMap::new(),
@@ -993,9 +996,12 @@ impl Node {
                         heard.published = None;
                     }
                 }
-                let only = if crate::extra_links::is_backbone(&name) { Only::Backbone } else { Only::All };
+                let backbone = crate::extra_links::is_backbone(&name);
                 self.links.insert(id, (name, tx));
-                self.announce_on(only);
+                self.announce_on(if backbone { Only::Backbone } else { Only::All });
+                if backbone {
+                    self.hello_to_internet();
+                }
                 self.broadcast_log(format!("Link up ({} in total)", self.links.len()));
             }
             In::LinkRegions { id, strict, regions } => {
@@ -1006,6 +1012,7 @@ impl Node {
             }
             In::LinkDown { id } => {
                 self.pid_link.retain(|_, (l, _)| *l != id);
+                self.modem_radios.remove(&id);
                 self.link_regions.remove(&id);
                 self.link_up.remove(&id);
                 self.link_caps.remove(&id);
@@ -1025,6 +1032,10 @@ impl Node {
                 }
                 self.counters.packets_in += 1;
                 self.counters.bytes_in += data.len() as u64;
+                // A scan is for radios in direct reach: one from the internet is not answered, listed or passed on.
+                if maarse_core::scan::is_scan(&data) && !self.links.get(&link).is_some_and(|(n, _)| quiet::local_radio(n)) {
+                    return;
+                }
                 if let Ok(packet) = Packet::decode(&data) {
                     if let Some(channel) = open_channel.filter(|channel| channel.is_for(&packet.header)) {
                         self.open_channels.retain(|known| known.route() != channel.route());
@@ -1158,6 +1169,7 @@ impl Node {
                         }
                     }
                     Ok(Event::Radio(cfg)) => {
+                        self.modem_radios.insert(link, cfg);
                         if let Some(t) = self.tele.as_mut() {
                             t.modem_radio(&name, format!("{:.3} MHz, SF{}, BW {} kHz, CR4/{}, {} dBm, duty {} ‰", cfg.freq_hz as f64 / 1e6, cfg.sf, cfg.bw_hz / 1000, cfg.cr, cfg.tx_power_dbm, cfg.duty_permille));
                         }
@@ -1430,6 +1442,7 @@ impl Node {
             .as_ref()
             .is_some_and(|h| h.ptype == PacketType::Fragment && self.path_kind(&h.dest) == PathKind::Tcp);
         let mut sent_to: Vec<(LinkId, String)> = Vec::new();
+        let scan = maarse_core::scan::is_scan(packet);
         let descriptor = header.as_ref().and_then(|header| self.open_channel_name(header)).map(|channel| channel.frame());
         let decoded = if self.observers.enabled() || self.share_open_channels || !self.public_channels.is_empty() {
             Packet::decode(packet).ok()
@@ -1450,6 +1463,10 @@ impl Node {
                 continue;
             }
             let backbone = crate::extra_links::is_backbone(name);
+            // Scans go to radios in our own surroundings only.
+            if scan && !quiet::local_radio(name) {
+                continue;
+            }
             if (tcp_only || only == Only::Backbone) && !backbone {
                 continue;
             }
@@ -1583,7 +1600,7 @@ impl Node {
                     self.on_carry_acked(msg_id)
                 }
                 Action::SignedAck { msg_id, signature } => self.on_signed_ack(msg_id, &signature),
-                Action::ScanAnswer { from, role, snr_db, up_snr_db } => self.on_scan_answer(from, role, snr_db, up_snr_db),
+                Action::ScanAnswer { from, role, snr_db, up_snr_db, moving } => self.on_scan_answer(from, role, snr_db, up_snr_db, moving),
             }
         }
         if let Some(d) = self.router.next_deadline()
@@ -4253,7 +4270,7 @@ impl Node {
             Command::TraceRoute { .. }
             | Command::DhtCheck { .. }
             | Command::GetNeighbors
-            | Command::Scan
+            | Command::Scan { .. }
             | Command::SetSharing(_)
             | Command::GetSharing
             | Command::SetName { .. }

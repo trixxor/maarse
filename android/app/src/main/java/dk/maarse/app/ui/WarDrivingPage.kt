@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dk.maarse.app.Mapping
+import dk.maarse.app.Mode
 import dk.maarse.app.Node
 import dk.maarse.app.WarDrive
 import dk.maarse.app.WarSync
@@ -63,7 +64,7 @@ fun WarDriveStartStop(modifier: Modifier = Modifier, onSetUp: () -> Unit) {
         if (trip.active) Mapping.stop()
         else when (Mapping.ready(context)) {
             Mapping.Start.OK -> warn = true
-            Mapping.Start.NO_RADIO_NODE -> problem = "War driving needs the radio as the node"
+            Mapping.Start.NO_RADIO -> problem = "War driving needs a radio: connect one, as the node or as the phone node's modem"
             Mapping.Start.NO_SETUP -> onSetUp()
             Mapping.Start.NO_LOCATION -> location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -75,6 +76,8 @@ fun WarDriveStartStop(modifier: Modifier = Modifier, onSetUp: () -> Unit) {
         }
         if (trip.active) Text(tr("{0} points on the map, {1} saved", trip.spots, trip.saved), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (trip.active && trip.noRadio) Text("The latest scan did not go out: is the radio connected?",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (problem.isNotEmpty()) Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     if (warn) AlertDialog(
@@ -102,6 +105,7 @@ fun WarDrivingPage() {
     var note by remember { mutableStateOf(saved?.note ?: "") }
     var message by remember { mutableStateOf(if (saved == null) "Fill in your equipment before the first trip." else "") }
     var scanning by remember { mutableStateOf(Mapping.scanning(context)) }
+    var own by remember { mutableStateOf(Mapping.own(context)) }
     val radio by Node.radio.collectAsState()
     val board by Node.board.collectAsState()
     val nodes by Node.nodes.collectAsState()
@@ -139,8 +143,10 @@ fun WarDrivingPage() {
 
     GroupTitle("What the radio reports")
     Card2 {
-        val r = radio
-        if (r == null) Text("Nothing yet. Connect the radio to the phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val r = radio.takeIf { Node.prefs.mode == Mode.BLE }
+        if (Node.prefs.mode == Mode.PHONE) Text("With the phone as node, the radio's settings come with the first scan of a trip. Only answers to scans are counted.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (r == null) Text("Nothing yet. Connect the radio to the phone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         else {
             Text(board?.let(::boardName) ?: tr("Board not reported"))
             Text(tr("{0} MHz · SF{1} · {2} kHz · {3} dBm", "%.3f".format(r.freq / 1e6), r.sf, "%.1f".format(r.bw / 1e3), r.power))
@@ -151,9 +157,14 @@ fun WarDrivingPage() {
 
     GroupTitle("Trip")
     Card2 {
-        SwitchRow("Scan while war driving", "Asks who is in reach every 200 m, at most every 15 seconds; uses a little airtime. Where nothing answers, the place is saved as silent (older radios do not answer).", scanning) {
+        SwitchRow("Scan while war driving", "Asks who is in reach every 200 m, at most every 15 seconds, under a passing name; uses a little airtime. Where nothing answers twice in a row, the places are saved as silent (older radios do not answer).", scanning || Node.prefs.mode == Mode.PHONE) {
             scanning = it; Mapping.setScanning(context, it)
         }
+        if (own.isNotEmpty()) {
+            Text(tr("{0} repeaters of yours are left out.", own.size), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { Mapping.clearOwn(context); own = emptySet() }, Modifier.heightIn(min = 48.dp)) { Text("Count them all again") }
+        } else Text("A repeater of your own in the car answers every time: leave it out under Mesh > Neighbours and routes > Scan nearby.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         WarDriveStartStop(onSetUp = { message = "Fill in your equipment before the first trip." })
         val last by Mapping.state.collectAsState()
         OutlinedButton(onClick = {

@@ -7,7 +7,10 @@
 //! role|0x80 | flags | bridge (u16) | [time (u32), stratum] | kind | ...
 //! kind 1 (ask):    nothing more
 //! kind 2 (answer): count | count x (asker path ID u16, SNR i8) | path IDs with mail waiting (u16 each)
+//! kind 3 (ask under a passing name): nothing more; the sender address is not the node's own
 //! ```
+//!
+//! Scans are for what is in direct radio reach: they never travel over an internet link (see [`is_scan`]).
 
 use crate::addr::PathId;
 use crate::appdata::HELLO_TIME;
@@ -20,15 +23,20 @@ pub const MAX_ASKERS: usize = 4;
 pub const MAX_PAYLOAD: usize = 32;
 const KIND_ASK: u8 = 1;
 const KIND_ANSWER: u8 = 2;
+const KIND_ASK_UNNAMED: u8 = 3;
 
 /// A node asks at most this often (ms).
 pub const SCAN_EVERY_MS: u64 = 10_000;
 /// A node answers at most this often (ms).
 pub const ANSWER_EVERY_MS: u64 = 5_000;
-/// A node saves up this many answers and earns one every [`ANSWER_REFILL_MS`], so that somebody who keeps asking
-/// cannot spend its airtime: at about 0.28 s an answer, some 14 % of a 10 % duty budget.
+/// A node saves up this many answers and earns one every [`ANSWER_REFILL_MS`] (as often as a war driver scans), so
+/// that somebody who keeps asking cannot spend its airtime: at about 0.28 s an answer, some 19 % of a 10 % duty
+/// budget.
 pub const ANSWER_BURST: u8 = 30;
-pub const ANSWER_REFILL_MS: u64 = 20_000;
+pub const ANSWER_REFILL_MS: u64 = 15_000;
+/// How long a node keeps a passing name after the last scan asked under it: its own scans use it meanwhile, and
+/// answers to it count as ours.
+pub const ALIAS_MS: u64 = 120_000;
 /// The random wait before an answer (ms), so that responders do not talk at once.
 pub const ANSWER_MIN_MS: u64 = 500;
 pub const ANSWER_MAX_MS: u64 = 3_000;
@@ -42,6 +50,8 @@ pub const MOVE_SCAN_EVERY_MS: u64 = 60_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Ask,
+    /// A question under a passing name: answer it, but remember nothing about the sender.
+    AskUnnamed,
     /// Who is answered, and the SNR (dB) each was heard with.
     Answer(heapless::Vec<(PathId, i8), MAX_ASKERS>),
 }
@@ -75,6 +85,9 @@ pub fn encode(frame: &Frame, out: &mut heapless::Vec<u8, MAX_PAYLOAD>) {
         Kind::Ask => {
             let _ = out.push(KIND_ASK);
         }
+        Kind::AskUnnamed => {
+            let _ = out.push(KIND_ASK_UNNAMED);
+        }
         Kind::Answer(askers) => {
             let _ = out.extend_from_slice(&[KIND_ANSWER, askers.len() as u8]);
             for (id, snr) in askers {
@@ -105,6 +118,7 @@ pub fn decode(p: &[u8]) -> Option<Frame<'_>> {
     };
     let (kind, mail) = match rest {
         [KIND_ASK, ..] => (Kind::Ask, &rest[..0]),
+        [KIND_ASK_UNNAMED, ..] => (Kind::AskUnnamed, &rest[..0]),
         [KIND_ANSWER, count, rest @ ..] => {
             let count = *count as usize;
             if count > MAX_ASKERS || rest.len() < count * 3 {
@@ -119,6 +133,13 @@ pub fn decode(p: &[u8]) -> Option<Frame<'_>> {
         _ => return None,
     };
     Some(Frame { role: role & !SCAN_FLAG, flags: *flags, bridge: u16::from_be_bytes([*hi, *lo]), time, kind, mail })
+}
+
+/// Is this packet a scan or a scan answer? Such a packet belongs on the radio only: sent over the internet it would
+/// be answered by radios far from the one asking.
+pub fn is_scan(packet: &[u8]) -> bool {
+    crate::packet::Packet::decode(packet)
+        .is_ok_and(|p| p.header.ptype == crate::packet::PacketType::Hello && p.payload.first().is_some_and(|b| b & SCAN_FLAG != 0))
 }
 
 /// Tells a moving node when it is time to scan again.
@@ -201,6 +222,30 @@ mod tests {
         let p = bytes(&f);
         assert!(p.len() <= MAX_PAYLOAD);
         assert_eq!(decode(&p).unwrap().mail.len() % 2, 0);
+    }
+
+    #[test]
+    fn an_unnamed_ask_round_trips() {
+        let f = Frame { role: 0, flags: 0, bridge: 0xFFFF, time: None, kind: Kind::AskUnnamed, mail: &[] };
+        let p = bytes(&f);
+        assert_eq!(decode(&p).unwrap(), f);
+    }
+
+    #[test]
+    fn scan_packets_are_told_from_everything_else() {
+        use crate::addr::Address;
+        use crate::packet::{Header, PacketType, encode};
+        let packet = |ptype, payload: &[u8]| {
+            let mut out = [0u8; 64];
+            let n = Header::new(ptype, Address([1; 16])).encode(&mut out).unwrap();
+            out[n..n + payload.len()].copy_from_slice(payload);
+            let _ = encode;
+            heapless::Vec::<u8, 64>::from_slice(&out[..n + payload.len()]).unwrap()
+        };
+        assert!(is_scan(&packet(PacketType::Hello, &bytes(&ask()))));
+        assert!(!is_scan(&packet(PacketType::Hello, &[1, 0, 0xFF, 0xFF])), "an ordinary hello");
+        assert!(!is_scan(&packet(PacketType::Channel, &[0x81, 0, 0, 0, 1])), "another packet type");
+        assert!(!is_scan(&[]));
     }
 
     #[test]

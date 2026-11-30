@@ -83,7 +83,9 @@ message, not the fact that two nodes are communicating.
   anchors and relays are in reach, their addresses, how well it hears them and how well they hear it. The nodes
   already sent most of this unasked; the last item is new. Answers are not authenticated, like hellos: a forged
   answer can claim a node is in reach. War driving publishes both signals for repeaters and anchors that are not
-  persons.
+  persons. A scan goes by radio only. War driving asks under a random name kept for one trip, so a listener cannot
+  follow the radio's address from scan to scan; the radio's announces, hellos and key requests still show it, and
+  the trip's scans can be linked to each other by the shared name.
 
 ## Known weaknesses and open items
 
@@ -113,7 +115,7 @@ message, not the fact that two nodes are communicating.
     proxy set and a proxy that appends `X-Forwarded-For`.
 
 13. Scan answers cost airtime on request. Each node limits itself (one answer in 5 s, 30 saved up, one more
-    every 20 s: at most about 14 % of a 10 % duty budget over time), but somebody who keeps asking can use up the
+    every 15 s: at most about 19 % of a 10 % duty budget over time), but somebody who keeps asking can use up the
     saved answers, after which others in range get none, and a war driver records silence there.
 
 ## How this page is kept honest

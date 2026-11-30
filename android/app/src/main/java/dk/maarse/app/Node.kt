@@ -1227,7 +1227,7 @@ object Node : LinkListener {
                 if (ev.prec > 0 && previous?.prec != ev.prec) updatePosition()
             }
             is Ev.Site -> site.value = ev
-            is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent) }
+            is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio) }
             is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev) }
             is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) { History.onNeighbours(neighbors.value); Mapping.onNeighbours(neighbors.value) } }
             is Ev.Trace -> if (!PingTest.onTrace(ev)) {

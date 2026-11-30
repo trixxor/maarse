@@ -1562,6 +1562,12 @@ impl Engine {
                         }
                     }
                     self.announce(node);
+                    if self.quiet() {
+                        // As maarse-host: a hello to the neighbours on the internet.
+                        self.radio_hold = true;
+                        let hello = self.nodes[node].router.hello_now(self.now);
+                        self.apply(node, hello.into_iter().collect(), None);
+                    }
                     self.radio_hold = false;
                     self.announced[node] = true;
                 }
@@ -1697,7 +1703,8 @@ impl Engine {
                     }
                     // Backbone: a host sends every packet to all its links too
                     // (maarse-host), filtered by the peer's regions.
-                    if self.sc.features.backbone {
+                    // Scans stay on the radio, as in maarse-host.
+                    if self.sc.features.backbone && !maarse_core::scan::is_scan(&packet) {
                         let region = p.header.region;
                         let dht = self.sc.features.dht_backbone;
                         let directed = dht && p.header.ptype == PacketType::PathRequest;
@@ -1800,7 +1807,7 @@ impl Engine {
                 }
                 // The simulated post offices do not check signatures.
                 Action::SignedAck { .. } => {}
-                Action::ScanAnswer { from, role, snr_db, up_snr_db } => self.phone_on_scan(node, from, role.as_u8(), snr_db, up_snr_db),
+                Action::ScanAnswer { from, role, snr_db, up_snr_db, moving } => self.phone_on_scan(node, from, role.as_u8(), snr_db, up_snr_db, moving),
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } if self.xfer_acked(node, msg_id) => {}
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } if self.mail_acked(node, msg_id) => {}
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } => {

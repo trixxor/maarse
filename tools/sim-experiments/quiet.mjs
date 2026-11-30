@@ -3,10 +3,12 @@
 //   today  Trickle hellos (up to 4 min on repeaters), announce every 12 h, hosts every 10 min
 //   quiet  no timed hellos, active scan, announce every 6 h on nodes that forward, hosts too on the radio
 //
-// Both learn about neighbours from packets only (no_link_oracle). Usage:
+// Both learn about neighbours from packets only (no_link_oracle), and send with the radios' preamble (16 symbols) and
+// 34 bytes of session overhead on a text message. Usage:
 //   node tools/sim-experiments/quiet.mjs                 all scenarios
 //   ONLY=car,mail node tools/sim-experiments/quiet.mjs   some of them
 //   EXTRA='{"key":value}' node ...                       extra scenario settings
+//   SEEDS=4 node ...                                     four times as many random networks (steadier numbers)
 import { createRequire } from "module";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
@@ -29,6 +31,7 @@ function best(sc, info) {
     contact_capacity: 256, pinned_capacity: 32, contact_policy: "used",
     auto_bridge: "named", bridge_boundary: true, bridge_p: -0.25,
     mail: "post", trunk_mesh_channel: true, mail_bundle: true, trunk_summary: true, path_ring: 4, text_compress: true,
+    preamble: 16, dm_overhead: 34,
   });
   Object.assign(sc.features, { pin_contacts: true, key_request: true, key_cache: true, host_anchor: true, bordercast: true, mobile_mode: true, auto_edge: true, host_announce: true });
   sc.traffic.start_s = Math.max(sc.traffic.start_s || 0, 700);
@@ -48,7 +51,10 @@ function run(sc, secs) {
   return { s, msgs };
 }
 /// Mean over seeds of every number the runs return.
-function avg(seeds, f) {
+function avg(list, f) {
+  // Scenarios that start at seed 1 get more of them with SEEDS.
+  const times = Number(process.env.SEEDS || 1);
+  const seeds = list.length > 1 && list[0] === 1 ? Array.from({ length: list.length * times }, (_, i) => i + 1) : list;
   const acc = {};
   for (const seed of seeds) for (const [k, v] of Object.entries(f(seed))) (acc[k] ||= []).push(v);
   return Object.fromEntries(Object.entries(acc).map(([k, v]) => { const n = v.filter(x => x != null); return [k, n.length ? n.reduce((a, b) => a + b, 0) / n.length : null]; }));

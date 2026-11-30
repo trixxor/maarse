@@ -8,7 +8,7 @@ const html = readFileSync(new URL("../maarse-client/index.html", import.meta.url
 const m = html.match(/\/\/ <war-driving>([\s\S]*?)\/\/ <\/war-driving>/);
 if (!m) throw new Error("could not find the <war-driving> block in index.html");
 const W = new Function(m[1] + `
-return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdScanDue, wdKeepFor,
+return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdScanDue, wdKeepFor, wdSilence, wdCounts,
   wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete };`)();
 
 let checks = 0;
@@ -112,6 +112,23 @@ await test("scan: after 200 m, at most every 15 s", () => {
   assert(!W.wdScanDue(last, here, 3700000), "standing still");
 });
 
+await test("silence needs two scans in a row without an answer", () => {
+  const s = W.wdSilence();
+  assert.deepEqual(s.missed("a"), []);
+  assert.deepEqual(s.missed("b"), ["a", "b"]);
+  assert.deepEqual(s.missed("c"), ["c"]);
+  s.answered();
+  assert.deepEqual(s.missed("d"), []);
+  s.answered();
+  assert.deepEqual(s.missed("e"), []);
+});
+
+await test("our own repeaters and moving ones do not count", () => {
+  assert(W.wdCounts("aa", false, new Set(["bb"])));
+  assert(!W.wdCounts("bb", false, new Set(["bb"])));
+  assert(!W.wdCounts("aa", true, new Set()));
+});
+
 await test("thinning is kept apart for each node and for silence", () => {
   const trip = new Map();
   assert(W.wdKeepFor(trip, "a", 56.1, 10.2));
@@ -152,6 +169,7 @@ await test("a point has exactly the fields of the API; nothing is made up", () =
   const silent = point(2, hex("1"), { node: null, snr: undefined, rssi: undefined });
   assert.deepEqual([silent.kind, silent.node, silent.snr, silent.rssi, "snr_up" in silent], ["silent", null, null, null, false]);
   assert.equal(point(3, hex("1"), { snrUp: -9 }).snr_up, -9);
+  assert.equal(point(5, hex("1"), { rssi: 0 }).rssi, null, "a phone node's radio gives no dBm");
   assert(!("snr_up" in point(4, hex("1"), { snrUp: null })));
   const a = W.wdNewId(), b = W.wdNewId();
   assert(/^[0-9a-f]{32}$/.test(a) && a !== b);

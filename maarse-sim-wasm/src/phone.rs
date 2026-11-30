@@ -647,9 +647,14 @@ impl Engine {
                     self.phone_emit(node, &ev);
                 }
             }
-            Command::Scan => {
-                let actions = self.nodes[node].router.scan(self.now);
-                self.phone_emit(node, &Event::ScanStarted { sent: !actions.is_empty() });
+            Command::Scan { alias } => {
+                let actions = match alias {
+                    Some(alias) => self.nodes[node].router.scan_as(alias, self.now),
+                    None => self.nodes[node].router.scan(self.now),
+                };
+                let sent = !actions.is_empty();
+                let radio = sent.then(|| self.phone_radio(node));
+                self.phone_emit(node, &Event::ScanStarted { sent, radio });
                 self.apply(node, actions.into_iter().collect(), None);
             }
             Command::GetRadio => {
@@ -1361,11 +1366,11 @@ impl Engine {
         }
     }
 
-    pub(crate) fn phone_on_scan(&mut self, node: usize, addr: Address, role: u8, snr: i8, up_snr: Option<i8>) {
+    pub(crate) fn phone_on_scan(&mut self, node: usize, addr: Address, role: u8, snr: i8, up_snr: Option<i8>, moving: bool) {
         if self.phones.attached.contains_key(&node) {
             let up_snr = up_snr.unwrap_or(maarse_core::companion::NO_UP_SNR);
             let rssi = self.nodes[node].router.neighbors.get(addr.path_id()).map_or(0, |n| n.rssi);
-            self.phone_emit(node, &Event::ScanAnswer { addr, role, snr, rssi, up_snr });
+            self.phone_emit(node, &Event::ScanAnswer { addr, role, snr, rssi, up_snr, moving });
         }
     }
 

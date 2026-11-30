@@ -212,7 +212,7 @@ fn measure(p: &Point, got: u64) -> Option<(u128, Measured)> {
     let antenna = ANTENNAS.iter().position(|a| *a == p.equipment.antenna)? as u8;
     let placement = PLACEMENTS.iter().position(|a| *a == p.equipment.placement)? as u8;
     let heard = match (p.kind.as_str(), &p.node, p.snr, p.rssi) {
-        ("heard", Some(node), Some(snr), Some(_)) => Some((parse_id(node)?, snr)),
+        ("heard", Some(node), Some(snr), _) => Some((parse_id(node)?, snr)),
         ("silent", None, None, None) => None,
         _ => return None,
     };
@@ -1265,14 +1265,15 @@ pub(crate) mod tests {
             silent(1, 1),
             Point { node: None, ..point(2, 2) },
             Point { snr: None, ..point(3, 3) },
+            // The signal strength may be unknown: a phone node's radio gives only the SNR.
             Point { rssi: None, ..point(4, 4) },
             Point { node: Some(hex_id(1)), ..silent(5, 5) },
             Point { snr: Some(1), ..silent(6, 6) },
             Point { rssi: Some(-9), ..silent(7, 7) },
         ];
         let added = store.add(&key, batch, NOW).unwrap();
-        assert_eq!(added.accepted, vec![hex_id(1)]);
-        assert_eq!(added.refused, (2..8).map(|n| (hex_id(n), "format")).collect::<Vec<_>>());
+        assert_eq!(added.accepted, vec![hex_id(1), hex_id(4)]);
+        assert_eq!(added.refused, [2, 3, 5, 6, 7].map(|n| (hex_id(n), "format")));
     }
 
     #[test]

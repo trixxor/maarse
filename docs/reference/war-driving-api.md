@@ -97,7 +97,7 @@ recovered, and the data made with it can then only be removed by the server's ad
 | `pos` | `radio` (the radio's GPS) or `device` |
 | `acc_m` | accuracy in metres, 0 or more, or null |
 | `kind` | `heard` or `silent` |
-| `node`, `snr`, `rssi` | the node heard (32 hex characters), whole dB and dBm; all required for `heard`, all null for `silent` |
+| `node`, `snr`, `rssi` | the node heard (32 hex characters), whole dB and dBm. `heard` needs `node` and `snr`; `rssi` may be null (a phone node's radio gives only the SNR). All null for `silent` |
 | `snr_up` | optional, `heard` only: how well the node heard the sender (whole dB), from its answer to a scan |
 | `radio` | whole numbers: `freq_khz`, `bw_hz` (up to 4294967295), `sf`, `cr` (0 to 255), `tx_dbm` |
 | `equipment.board` | board number, 0 to 65535, or null |
@@ -183,7 +183,7 @@ date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,bo
 
 * `snr_up_db` (last, so that readers of the earlier columns keep working) is empty where the point has none.
 * A `silent` row means that no node that can answer a scan answered there: repeaters with older software do not
-  answer.
+  answer. The apps send one only after two scans in a row went unanswered.
 * The date, never the time of day; positions with four decimals (about 10 m); `gain_dbi` with at most two.
 * No contributor, nickname, point ID, trip ID, accuracy or app version. The rows are sorted by their text, so their
   order does not show the order of a trip.

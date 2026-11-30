@@ -293,12 +293,18 @@ fn scan_scenario(air: &mut Air) {
     // Past both radios' scans after the start and any earlier one.
     air.run(60);
     air.events[0].clear();
-    air.command(0, Command::Scan);
+    air.command(0, Command::Scan { alias: None });
     air.run(8);
-    assert!(air.events[0].contains(&Event::ScanStarted { sent: true }));
+    assert!(air.events[0].contains(&Event::ScanStarted { sent: true, radio: Some(RadioConfig::EU_DEFAULT) }));
     let b = air.nodes[1].addr;
     let answers: Vec<&Event> = air.events[0].iter().filter(|e| matches!(e, Event::ScanAnswer { addr, .. } if *addr == b)).collect();
-    assert!(matches!(answers.first(), Some(Event::ScanAnswer { role: 1, snr: 8, up_snr: 8, .. })), "{answers:?}");
+    assert!(matches!(answers.first(), Some(Event::ScanAnswer { role: 1, snr: 8, up_snr: 8, moving: false, .. })), "{answers:?}");
+    // Under a passing name the answer still says how well we were heard.
+    air.run(20);
+    air.events[0].clear();
+    air.command(0, Command::Scan { alias: Some(Address([0x5a; 16])) });
+    air.run(8);
+    assert!(air.events[0].iter().any(|e| matches!(e, Event::ScanAnswer { addr, up_snr: 8, .. } if *addr == b)), "{:?}", air.events[0]);
 }
 
 /// The second node restarts (it keeps its identity and contacts, not its

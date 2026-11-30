@@ -1447,7 +1447,8 @@ const Cmd = {
   traceRoute: (req, destHex, via = 0) => via ? frame(0x20, u16(req), unhex(destHex), [via]) : frame(0x20, u16(req), unhex(destHex)),
   getNeighbors: () => frame(0x21),
   // Ask the nodes in direct radio reach to answer; the node replies scanStarted.
-  scan: () => frame(0x48),
+  // With alias (32 hex characters) the question goes out under that passing name.
+  scan: alias => alias ? frame(0x48, unhex(alias)) : frame(0x48),
   setSharing: (prec, latE7, lonE7, tel) => frame(0x22, [prec], u32(latE7), u32(lonE7), [tel ? 1 : 0]),
   getSharing: () => frame(0x23),
   setName: (name) => frame(0x24, enc.encode(name)),
@@ -1532,8 +1533,10 @@ function decodeEvent(f) {
     case 0x95: return { type: "regions", strict: !!f[1], names: txt(2) };
     case 0x9b: return { type: "board", board: f[1] | f[2] << 8 };
     // A node answered a scan; up is how well it heard us, null if the answer was to somebody else.
-    case 0xc2: return { type: "scanAnswer", addr: a(1), role: f[17], snr: s8(f[18]), rssi: s16(f, 19), up: s8(f[21]) === -128 ? null : s8(f[21]) };
-    case 0xc3: return { type: "scanStarted", sent: !!f[1] };
+    case 0xc2: return { type: "scanAnswer", addr: a(1), role: f[17], snr: s8(f[18]), rssi: s16(f, 19), up: s8(f[21]) === -128 ? null : s8(f[21]), moving: !!f[22] };
+    // The settings of the radio that sent the scan, when known.
+    case 0xc3: return { type: "scanStarted", sent: !!f[1], radio: f.length < 18 ? null : { freq: rd32(f, 2), bw: rd32(f, 6), sf: f[10], cr: f[11],
+                 power: (f[12] << 24) >> 24, duty: f[13] | f[14] << 8, preamble: f[15] | f[16] << 8, announce: f[17] } };
     case 0x9a: return { type: "ota", req: f[1] | f[2] << 8, state: f[3], next: rd32(f, 4), size: rd32(f, 8),
                         version: rd32(f, 12), current: rd32(f, 16), text: txt(20) };
     case 0x96: return { type: "fileLimit", dest: a(1), max: rd32(f, 17), viaLora: !!(f[21] & 1), mailbox: !!(f[21] & 2), air: rd32(f, 22) };
@@ -2504,7 +2507,7 @@ function onEvent(ev) {
       if (state.view === "diag") renderChat();
       break;
     }
-    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent); break;
+    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent, ev.radio); break;
     case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
@@ -2566,7 +2569,7 @@ function scanOnStarted(sent) {
   if (!sent) { scanNearby.note = "Not sent: the radio scanned a moment ago, or has no LoRa to ask over."; scanRepaint(); }
 }
 function scanOnAnswer(ev) {
-  scanNearby.hits = scanMerge(scanNearby.hits, { addr: ev.addr, role: ev.role, snr: ev.snr, up: ev.up });
+  scanNearby.hits = scanMerge(scanNearby.hits, { addr: ev.addr, role: ev.role, snr: ev.snr, up: ev.up, moving: ev.moving });
   scanRepaint();
 }
 function scanCard() {
@@ -2577,11 +2580,14 @@ function scanCard() {
   if (scanNearby.note) card.append(el("p", { className: "cardnote", textContent: scanNearby.note }));
   for (const hit of scanNearby.hits) {
     const known = state.nodeInfo.has(hit.addr) || state.contacts.has(hit.addr);
-    const words = [t(SCAN_ROLES[hit.role] || "Node"), t("We hear it {0} dB").replace("{0}", hit.snr),
+    const words = [t(SCAN_ROLES[hit.role] || "Node"), ...(hit.moving ? [t("moving")] : []), t("We hear it {0} dB").replace("{0}", hit.snr),
       ...(hit.up == null ? [] : [t("It hears us {0} dB").replace("{0}", hit.up)])];
     const name = el("b", { textContent: known ? label(hit.addr) : "#" + hit.addr.slice(0, 8), translate: false, style: known ? "cursor:pointer" : "" });
     if (known) name.onclick = () => openNode(hit.addr);
-    card.append(el("div", {}, name, el("div", { className: "cardnote", textContent: words.join(" · "), translate: false })));
+    const ours = wdOwn().has(hit.addr);
+    const leave = el("button", { type: "button", className: "sm", textContent: ours ? "Count in war driving again" : "Mine: leave out of war driving",
+      onclick: () => { wdSetOwn(hit.addr, !ours); scanRepaint(); } });
+    card.append(el("div", {}, name, el("div", { className: "cardnote", textContent: words.join(" · "), translate: false }), leave));
   }
   return card;
 }
@@ -2665,6 +2671,25 @@ function wdPosition(radio, device, useDevice, now) {
   return null;
 }
 
+// Whether what a node answers counts: not one of our own, and not one that moves.
+const wdCounts = (addr, moving, own) => !moving && !own.has(addr);
+
+// A single scan without an answer may just be a lost packet. Silence is believed from the second in a row, and then
+// both places are silent; every further one is silent at once. missed() gives the places to save now.
+function wdSilence() {
+  let held = null, streak = 0;
+  return {
+    missed(place) {
+      streak++;
+      if (streak === 1) { held = place; return []; }
+      const out = held ? [held, place] : [place];
+      held = null;
+      return out;
+    },
+    answered() { streak = 0; held = null; },
+  };
+}
+
 // Is it time for the next scan? [last] is where and when (at) the previous one was asked.
 const wdScanDue = (last, here, now) => !last || (now - last.at >= WD.SCAN_EVERY_MS && wdMetres(last, here) >= WD.SCAN_MOVE_M);
 
@@ -2690,7 +2715,7 @@ function wdPoint({ id, trip, t, at, node, snr, rssi, snrUp, radio, equipment, bo
   const silent = node === null;
   if (!at || !radio || !equipment || (!silent && !/^[0-9a-f]{32}$/.test(node || ""))) return null;
   return { id, trip, t, lat: at.lat, lon: at.lon, pos: at.from, acc_m: at.acc, kind: silent ? "silent" : "heard", node,
-    snr: silent ? null : snr, rssi: silent ? null : rssi, ...(silent || snrUp == null ? {} : { snr_up: snrUp }),
+    snr: silent ? null : snr, rssi: silent ? null : rssi || null, ...(silent || snrUp == null ? {} : { snr_up: snrUp }),
     radio: { freq_khz: Math.floor(radio.freq / 1000), bw_hz: radio.bw, sf: radio.sf, cr: radio.cr, tx_dbm: radio.power },
     equipment: { board: board ?? null, antenna: equipment.antenna, gain_dbi: equipment.gain_dbi ?? null, placement: equipment.placement, note: equipment.note || "" },
     app: "web" };
@@ -2833,10 +2858,21 @@ const wdQueue = (() => {
 const wd = {
   active: false, trip: "", saved: 0, waiting: 0, seen: new Map(), fields: new Map(),
   radio: null, board: null, boardAsked: 0, gps: null,   // what the radio said on this connection
-  asked: null, timer: null, uploader: null, wake: null, chain: Promise.resolve(),
+  asked: null, silence: wdSilence(), alias: "", moving: new Set(), scanRadio: null, noRadio: false, timer: null, uploader: null, wake: null, chain: Promise.resolve(),
   upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
 };
 const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
+// Through the program on this computer, whose radio is where we are: only answers to scans count, as scans travel by
+// radio only, while its neighbour list mixes in what is heard over the internet.
+const wdViaHost = () => transport instanceof WsTransport && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const wdCanDrive = () => wdRadioNode() || wdViaHost();
+// Our own repeaters: what they answer is not coverage.
+const wdOwn = () => new Set(store.get("wd-own", []));
+function wdSetOwn(addr, ours) {
+  const own = wdOwn();
+  if (ours) own.add(addr); else own.delete(addr);
+  store.set("wd-own", [...own]);
+}
 const wdServerNow = () => wdServer(store.get("wd-server", "")) || WD.SERVER;
 const wdAccounts = {};   // also in memory: a key the browser cannot keep must not make a new contributor each minute
 const wdAccount = server => store.get("wd-keys", {})[server] || wdAccounts[server] || null;
@@ -2914,13 +2950,15 @@ const WD_BOARDS = { 1: "XIAO nRF52840", 2: "WisMesh Tag", 3: "Heltec V4", 4: "XI
 
 // Every 5 s while a trip runs. The status comes before the neighbours, so the radio's position is new when they arrive.
 async function wdTick() {
-  if (!wd.active || !wdRadioNode()) return;
+  if (!wd.active || !wdCanDrive()) return;
   try {
     await transport.send(Cmd.getStats());
-    // The settings are asked again so that a change during the trip is seen; not while they are being edited.
-    if (!wd.radio || state.view !== "radio") await transport?.send(Cmd.getRadio());
-    if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
-    await transport?.send(Cmd.getNeighbors());
+    if (wdRadioNode()) {
+      // The settings are asked again so that a change during the trip is seen; not while they are being edited.
+      if (!wd.radio || state.view !== "radio") await transport?.send(Cmd.getRadio());
+      if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
+      await transport?.send(Cmd.getNeighbors());
+    }
     await wdScan();
     if (devGpsOn() && navigator.geolocation && !(devGps.pos && Date.now() - devGps.pos.at < WD.ASK_EVERY_MS))
       navigator.geolocation.getCurrentPosition(devGpsFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 });
@@ -2930,8 +2968,10 @@ async function wdTick() {
 
 // Saves one measurement, unless the trip already has enough of this node (or of silence) here. True when saved.
 async function wdSave(at, t, node, snr, rssi, snrUp) {
+  // Through a program, only the radio that sent the scan is known.
+  const direct = wdRadioNode();
   const point = wdPoint({ id: wdNewId(), trip: wd.trip, t, at, node, snr, rssi, snrUp,
-    radio: wd.radio, equipment: store.get("wd-equipment", null), board: wd.board });
+    radio: (direct ? wd.radio : null) || wd.scanRadio, equipment: store.get("wd-equipment", null), board: direct ? wd.board : null });
   if (!point || !wdKeepFor(wd.fields, node, point.lat, point.lon)) return false;
   try { await wdQueue.add(point); }
   catch (e) { log("War driving: " + e.message); wdStop("The trip stopped: this browser could not save a point."); return false; }
@@ -2940,27 +2980,36 @@ async function wdSave(at, t, node, snr, rssi, snrUp) {
   return true;
 }
 
-// Scans once we have moved on. A scan that went out and was not answered in time was a silent place.
+// Scans once we have moved on. A scan that went out and was not answered in time counts towards silence.
 async function wdScan() {
   const now = Date.now(), a = wd.asked;
   if (a && a.sent && !a.answered && now - a.at >= WD.SILENT_MS) {
-    a.answered = true;   // settled: never saved twice
-    await wdSave(a.place, a.at, null);
+    a.answered = true;   // settled: never counted twice
+    for (const miss of wd.silence.missed(a)) await wdSave(miss.place, miss.at, null);
   }
   const here = wdHere();
-  if (!wd.active || !here || !store.get("wd-scan", true) || !wdScanDue(a, here, now)) return;
+  // Through a program the scans are the only source, so they are on.
+  if (!wd.active || !here || !(store.get("wd-scan", true) || !wdRadioNode()) || !wdScanDue(a, here, now)) return;
   wd.asked = { at: now, lat: here.lat, lon: here.lon, place: here, sent: false, answered: false };
-  try { await transport?.send(Cmd.scan()); } catch (e) { log("War driving: " + e.message); }
+  try { await transport?.send(Cmd.scan(wd.alias)); } catch (e) { log("War driving: " + e.message); }
 }
-// The radio says whether the scan went out; only then can a missing answer mean anything.
-function wdOnScanStarted(sent) { if (wd.asked) wd.asked.sent = sent; }
+// Whether the scan went out (only then can a missing answer mean anything) and with what radio.
+function wdOnScanStarted(sent, radio) {
+  if (wd.asked) wd.asked.sent = sent;
+  if (radio) wd.scanRadio = radio;
+  wd.noRadio = !sent;
+}
 // A repeater or anchor that is not a person answered: a measurement, also of how it hears us.
 async function wdOnScanAnswer(ev) {
-  if (!wd.active || !wdRadioNode()) return;
-  if (wd.asked) wd.asked.answered = true;   // anything that answers means the place is not silent
+  if (!wd.active || !wdCanDrive()) return;
+  if (ev.moving) wd.moving.add(ev.addr);
+  // Our own repeaters and moving ones say nothing about the place, not even that it is covered.
+  if (!wdCounts(ev.addr, wd.moving.has(ev.addr), wdOwn())) return;
+  if (wd.asked) wd.asked.answered = true;   // anything else that answers means the place is not silent
+  wd.silence.answered();
   const at = wdHere();
   // Who it is must be known: a person's own radio is never published.
-  if (!at || !ev.rssi || !wdFixed(state.nodeInfo.get(ev.addr))) return;
+  if (!at || !wdFixed(state.nodeInfo.get(ev.addr))) return;
   await wdSave(at, Date.now(), ev.addr, ev.snr, ev.rssi, ev.up);
 }
 
@@ -2969,7 +3018,8 @@ async function wdOnNeighbours(list) {
   if (!wd.active || !wdRadioNode()) return;
   const at = wdHere();
   if (!at) return;
-  const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()), wd.seen);
+  const own = wdOwn();
+  const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()).filter(n => wdCounts(n.addr, wd.moving.has(n.addr), own)), wd.seen);
   if (best) await wdSave(at, Date.now(), best.addr, best.snr, best.rssi);
 }
 
@@ -2981,8 +3031,8 @@ function wdOnStats(items) {
   if (lat !== undefined && lon !== undefined) wd.gps = lat || lon ? { lat: lat / 1e7, lon: lon / 1e7, at: Date.now() } : null;
 }
 function wdConnected(on) {
-  wd.radio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.asked = null;
-  if (wd.active && (!on || !wdRadioNode())) wdStop("The trip stopped: the connection to the radio ended.");
+  wd.radio = null; wd.scanRadio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.asked = null; wd.noRadio = false;
+  if (wd.active && (!on || !wdCanDrive())) wdStop("The trip stopped: the connection to the radio ended.");
   // A little later: the connection's own first questions go first (Bluetooth takes one write at a time).
   if (on && state.view === "wardriving") setTimeout(wdAsk, 1500);
   wdRefresh();
@@ -3000,7 +3050,7 @@ setInterval(() => { if (state.view === "wardriving") { wdAsk(); wdRefresh(); } }
 
 // Why a trip cannot start now, or "".
 function wdNotReady() {
-  if (!wdRadioNode()) return "War driving needs the radio as the node";
+  if (!wdCanDrive()) return "War driving needs a radio: connected to this computer, or to the program on it";
   if (!store.get("wd-equipment", null)) return "Fill in your equipment before the first trip.";
   return "";
 }
@@ -3017,7 +3067,8 @@ async function wdStartPressed() {
   if (wd.problem || !await uiDialog({ title: "War driving", text: WD.WARNING, more: WD.DELAY, ok: "Start", safe: true })) return;
   if (wd.active) return;
   if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
-  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, shareMessage: "" });
+  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, silence: wdSilence(),
+    alias: wdNewId(), moving: new Set(), noRadio: false, shareMessage: "" });
   store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
   devGpsApply();
   wdWake();
@@ -3118,7 +3169,8 @@ function renderWarDriving(box) {
     row(button("wd-start", "Start war driving", () => wdStartPressed(), "primary")),
     note("wd-problem", "cardnote wd-problem"), note("wd-counts", ""), note("wd-position"),
     check("wd-scan", "Scan while war driving", store.get("wd-scan", true), on => store.set("wd-scan", on)),
-    text("Asks who is in reach every 200 m, at most every 15 seconds; uses a little airtime. Where nothing answers, the place is saved as silent (older radios do not answer)."),
+    text("Asks who is in reach every 200 m, at most every 15 seconds, under a passing name; uses a little airtime. Where nothing answers twice in a row, the places are saved as silent (older radios do not answer)."),
+    note("wd-own"), row(button("wd-own-clear", "Count them all again", () => { store.set("wd-own", []); wdRefresh(); })),
     check("wd-device", "Use this device's position when the radio has none", devGpsOn(), on => { store.set("device-gps", on); devGps.sent = 0; devGpsApply(); wdRefresh(); }),
     note("wd-screen"));
 
@@ -3185,11 +3237,15 @@ function wdRefresh() {
   if (!$("wd-page")) return;
   const set = (id, s) => { const e = $(id); if (e.textContent !== s && I18N.t(s) !== e.textContent) e.textContent = s; e.hidden = !s; };
   const radioNode = wdRadioNode(), here = wdHere(), r = radioNode ? wd.radio : null;
-  set("wd-away", radioNode ? "" : transport ? "War driving is not available when connected to a maarse-host. Connect the radio to this computer over USB or Bluetooth."
+  set("wd-away", wdCanDrive() ? "" : transport ? "War driving needs the radio where you are: connect it to this computer over USB or Bluetooth, or open the program on the computer the radio is connected to."
     : "War driving works only when the radio is connected to this computer over USB or Bluetooth.");
   set("wd-start", wd.active ? "Stop war driving" : "Start war driving");
-  $("wd-start").disabled = !wd.active && !radioNode;
-  set("wd-problem", wd.problem);
+  $("wd-start").disabled = !wd.active && !wdCanDrive();
+  const own = wdOwn().size;
+  set("wd-own", own ? t("{0} repeaters of yours are left out.").replace("{0}", own)
+    : "A repeater of your own in the car answers every time: leave it out under Mesh > Scan nearby.");
+  $("wd-own-clear").hidden = !own;
+  set("wd-problem", wd.problem || (wd.active && wd.noRadio ? "The latest scan did not go out: is the radio connected?" : ""));
   set("wd-counts", wd.active || wd.saved ? `${wd.saved} points saved` : "");
   set("wd-waiting", `${wd.waiting} points waiting to be uploaded, ${wd.sent} uploaded since the page was opened`);
   $("wd-upload-now").disabled = wd.busy || !wd.waiting;
@@ -3206,7 +3262,8 @@ function wdRefresh() {
   set("wd-screen", !wd.active ? "" : wd.wake && !wd.wake.released ? "Keep this page open and in front: browsers pause pages in the background. The screen is kept on during the trip."
     : "Keep this page open and in front: browsers pause pages in the background. This browser does not keep the screen on.");
   set("wd-message", wd.message);
-  set("wd-board", !r ? "Nothing yet. Connect the radio to this computer." : wd.board === null ? "Board not reported" : WD_BOARDS[wd.board] || "Unknown board");
+  set("wd-board", wdViaHost() ? "Through the program on this computer, the radio's settings come with the first scan of a trip. Only answers to scans are counted."
+    : !r ? "Nothing yet. Connect the radio to this computer." : wd.board === null ? "Board not reported" : WD_BOARDS[wd.board] || "Unknown board");
   set("wd-radio", r ? `${(r.freq / 1e6).toFixed(3)} MHz · SF${r.sf} · ${(r.bw / 1e3).toFixed(1)} kHz · ${r.power} dBm` : "");
   set("wd-repeaters", `${[...state.nodeInfo.values()].filter(wdFixed).length} repeaters and anchors known. Only they are counted.`);
   set("wd-share-message", wd.shareMessage);

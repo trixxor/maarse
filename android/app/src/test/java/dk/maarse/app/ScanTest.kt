@@ -7,15 +7,23 @@ import org.junit.Test
 
 /** The active scan: the wire format and the list of who answered. */
 class ScanTest {
-    private fun answer(first: Int, role: Int, snr: Int, rssi: Int, up: Int) = byteArrayOf(0xc2.toByte()) +
-        ByteArray(16) { if (it == 0) first.toByte() else 7 } + byteArrayOf(role.toByte(), snr.toByte(), rssi.toByte(), (rssi shr 8).toByte(), up.toByte())
+    private fun answer(first: Int, role: Int, snr: Int, rssi: Int, up: Int, moving: Int = 0) = byteArrayOf(0xc2.toByte()) +
+        ByteArray(16) { if (it == 0) first.toByte() else 7 } +
+        byteArrayOf(role.toByte(), snr.toByte(), rssi.toByte(), (rssi shr 8).toByte(), up.toByte(), moving.toByte())
 
     @Test fun theCommandAndTheRepliesAreRead() {
         assertArrayEquals(byteArrayOf(1, 0, 0x48), Cmd.scan())
-        assertEquals(Ev.ScanStarted(true), decodeEvent(byteArrayOf(0xc3.toByte(), 1)))
-        assertEquals(Ev.ScanStarted(false), decodeEvent(byteArrayOf(0xc3.toByte(), 0)))
+        // Under a passing name: the 16 bytes of the name follow.
+        assertArrayEquals(byteArrayOf(17, 0, 0x48) + ByteArray(16) { 0x5a }, Cmd.scan("5a".repeat(16)))
+        assertEquals(Ev.ScanStarted(true, null), decodeEvent(byteArrayOf(0xc3.toByte(), 1)))
+        assertEquals(Ev.ScanStarted(false, null), decodeEvent(byteArrayOf(0xc3.toByte(), 0)))
+        // With the settings of the radio that sent it, numbers with the least byte first.
+        fun le(v: Long, bytes: Int) = ByteArray(bytes) { (v shr (8 * it)).toByte() }
+        val settings = le(869_525_000, 4) + le(125_000, 4) + byteArrayOf(9, 5, 22) + le(100, 2) + le(16, 2) + byteArrayOf(0)
+        assertEquals(Ev.ScanStarted(true, RadioCfg(869_525_000, 125_000, 9, 5, 22, 100, 16, 0)), decodeEvent(byteArrayOf(0xc3.toByte(), 1) + settings))
         val address = "0a" + "07".repeat(15)
-        assertEquals(Ev.ScanAnswer(address, 1, -7, -101, -3), decodeEvent(answer(10, 1, -7, -101, -3)))
+        assertEquals(Ev.ScanAnswer(address, 1, -7, -101, -3, false), decodeEvent(answer(10, 1, -7, -101, -3)))
+        assertEquals(true, (decodeEvent(answer(10, 1, -7, -101, -3, moving = 1)) as Ev.ScanAnswer).moving)
         // -128: the answer was to somebody else.
         assertNull((decodeEvent(answer(10, 3, 5, -90, -128)) as Ev.ScanAnswer).upSnr)
     }

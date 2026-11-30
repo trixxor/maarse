@@ -99,11 +99,19 @@ impl Node {
     pub(super) fn on_scan_answer(&mut self, from: Address, role: Role, snr: i8, up_snr: Option<i8>, moving: bool) {
         let rssi = self.router.neighbors.get(from.path_id()).map_or(0, |n| n.rssi);
         self.broadcast(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr, rssi, up_snr: up_snr.unwrap_or(NO_UP_SNR), moving });
-        self.key_asked.retain(|_, at| at.elapsed() < KEY_ASK_EVERY);
         let asked_for = self.client_scan.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
-        if asked_for && !self.announce_cache.contains_key(&from) && !self.key_asked.contains_key(&from) {
-            self.key_asked.insert(from, Instant::now());
-            let actions = self.router.request_key(from);
+        if asked_for && !self.announce_cache.contains_key(&from) {
+            self.ask_key(from);
+        }
+    }
+
+    /// Asks the network who `a` is (a key request), at most once a minute for
+    /// the same node.
+    pub(super) fn ask_key(&mut self, a: Address) {
+        self.key_asked.retain(|_, at| at.elapsed() < KEY_ASK_EVERY);
+        if !self.key_asked.contains_key(&a) {
+            self.key_asked.insert(a, Instant::now());
+            let actions = self.router.request_key(a);
             self.apply(actions.into_iter().collect());
         }
     }

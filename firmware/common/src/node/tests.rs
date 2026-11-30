@@ -24,6 +24,8 @@ use std::vec::Vec;
 struct Store {
     replays: Vec<(u64, [u8; 8])>,
     contacts: Vec<[u8; 64]>,
+    /// The post office part: mail kept for others.
+    mailbox: Vec<(Address, Vec<u8>)>,
 }
 
 impl Settings for Store {
@@ -41,6 +43,10 @@ impl Settings for Store {
     fn known_add(&mut self, id: &[u8; 64]) -> bool {
         self.contacts.push(*id);
         true
+    }
+    fn mail_add(&mut self, recipient: &Address, sealed: &[u8]) -> Option<u32> {
+        self.mailbox.push((*recipient, sealed.to_vec()));
+        Some(self.mailbox.len() as u32)
     }
     fn save_radio(&mut self, _cfg: &RadioConfig) {}
     fn save_admins(&mut self, _admins: &[Address]) {}
@@ -177,6 +183,22 @@ impl Air {
 
     fn acked(&self, id: u64) -> bool {
         self.events[0].iter().any(|e| matches!(e, Event::Acked { msg_id } if *msg_id == id))
+    }
+
+    fn deposited(&self, id: u64) -> bool {
+        self.events[0].iter().any(|e| matches!(e, Event::Deposited { msg_id } if *msg_id == id))
+    }
+
+    /// Gives node `i` the packet and says whether it signed for bundle `id`.
+    fn signs(&mut self, i: usize, packet: Pkt, id: u64) -> bool {
+        self.queue.clear();
+        self.nodes[i].on_radio(packet, 8);
+        self.collect(i);
+        let key = self.nodes[i].identity.public();
+        self.queue.iter().any(|q| {
+            maarse_core::packet::Packet::decode(&q.2)
+                .is_ok_and(|p| p.header.ptype == PacketType::Ack && p.payload.try_into().is_ok_and(|s| key.verify_delivery(id, s)))
+        })
     }
 
     fn refused(&self, req_wanted: u16) -> bool {
@@ -344,6 +366,109 @@ fn a_packet_the_radio_task_cannot_take_is_counted() {
     assert_eq!(queued as u32 + RSTATS.dropped.load(Relaxed) - before, 10);
 }
 
+/// A message to a contact of the first node that is never there, with the
+/// second node as its post office. Returns the message ID.
+fn send_to_absent(air: &mut Air, req: u16) -> u64 {
+    let absent = Identity::generate(&mut OsRng);
+    let b = air.nodes[1].addr;
+    assert!(air.nodes[0].known.insert(absent.address(), (absent.public(), 0)).is_ok());
+    air.nodes[0].home_po = Some((0, Some(b)));
+    air.command(0, Command::SendDirect { req, dest: absent.address(), text: text(b"for later") });
+    air.sent(req).expect("not sent")
+}
+
+#[test]
+fn a_deposit_nobody_answers_does_not_end_the_message() {
+    let _alone = alone();
+    let mut air = talking();
+    let b = air.nodes[1].addr;
+    // A post office that never answers (it does not exist).
+    air.nodes[0].home_po = Some((0, Some(Address([9; 16]))));
+    air.b_hears = false;
+    air.command(0, Command::SendDirect { req: 1, dest: b, text: text(b"nobody home") });
+    let id = air.sent(1).expect("not sent");
+    // Just past the time the copy is offered to the post office, B is back.
+    air.run(50);
+    air.b_hears = true;
+    air.run(600);
+    assert_eq!(air.shown(1, b"nobody home"), 1, "not sent again");
+    assert!(air.acked(id), "not confirmed");
+    assert!(!air.deposited(id), "the app was told a post office has it");
+}
+
+#[test]
+fn the_app_hears_deposited_when_the_post_office_answers() {
+    let _alone = alone();
+    let mut air = talking();
+    let id = send_to_absent(&mut air, 1);
+    air.run(40);
+    assert!(!air.deposited(id), "before it was offered");
+    air.run(80);
+    assert!(air.deposited(id), "the app was not told");
+    assert_eq!(air.nodes[1].settings.mailbox.len(), 1, "not stored");
+    assert!(!air.nodes[0].outbox.iter().any(|e| e.0 == id), "still sent directly");
+    assert!(air.nodes[0].posted.iter().any(|p| p.msg_id == id), "a receipt would not count");
+}
+
+#[test]
+fn a_deposit_that_was_lost_is_offered_again() {
+    let _alone = alone();
+    let mut air = talking();
+    air.b_hears = false;
+    let id = send_to_absent(&mut air, 1);
+    // The post office is out of reach for longer than the router tries.
+    air.run(200);
+    assert!(!air.deposited(id));
+    air.b_hears = true;
+    air.run(250);
+    assert!(air.deposited(id), "not offered again");
+    assert_eq!(air.nodes[1].settings.mailbox.len(), 1);
+}
+
+#[test]
+fn offers_of_pushed_out_messages_make_room_for_new_ones() {
+    let _alone = alone();
+    let mut air = talking();
+    air.b_hears = false;
+    // As many as a radio keeps copies of, all offered and none answered ...
+    for req in 1..=4 {
+        send_to_absent(&mut air, req);
+    }
+    air.run(60);
+    // ... and as many again, which push the first ones out.
+    let newer: Vec<u64> = (5..=8).map(|req| send_to_absent(&mut air, req)).collect();
+    air.run(60);
+    air.b_hears = true;
+    air.run(300);
+    let told: Vec<bool> = newer.iter().map(|id| air.deposited(*id)).collect();
+    assert_eq!(told, [true; 4]);
+}
+
+#[test]
+fn a_bundle_with_a_message_that_cannot_be_opened_yet_is_not_signed_for() {
+    let _alone = alone();
+    let mut air = talking();
+    let b = air.nodes[1].addr;
+    let stranger = Identity::generate(&mut OsRng);
+    let mut sealed = [0u8; 255];
+    let to = air.nodes[1].identity.public();
+    let n = maarse_crypto::seal::seal_direct(&stranger, &to, &mut OsRng, &[content::TEXT, b'm', b'a', b'i', b'l'], &mut sealed).unwrap();
+    let mut items = std::vec![n as u8];
+    items.extend_from_slice(&sealed[..n]);
+    let mut body: heapless::Vec<u8, 300> = heapless::Vec::new();
+    assert!(maarse_core::mail::build(&mut body, &b, maarse_core::mail::OP_BUNDLE, &items));
+    assert!(maarse_core::stamp::append(PacketType::Deposit, &b, &mut body));
+    let header = maarse_core::packet::Header::new(PacketType::Deposit, b).with_path(maarse_core::packet::Path::new());
+    let packet = encode(&header, &body).unwrap();
+    let id = maarse_core::dedup::packet_id(PacketType::Deposit, &b, &body);
+
+    assert!(!air.signs(1, packet.clone(), id), "signed although the message is only held in memory");
+    assert!(air.nodes[1].known.insert(stranger.address(), (stranger.public(), 0)).is_ok());
+    // The post office sends the bundle again.
+    assert!(air.signs(1, packet, id), "not signed although the message was opened");
+    assert_eq!(air.shown(1, b"mail"), 1);
+}
+
 #[test]
 fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     let _alone = alone();
@@ -402,6 +527,9 @@ fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     let id = air.sent(20).expect("not sent");
     let sealed = air.nodes[0].outbox.iter().find(|e| e.0 == id).expect("no copy kept").2.clone();
     air.run(70);
+    // This post office does not exist, so its acknowledgement is made up here.
+    let offer = air.nodes[0].offered.iter().find(|o| o.1 == id).expect("not offered").0;
+    assert!(air.nodes[0].post_office_has(offer));
     assert!(!air.nodes[0].outbox.iter().any(|e| e.0 == id), "the copy was not handed over");
     // B is back: only the post office delivers now.
     air.b_hears = true;

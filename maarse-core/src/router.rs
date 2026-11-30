@@ -2707,6 +2707,12 @@ impl<const R: usize, const D: usize> Router<R, D> {
         self.sign_owed.first().map(|o| o.0)
     }
 
+    /// The app cannot keep all that the bundle `id` brought: it is not signed
+    /// for, so the post office keeps it, and its next copy is delivered again.
+    pub fn refuse_signature(&mut self, id: u64) {
+        self.sign_owed.retain(|o| o.0 != id);
+    }
+
     /// Acknowledges the bundle `id` with our signature on it.
     pub fn acknowledge_signed(&mut self, id: u64, signature: Signature, now_ms: u64) -> Actions {
         let mut out = Actions::new();
@@ -5074,6 +5080,30 @@ mod tests {
         assert!(!out.contains(&Action::Acked { msg_id: id }), "not before the app has checked it");
         assert!(office.accept(id, 600).contains(&Action::Acked { msg_id: id }));
         assert!(office.accept(id, 700).is_empty());
+    }
+
+    /// The app could not keep what a bundle brought: no signature, and the next
+    /// copy is handed to it again.
+    #[test]
+    fn a_refused_bundle_is_given_to_the_app_again() {
+        let mut dest = node(5, Role::Client);
+        dest.app_acks = true;
+        dest.signed_acks = true;
+        let mut body = Buf::new();
+        assert!(crate::mail::build(&mut body, &dest.addr, crate::mail::OP_BUNDLE, &[3, 1, 2, 3]));
+        assert!(crate::stamp::append(PacketType::Deposit, &dest.addr, &mut body));
+        let header = Header::new(PacketType::Deposit, dest.addr).with_path(Path::new());
+        let packet = encode(&header, &body).unwrap();
+        let id = packet_id(PacketType::Deposit, &dest.addr, &body);
+
+        dest.on_receive(&packet, 5, 100);
+        dest.refuse_signature(id);
+        assert_eq!(dest.signature_wanted(), None);
+        assert!(dest.acknowledge_signed(id, [7; SIGNATURE_LEN], 200).is_empty(), "signed after all");
+        let again = dest.on_receive(&packet, 5, 300);
+        assert!(again.iter().any(|a| matches!(a, Action::Deliver { ptype: PacketType::Deposit, .. })), "{again:?}");
+        assert!(transmits(&again).is_empty(), "answered without a signature");
+        assert_eq!(dest.signature_wanted(), Some(id));
     }
 
     /// A handheld with nobody connected leaves stored mail at the post office.

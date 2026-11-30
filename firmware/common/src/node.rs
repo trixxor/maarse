@@ -77,6 +77,8 @@ const PINNED_MAX: usize = 32;
 /// for mail anyway.
 const OUTBOX: usize = 4;
 const OUTBOX_GIVE_UP: Duration = Duration::from_secs(600);
+/// A message the post office has not acknowledged is offered to it again.
+const DEPOSIT_AGAIN: Duration = Duration::from_secs(180);
 /// Messages left at a post office whose receipt we still know how to check
 /// (the newest; until the node restarts). 32 bytes each, instead of the
 /// sealed copy.
@@ -279,6 +281,9 @@ pub struct FwNode<R: RngCore + CryptoRng, S: Settings> {
     /// sealed for a post office (static seal), sent, deposited).
     outbox: heapless::Vec<(u64, Address, heapless::Vec<u8, 255>, Instant), OUTBOX>,
     posted: heapless::Vec<Posted, POSTED>,
+    /// Messages of `outbox` offered to a post office and not yet acknowledged
+    /// by it: the offer's packet ID, the message ID and when it was sent.
+    offered: heapless::Vec<(u64, u64, Instant), OUTBOX>,
     /// The latest session messages not yet acknowledged, with the sending
     /// chain each used (see `ratchet::Session::confirm`).
     sent_chains: heapless::Vec<(u64, Address, [u8; 8]), 8>,
@@ -551,6 +556,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             next_mobile_check: Instant::now() + Duration::from_secs(15),
             outbox: heapless::Vec::new(),
             posted: heapless::Vec::new(),
+            offered: heapless::Vec::new(),
             sent_chains: heapless::Vec::new(),
             receipt_wanted: heapless::Vec::new(),
             got_mail: heapless::Vec::new(),
@@ -1183,7 +1189,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     if let Some(id) = self.mail_inflight.remove(&msg_id) {
                         self.settings.mail_remove(id);
                         self.mail_delivered += 1;
-                    } else if !self.file_on_ack(msg_id) && !self.probe_acked(msg_id) && !self.mailkeys.acked(msg_id) {
+                    } else if !self.post_office_has(msg_id) && !self.file_on_ack(msg_id) && !self.probe_acked(msg_id) && !self.mailkeys.acked(msg_id) {
                         emit(&Event::Acked { msg_id });
                     }
                 }
@@ -1351,7 +1357,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     self.flush_mail(dest);
                 }
             }
-            PacketType::Data => self.on_data(payload, hops),
+            PacketType::Data => {
+                self.on_data(payload, hops);
+            }
             PacketType::Fragment => self.file_chunk(payload),
             PacketType::Probe => self.on_trace(dest, payload),
             PacketType::Deposit => {
@@ -1373,15 +1381,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         // Several messages for us in one packet.
                         let items: heapless::Vec<heapless::Vec<u8, 255>, 4> =
                             d.bundle().filter_map(|m| heapless::Vec::from_slice(m).ok()).take(4).collect();
+                        let mut kept = true;
                         for m in items {
                             // Mail from a post office: the sender gets a receipt once it opens.
                             if self.receipt_wanted.is_full() {
                                 self.receipt_wanted.remove(0);
                             }
                             let _ = self.receipt_wanted.push(mail::receipt_id(&self.addr, &m));
-                            self.on_data(&m, hops);
+                            kept &= self.on_data(&m, hops);
                         }
-                        self.sign_for_bundles();
+                        self.answer_bundles(kept);
                     }
                     // A recipient says it got mail we deposited: the same as an ack.
                     Some(d) if d.op == mail::OP_RECEIPT && d.recipient == self.addr => {
@@ -2204,11 +2213,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
 
     /// Changes role and stores it in flash. Returns a log text.
     /// A direct message (or one taken out of a mail bundle): open, expand
-    /// compressed text, and hand it to the app.
-    fn on_data(&mut self, payload: &[u8], hops: u8) {
+    /// compressed text, and hand it to the app. `false`: it is only kept in
+    /// memory (its sender is unknown), so a post office must keep its copy.
+    fn on_data(&mut self, payload: &[u8], hops: u8) -> bool {
                 let rid = maarse_core::mail::receipt_id(&self.addr, payload);
                 if self.replayed(rid) {
-                    return;
+                    return true;
                 }
                 let mut out = [0u8; 256];
                 let mut weekly = false;
@@ -2314,14 +2324,18 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         // ask for it. The route may confirm it now (a sender
                         // that expects a proof goes on waiting).
                         self.acknowledge(rid, None);
-                        if self.pending_rx.is_full() {
-                            self.pending_rx.remove(0);
-                        }
-                        if let Ok(p) = heapless::Vec::from_slice(payload) {
-                            let _ = self.pending_rx.push((p, hops));
+                        // A post office may send it again meanwhile: kept once.
+                        if !self.pending_rx.iter().any(|(p, _)| p.as_slice() == payload) {
+                            if self.pending_rx.is_full() {
+                                self.pending_rx.remove(0);
+                            }
+                            if let Ok(p) = heapless::Vec::from_slice(payload) {
+                                let _ = self.pending_rx.push((p, hops));
+                            }
                         }
                         self.ask_key(sender);
-                        log("Message from an unknown sender: kept, asking for its key")
+                        log("Message from an unknown sender: kept, asking for its key");
+                        return false;
                     }
                     // Only `Desync`: with no session at all there is nothing to throw away.
                     Err(CryptoError::Desync(a)) if !self.session_is_lost(a) => {}
@@ -2349,6 +2363,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     Err(CryptoError::Malformed) => log("Message could not be read (malformed)"),
                     Err(_) => {}
                 }
+                true
     }
 
     /// Pins a contact we write to or hear from: never evicted, kept in flash
@@ -2435,11 +2450,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         }
     }
 
-    /// Signs for the mail bundles just handled, so the post office can delete
-    /// them. Not inlined: signing takes stack.
+    /// Answers the mail bundles just handled. If all of it is `kept`, signs, so
+    /// the post office can delete them; otherwise it keeps them and sends them
+    /// again. Not inlined: signing takes stack.
     #[inline(never)]
-    fn sign_for_bundles(&mut self) {
+    fn answer_bundles(&mut self, kept: bool) {
         while let Some(id) = self.router.signature_wanted() {
+            if !kept {
+                self.router.refuse_signature(id);
+                continue;
+            }
             let signature = self.identity.sign_delivery(id);
             let actions = self.router.acknowledge_signed(id, signature, now_ms());
             self.apply(actions);
@@ -2449,6 +2469,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// Message `msg_id` is delivered: nothing more to wait for.
     fn forget_sent(&mut self, msg_id: u64) {
         self.outbox.retain(|e| e.0 != msg_id);
+        self.offered.retain(|o| o.1 != msg_id);
         self.posted.retain(|e| e.msg_id != msg_id);
     }
 
@@ -2503,28 +2524,58 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             let (msg_id, age) = (*msg_id, sent.elapsed());
             if age >= OUTBOX_GIVE_UP {
                 self.outbox.remove(i);
+                self.offered.retain(|o| o.1 != msg_id);
                 continue;
             }
             if self.outbox[i].2.len() <= maarse_core::mail::MAX_DEPOSITED
                 && age >= Duration::from_millis(maarse_core::mail::DEPOSIT_AFTER_MS)
                 && let Some(po) = home
                 && po != *dest
+                && !self.offered.iter().any(|o| o.1 == msg_id && o.2.elapsed() < DEPOSIT_AGAIN)
             {
-                let (_, dest, sealed, _) = self.outbox.remove(i);
-                if self.posted.is_full() {
-                    self.posted.remove(0);
-                }
-                let receipt = maarse_core::mail::receipt_id(&dest, &sealed);
-                let proof = self.proof_from(&dest, &sealed);
-                let _ = self.posted.push(Posted { msg_id, receipt, proof });
-                // The post office delivers it from here.
-                self.router.stop_resending(msg_id, now_ms());
-                self.send_deposit(po, dest, maarse_core::mail::OP_STORE, &sealed);
-                log("Recipient not answering: message handed to our post office");
-                continue;
+                self.offer_deposit(po, i);
             }
             i += 1;
         }
+    }
+
+    /// Offers message `outbox[i]` to post office `po`. It stays in the outbox,
+    /// and is sent directly as before, until the post office acknowledges.
+    #[inline(never)]
+    fn offer_deposit(&mut self, po: Address, i: usize) {
+        let (msg_id, dest, sealed, _) = self.outbox[i].clone();
+        // Offers of messages pushed out of the outbox make room.
+        let outbox = &self.outbox;
+        self.offered.retain(|o| outbox.iter().any(|e| e.0 == o.1));
+        if let Some(offer) = self.send_deposit(po, dest, maarse_core::mail::OP_STORE, &sealed) {
+            self.offered.retain(|o| o.1 != msg_id);
+            let _ = self.offered.push((offer, msg_id, Instant::now()));
+            log("Recipient not answering: message offered to our post office");
+        }
+    }
+
+    /// An acknowledgement: is it the post office's, for a message offered to
+    /// it? Then the post office delivers the message from now on.
+    #[inline(never)]
+    fn post_office_has(&mut self, offer: u64) -> bool {
+        let Some(&(_, msg_id, _)) = self.offered.iter().find(|o| o.0 == offer) else {
+            return false;
+        };
+        self.offered.retain(|o| o.1 != msg_id);
+        let Some(i) = self.outbox.iter().position(|e| e.0 == msg_id) else {
+            return true;
+        };
+        let (_, dest, sealed, _) = self.outbox.remove(i);
+        if self.posted.is_full() {
+            self.posted.remove(0);
+        }
+        let receipt = maarse_core::mail::receipt_id(&dest, &sealed);
+        let proof = self.proof_from(&dest, &sealed);
+        let _ = self.posted.push(Posted { msg_id, receipt, proof });
+        self.router.stop_resending(msg_id, now_ms());
+        emit(&Event::Deposited { msg_id });
+        log("Message left at our post office");
+        true
     }
 
     /// Is a client (phone or PC) connected: Bluetooth, or a USB frame in the
@@ -2566,16 +2617,17 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     /// Sends a `Deposit` (`recipient | op | body`) to post office `po`.
-    fn send_deposit(&mut self, po: Address, recipient: Address, op: u8, body: &[u8]) {
+    /// Returns the packet's ID, which its acknowledgement names.
+    fn send_deposit(&mut self, po: Address, recipient: Address, op: u8, body: &[u8]) -> Option<u64> {
         let mut p: heapless::Vec<u8, 300> = heapless::Vec::new();
         if !maarse_core::mail::build(&mut p, &recipient, op, body) {
-            return;
+            return None;
         }
         let mut token = [0u8; 16];
         self.rng.fill_bytes(&mut token);
-        if let Ok((_, actions)) = self.router.send_typed(PacketType::Deposit, po, &p, token, now_ms()) {
-            self.apply(actions);
-        }
+        let (id, actions) = self.router.send_typed(PacketType::Deposit, po, &p, token, now_ms()).ok()?;
+        self.apply(actions);
+        Some(id)
     }
 
     /// Mobile mode: a node whose best repeater keeps changing is moving (a

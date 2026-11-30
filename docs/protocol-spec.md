@@ -612,6 +612,14 @@ Repeaters pass the 64 bytes on unread. Mail kept for an account goes to a
 signing device as bundles too. A handheld with no client connected ignores a
 bundle, so the mail stays at the post office.
 
+A recipient signs only when it can keep what the bundle brought. If a message
+in it is from a sender it does not know yet, it holds the message in memory,
+asks for the sender's key and does not sign; the post office keeps its copy and
+delivers it again, and the next copy is signed for once the message has been
+opened. A message that can never be opened (a lost session, a damaged or
+foreign seal) is signed for as before. (In the source, not yet released:
+releases up to 0.9.14 sign in both cases.)
+
 **Not covered:** the acknowledgements of `Fragment` packets and of other
 `Deposit` packets have no proof: a forged one can make a sender believe a post
 office has its message. A post office deletes on any acknowledgement when the
@@ -1337,6 +1345,16 @@ Deposit payload = recipient (16) | op (1) | body
 | 3 `DELIVERED` | IDs | delete them |
 | 4 `BUNDLE` | n × (length (1) \| sealed message) | one or more stored messages, sent to the recipient itself |
 | 5 `RECEIPT` | receipt ID (u64 LE) \| delivery proof (8, section 5.5; absent from older nodes) | recipient to the original sender: the mail arrived |
+
+**When the handover counts.** A host that keeps the copy itself, or hears from
+a replica that stored it, stops sending directly and reports `Deposited`. A radio
+node keeps the message in its outbox and goes on sending it directly until its
+post office acknowledges the `STORE`; only then does it stop and report
+`Deposited`. An unacknowledged `STORE` is sent again after 180 s, until the
+message is given up after 10 minutes. (In the source, not yet released: radios
+up to 0.9.14 hand over without waiting and never report `Deposited`.) A post
+office also acknowledges a `STORE` that it then refuses (a full mailbox): known,
+not yet fixed.
 
 **One path at a time** (since 0.9.14). Once a message has been handed to a post
 office, the sender stops sending it directly (`Router::stop_resending`; a node

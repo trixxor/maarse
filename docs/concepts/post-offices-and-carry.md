@@ -12,7 +12,10 @@ reachable right now loses those messages.
 
 **Post offices (store and wait).** A host with a disk keeps mail for others.
 When a direct message gets no end-to-end acknowledgement within 45 seconds, the
-sender hands it to its own home post office. The post office keeps it until the
+sender hands it to its own home post office. A radio node goes on sending the
+message directly, and shows it as sent, until the post office acknowledges it
+(in the source, not yet released; releases up to 0.9.14 stop at once, so an
+unanswered handover lost the message). The post office keeps it until the
 recipient shows up and asks for it. Hosts say that they keep mail in their hellos
 and announces; every node picks the best post office among its neighbors as its
 "home". Radio nodes keep no mail today: repeaters carry it but 8 KB of flash holds

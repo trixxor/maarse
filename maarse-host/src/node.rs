@@ -2005,12 +2005,14 @@ impl Node {
             PacketType::KeyRequest if dest == self.addr => self.announce(),
             PacketType::KeyRequest => self.answer_key_request(dest),
             PacketType::MailSync => self.on_mail_sync(dest, payload),
-            PacketType::Data => self.open_direct(payload.to_vec(), hops, true),
+            PacketType::Data => {
+                self.open_direct(payload.to_vec(), hops, true);
+            }
             PacketType::Fragment => self.on_chunk(payload),
             PacketType::Deposit => self.on_deposit(payload, hops),
             // Call audio: opened like a direct message, but never acknowledged.
             PacketType::Datagram if payload.starts_with(&maarse_core::appdata::CALL_DATAGRAM) => {
-                self.open_direct(payload[8..].to_vec(), hops, true)
+                self.open_direct(payload[8..].to_vec(), hops, true);
             }
             // A chunk of a file we pull (its id is one we are receiving).
             PacketType::Datagram
@@ -2153,7 +2155,9 @@ impl Node {
         }
     }
 
-    fn open_direct(&mut self, payload: Vec<u8>, hops: u8, first_time: bool) {
+    /// Opens a direct message. `false`: it is only kept in memory until its
+    /// sender is known, so a post office must keep its copy.
+    fn open_direct(&mut self, payload: Vec<u8>, hops: u8, first_time: bool) -> bool {
         // A message we have had before (a recording sent again, or the same
         // mail from a second post office): only the receipt is repeated.
         let rid = maarse_core::mail::receipt_id(&self.addr, &payload);
@@ -2164,7 +2168,8 @@ impl Node {
             if self.receipt_wanted.remove(&rid) || long {
                 self.send_receipt(sender, rid, proof);
             }
-            return self.log(format!("a message from {} that we already have was ignored", short(&sender)));
+            self.log(format!("a message from {} that we already have was ignored", short(&sender)));
+            return true;
         }
         // Mail for our person, encrypted to its inbox key (node/person.rs).
         let inbox_stranger = match self.try_open_inbox(&payload, hops) {
@@ -2175,7 +2180,8 @@ impl Node {
                 let proof = self.proof_to(&o.from, &payload);
                 self.acknowledge(rid, proof);
                 self.receipt_wanted.remove(&rid);
-                return self.send_receipt(o.from, rid, proof);
+                self.send_receipt(o.from, rid, proof);
+                return true;
             }
             // To our account: the sender keeps the copy under the person, so
             // the receipt names it that way, with this device's proof.
@@ -2187,7 +2193,7 @@ impl Node {
                     let proof = self.proof_to(&o.from, &payload);
                     self.send_receipt(o.from, id, proof);
                 }
-                return;
+                return true;
             }
             // It may wait for an announce, but only if nothing else reads it:
             // a compact ratchet message starts with the same byte.
@@ -2210,10 +2216,8 @@ impl Node {
             if first_time {
                 self.log(format!("inbox message from unknown {}: waiting for announce", short(&a)));
             }
-            if self.pending_rx.len() >= PENDING_MAX {
-                self.pending_rx.remove(0);
-            }
-            return self.pending_rx.push((payload, hops));
+            self.keep_for_sender(a, payload, hops);
+            return false;
         }
         match res {
             Ok(o) => {
@@ -2257,10 +2261,8 @@ impl Node {
                         short(&a)
                     ));
                 }
-                if self.pending_rx.len() >= PENDING_MAX {
-                    self.pending_rx.remove(0);
-                }
-                self.pending_rx.push((payload, hops));
+                self.keep_for_sender(a, payload, hops);
+                return false;
             }
             // Only `Desync`: with no session at all there is nothing to throw away.
             Err(CryptoError::Desync(a)) if !self.session_is_lost(a) => {
@@ -2293,6 +2295,19 @@ impl Node {
                 self.log(format!("message could not be opened: {e:?}"));
             }
         }
+        true
+    }
+
+    /// Keeps a message until its sender's announce arrives, and asks for it. A
+    /// post office may send the same one again meanwhile: it is kept once.
+    fn keep_for_sender(&mut self, sender: Address, payload: Vec<u8>, hops: u8) {
+        if !self.pending_rx.iter().any(|(p, _)| *p == payload) {
+            if self.pending_rx.len() >= PENDING_MAX {
+                self.pending_rx.remove(0);
+            }
+            self.pending_rx.push((payload, hops));
+        }
+        self.ask_key(sender);
     }
 
     /// Starts a new FS session with `peer` and sends an empty resync message,
@@ -3256,14 +3271,21 @@ impl Node {
             }
             mail::OP_BUNDLE if d.recipient == self.addr => {
                 let items: Vec<Vec<u8>> = d.bundle().map(|m| m.to_vec()).collect();
+                let mut kept = true;
                 for m in items {
                     if self.receipt_wanted.len() >= 256 {
                         self.receipt_wanted.clear();
                     }
                     self.receipt_wanted.insert(mail::receipt_id(&self.addr, &m));
-                    self.open_direct(m, hops, true);
+                    kept &= self.open_direct(m, hops, true);
                 }
+                // The signature lets the post office delete what it sent: not
+                // for a message we only hold in memory.
                 while let Some(id) = self.router.signature_wanted() {
+                    if !kept {
+                        self.router.refuse_signature(id);
+                        continue;
+                    }
                     let signature = self.identity.sign_delivery(id);
                     let now = self.now_ms();
                     let actions = self.router.acknowledge_signed(id, signature, now);
@@ -5681,6 +5703,33 @@ mod radio_file_e2e_tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         (ea, eb)
+    }
+
+    /// A post office's bundle with a message that cannot be opened yet (its
+    /// sender is unknown): the office must keep it until it can.
+    #[test]
+    fn a_bundle_is_not_signed_for_while_a_message_waits_for_its_sender() {
+        let (mut a, mut b) = (side("bundle-a"), side("bundle-b"));
+        run(&mut a, &mut b, 3, 0, &mut |_, _| false);
+        let stranger = Identity::generate(&mut rand_core::OsRng);
+        let mut sealed = [0u8; 255];
+        let to = b.n.identity.public();
+        let len = maarse_crypto::seal::seal_direct(&stranger, &to, &mut rand_core::OsRng, b"\x00mail", &mut sealed).unwrap();
+        let dest = b.n.addr;
+        assert!(a.n.store_mail(dest, sealed[..len].to_vec(), false));
+        a.n.flush_mailbox(dest);
+        run(&mut a, &mut b, 3, 0, &mut |_, _| false);
+        let waiting = |n: &Node| n.mailbox.get(&dest).map_or(0, |m| m.len());
+        assert_eq!(waiting(&a.n), 1, "the post office deleted a message nobody has read");
+        assert_eq!(b.n.pending_rx.len(), 1);
+        assert!(b.n.key_asked.contains_key(&stranger.address()), "the sender key was not asked for");
+
+        // The sender becomes known, and the post office delivers again.
+        b.n.known.insert(stranger.address(), stranger.public());
+        a.n.flush_mailbox(dest);
+        let (_, eb) = run(&mut a, &mut b, 5, 0, &mut |_, _| false);
+        assert!(eb.iter().any(|e| matches!(e, Event::DirectReceived { .. })), "{eb:?}");
+        assert_eq!(waiting(&a.n), 0, "read, but not signed for");
     }
 
     fn file_arrives(lose: usize) {

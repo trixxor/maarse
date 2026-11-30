@@ -9,7 +9,6 @@ use maarse_core::appdata::{self, Telemetry};
 use maarse_core::companion::{Command, Event, Sharing, error_code, neighbor_events, stat, text};
 use maarse_core::diag;
 use std::collections::HashMap;
-use std::fs;
 
 /// The role and person claim from a node's latest announce.
 struct Kind {
@@ -40,7 +39,7 @@ pub(super) struct Ext {
 
 /// `site.txt`: "height_dm gain_hdb tx_dbm" on the first line, the owner on the second.
 fn load_site(data_dir: &std::path::Path) -> appdata::Site {
-    let s = fs::read_to_string(data_dir.join("site.txt")).unwrap_or_default();
+    let s = super::datafiles::read_text(data_dir, "site.txt");
     let mut lines = s.lines();
     let v: Vec<i64> = lines.next().unwrap_or("").split_whitespace().filter_map(|x| x.parse().ok()).collect();
     match v[..] {
@@ -56,7 +55,7 @@ fn load_site(data_dir: &std::path::Path) -> appdata::Site {
 
 impl Ext {
     pub(super) fn load(data_dir: &std::path::Path, mqtt: Option<Mqtt>) -> Self {
-        let s = fs::read_to_string(data_dir.join("sharing.txt")).unwrap_or_default();
+        let s = super::datafiles::read_text(data_dir, "sharing.txt");
         let v: Vec<i64> = s.split_whitespace().filter_map(|x| x.parse().ok()).collect();
         let sharing = match v[..] {
             [p, lat, lon, t] => Sharing {
@@ -67,9 +66,7 @@ impl Ext {
             },
             _ => Sharing::default(),
         };
-        let name = fs::read_to_string(data_dir.join("name.txt"))
-            .ok()
-            .and_then(|s| appdata::clean_name(s.as_bytes()))
+        let name = appdata::clean_name(super::datafiles::read_text(data_dir, "name.txt").as_bytes())
             .map(|n| String::from_utf8_lossy(&n).into_owned())
             .unwrap_or_default();
         Ext { traces: HashMap::new(), forced: HashMap::new(), sharing, mqtt, name, names: HashMap::new(), kinds: HashMap::new(), site: load_site(data_dir) }
@@ -175,9 +172,10 @@ impl Node {
             Command::GetSharing => self.send_client(id, &Event::Sharing(self.ext.sharing)),
             Command::SetSharing(s) => {
                 self.ext.sharing = s;
-                let _ = fs::write(
-                    self.data_dir.join("sharing.txt"),
-                    format!("{} {} {} {}\n", s.precision, s.lat_e7, s.lon_e7, s.telemetry as u8),
+                super::datafiles::write(
+                    &self.data_dir,
+                    "sharing.txt",
+                    &format!("{} {} {} {}\n", s.precision, s.lat_e7, s.lon_e7, s.telemetry as u8),
                 );
                 self.broadcast(&Event::Sharing(s));
                 // The change shows in the next announce; send one now.
@@ -191,11 +189,10 @@ impl Node {
             Command::SetSite(site) => {
                 self.ext.site = site;
                 let s = &self.ext.site;
-                let _ = fs::write(
-                    self.data_dir.join("site.txt"),
-                    format!("{} {} {}
-{}
-", s.height_dm, s.gain_hdb, s.tx_dbm, String::from_utf8_lossy(&s.owner)),
+                super::datafiles::write(
+                    &self.data_dir,
+                    "site.txt",
+                    &format!("{} {} {}\n{}\n", s.height_dm, s.gain_hdb, s.tx_dbm, String::from_utf8_lossy(&s.owner)),
                 );
                 self.broadcast(&Event::Site(self.ext.site.clone()));
                 self.announce();
@@ -204,8 +201,7 @@ impl Node {
                 self.ext.name = appdata::clean_name(&name)
                     .map(|n| String::from_utf8_lossy(&n).into_owned())
                     .unwrap_or_default();
-                let _ = fs::write(self.data_dir.join("name.txt"), format!("{}
-", self.ext.name));
+                super::datafiles::write(&self.data_dir, "name.txt", &format!("{}\n", self.ext.name));
                 self.broadcast(&Event::Name { name: text(self.ext.name.as_bytes()) });
                 self.announce();
             }

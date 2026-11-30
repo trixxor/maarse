@@ -32,6 +32,9 @@ pub(super) fn read_identity(dir: &Path) -> io::Result<Option<Identity>> {
         }
     }
     let bytes: [u8; 64] = fs::read(path)?.try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "identity.key changed while reading"))?;
+    if super::datafiles::zero_half(&bytes) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "identity.key is damaged (it holds zero bytes): restore it from a backup, or move it away to start with a new identity"));
+    }
     Ok(Some(Identity::from_secret_bytes(&bytes)))
 }
 
@@ -102,6 +105,26 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Zero bytes are what a damaged disk leaves. The key they make is known
+    /// to anyone, so the node must not start with it.
+    #[test]
+    fn a_key_of_zero_bytes_is_refused() {
+        let dir = std::env::temp_dir().join(format!("maarse-id-zero-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut first = [5u8; 64];
+        first[..32].fill(0);
+        let mut second = [5u8; 64];
+        second[32..].fill(0);
+        for key in [[0u8; 64], first, second] {
+            fs::write(dir.join("identity.key"), key).unwrap();
+            let said = read_identity(&dir).err().expect("refused").to_string();
+            assert!(said.contains("identity.key is damaged"), "{said}");
+            assert_eq!(fs::read(dir.join("identity.key")).unwrap(), key.to_vec(), "left as it was");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn write_keeps_old_key() {

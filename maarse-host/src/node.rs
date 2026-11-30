@@ -15,6 +15,7 @@ pub(crate) use person::{BACKUP_FILE, RESTORE_FILE};
 mod seq;
 mod seen;
 mod identity;
+mod datafiles;
 mod alerts;
 mod debugview;
 mod announce_freshness;
@@ -842,7 +843,7 @@ impl Node {
                 node.dht.table.insert(c);
             }
         }
-        let saved = fs::read_to_string(node.data_dir.join("admins.txt")).unwrap_or_default();
+        let saved = datafiles::read_text(&node.data_dir, "admins.txt");
         node.admins = saved.lines().filter_map(parse_addr).collect();
         if node.sessions.restored_old_file {
             node.log("sessions.bin does not fit what this computer has written (a restored backup or a moved data folder?): all encryption sessions start again");
@@ -850,12 +851,8 @@ impl Node {
         if node.sessions.unprotected {
             node.log("no folder for the restore protection file (set MAARSE_STATE_DIR): encryption sessions are not kept across restarts");
         }
-        if let Ok(b) = fs::read(node.data_dir.join("known.bin")) {
-            for chunk in b.chunks_exact(64) {
-                if let Some(p) = PublicIdentity::from_bytes(chunk) {
-                    node.known.insert(p.address(), p);
-                }
-            }
+        for p in datafiles::read_contacts(&node.data_dir) {
+            node.known.insert(p.address(), p);
         }
         // What other nodes can do (file pull, compressed text, ...), from
         // their announces. Kept on disk: announces come every 10 minutes
@@ -869,7 +866,7 @@ impl Node {
                 node.caps.insert(a, c);
             }
         }
-        let saved = fs::read_to_string(node.data_dir.join("channels.txt")).unwrap_or_default();
+        let saved = datafiles::read_text(&node.data_dir, "channels.txt");
         node.join_channel("public", false);
         if !node.bulletin_keys.is_empty() || node.alerts.active() {
             node.join_channel(bulletin::CHANNEL_NAME, false);
@@ -885,7 +882,7 @@ impl Node {
         // Regions: the command line wins over the saved ones (regions.txt: one name
         // per line, and optionally the line "!strict").
         if cfg.regions.is_empty() && !cfg.strict_region {
-            let saved = fs::read_to_string(node.data_dir.join("regions.txt")).unwrap_or_default();
+            let saved = datafiles::read_text(&node.data_dir, "regions.txt");
             let strict = saved.lines().any(|l| l.trim() == "!strict");
             let names: Vec<&str> = saved.lines().filter(|l| !l.trim().starts_with('!')).collect();
             node.set_regions(&names.join(","), strict);
@@ -3747,6 +3744,9 @@ impl Node {
             );
             i += 26 + n;
         }
+        if i != b.len() {
+            datafiles::keep_copy(&self.data_dir, "mailbox.bin", &b);
+        }
     }
 
     // ---------- maintenance ----------
@@ -4290,7 +4290,7 @@ impl Node {
             Command::SetAdmins { admins } => {
                 self.admins = admins.to_vec();
                 let lines: Vec<String> = self.admins.iter().map(|a| a.to_string()).collect();
-                let _ = fs::write(self.data_dir.join("admins.txt"), lines.join("\n"));
+                datafiles::write(&self.data_dir, "admins.txt", &lines.join("\n"));
                 self.log(format!("{} administrator(s) saved", self.admins.len()));
                 self.send_client(id, &self.admins_event());
             }
@@ -4302,7 +4302,7 @@ impl Node {
                 if strict {
                     lines.push("!strict".into());
                 }
-                let _ = fs::write(self.data_dir.join("regions.txt"), lines.join("\n"));
+                datafiles::write(&self.data_dir, "regions.txt", &lines.join("\n"));
                 self.log(format!("regions: {:?}{}", self.region_names, if strict { " (strict)" } else { "" }));
                 self.send_client(id, &self.regions_event());
             }
@@ -4951,6 +4951,105 @@ impl Node {
             self.dht.store.put(rec.clone());
             self.dht_spawn(dest, false, Some(rec));
         }
+    }
+}
+
+#[cfg(test)]
+mod damaged_data_tests {
+    use super::*;
+
+    fn folder(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("maarse-damaged-{tag}-{}", OsRng.next_u64()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn start(dir: &std::path::Path) -> Node {
+        Node::new(&file_interop_tests::cfg(dir.to_path_buf())).unwrap()
+    }
+
+    fn has_channel(n: &Node, name: &str) -> bool {
+        n.channels.values().any(|c| c.0 == name)
+    }
+
+    /// A damaged text file is copied before anything writes over it, and the
+    /// lines that can still be read are used.
+    #[test]
+    fn a_damaged_channel_list_is_kept_and_the_readable_lines_used() {
+        for (tag, bytes) in [("zeros", &b"hike\n\0\0\0\0"[..]), ("utf8", &b"hike\n\xff\xfe\n"[..])] {
+            let dir = folder(tag);
+            fs::write(dir.join("channels.txt"), bytes).unwrap();
+            let n = start(&dir);
+            assert!(has_channel(&n, "#hike"), "{tag}");
+            assert_eq!(fs::read(dir.join("channels.txt.damaged")).unwrap(), bytes, "{tag}");
+            assert_eq!(n.channels.len(), 2, "{tag}: nothing made from the damage");
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn damaged_admin_region_and_name_files_are_kept() {
+        let dir = folder("texts");
+        let admin = Address([7; 16]);
+        let files = [("admins.txt", format!("{admin}\n\0\0")), ("regions.txt", "north\n\0".into()), ("name.txt", "\0\0\0".into()), ("sharing.txt", "\0\0".into()), ("site.txt", "\0".into())];
+        for (name, content) in &files {
+            fs::write(dir.join(name), content).unwrap();
+        }
+        let n = start(&dir);
+        assert_eq!(n.admins, vec![admin]);
+        for (name, content) in &files {
+            assert_eq!(fs::read(dir.join(format!("{name}.damaged"))).unwrap(), content.as_bytes(), "{name}");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn healthy_files_leave_no_copies() {
+        let dir = folder("healthy");
+        fs::write(dir.join("channels.txt"), "public\nhike\n").unwrap();
+        fs::write(dir.join("name.txt"), "Må:rse\n").unwrap();
+        fs::write(dir.join("known.bin"), Identity::generate(&mut OsRng).public().to_bytes()).unwrap();
+        drop(start(&dir));
+        let copies: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".damaged")).collect();
+        assert!(copies.is_empty(), "{copies:?}");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A cut off contact would put every contact added later out of step.
+    #[test]
+    fn a_cut_off_contact_list_is_kept_and_repaired() {
+        let dir = folder("known");
+        let who = Identity::generate(&mut OsRng).public();
+        let mut bytes = who.to_bytes().to_vec();
+        bytes.extend_from_slice(&[0; 64]);
+        bytes.extend_from_slice(&[9; 10]);
+        fs::write(dir.join("known.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert_eq!(n.known.len(), 1);
+        assert!(n.known.contains_key(&who.address()));
+        assert_eq!(fs::read(dir.join("known.bin")).unwrap(), who.to_bytes().to_vec());
+        assert_eq!(fs::read(dir.join("known.bin.damaged")).unwrap(), bytes);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_cut_off_mailbox_is_kept() {
+        let dir = folder("mailbox");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[3; 16]);
+        bytes.extend_from_slice(&unix_now_for_test().to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(b"mail");
+        bytes.extend_from_slice(&[5; 20]);
+        fs::write(dir.join("mailbox.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert_eq!(n.mailbox.len(), 1);
+        assert_eq!(fs::read(dir.join("mailbox.bin.damaged")).unwrap(), bytes);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    fn unix_now_for_test() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
     }
 }
 

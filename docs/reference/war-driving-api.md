@@ -152,11 +152,17 @@ area or at most one radius outside it, sorted from south to north:
 
 ```json
 {"radius_m":250,"cells":[{"lat":56.1235,"lon":10.1234,"snr":-4,"points":3,"silent":1,
-  "nodes":["<32 hex>"],"equipment":[{"antenna":"builtin","placement":"inside","points":3}],"last":"2026-11-18"}]}
+  "nodes":["<32 hex>"],"heard":[{"node":"<32 hex>","snr":-4,"rssi":-97,"points":2}],
+  "equipment":[{"antenna":"builtin","placement":"inside","points":3}],"last":"2026-11-18"}]}
 ```
 
 `points` counts all points of the cell, `silent` those of them that are silent. `snr` is the best of the heard
 points, null when all are silent. `lat` and `lon` are the centre. `last` is the date (UTC) of the latest point.
+
+`heard` has one entry for each node of `nodes`, in the same order: `snr` is the best at which that node was heard in
+the cell, `rssi` the signal strength measured with that best SNR (null if the point had none; of several points with
+the same SNR the strongest), `points` how many points heard it. The filters apply. Servers built before this field do
+not send it; a client then knows the nodes only.
 
 The grid is the one of the Android app (`CarMap.kt`): 110,570 m per degree of latitude, 111,320·cos(latitude) per
 degree of longitude taken at the middle of each whole degree of latitude, pointed-top hexagons, rounding halves

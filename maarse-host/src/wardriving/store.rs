@@ -147,8 +147,9 @@ struct Measured {
     lon: f64,
     antenna: u8,
     placement: u8,
-    /// The node heard and the SNR; `None` for a silent point.
-    heard: Option<(u128, i32)>,
+    /// The node heard, the SNR and the signal strength; `None` for a silent
+    /// point.
+    heard: Option<(u128, i32, Option<i32>)>,
     /// When the server received it; its day names the file that holds it.
     got: u64,
 }
@@ -212,7 +213,7 @@ fn measure(p: &Point, got: u64) -> Option<(u128, Measured)> {
     let antenna = ANTENNAS.iter().position(|a| *a == p.equipment.antenna)? as u8;
     let placement = PLACEMENTS.iter().position(|a| *a == p.equipment.placement)? as u8;
     let heard = match (p.kind.as_str(), &p.node, p.snr, p.rssi) {
-        ("heard", Some(node), Some(snr), _) => Some((parse_id(node)?, snr)),
+        ("heard", Some(node), Some(snr), rssi) => Some((parse_id(node)?, snr, rssi)),
         ("silent", None, None, None) => None,
         _ => return None,
     };
@@ -335,6 +336,36 @@ pub struct EquipmentCount {
     pub points: u32,
 }
 
+/// How well one node was heard in a cell: the best SNR, the signal strength
+/// measured with it, and how many points heard the node.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NodeHeard {
+    pub node: String,
+    pub snr: i32,
+    pub rssi: Option<i32>,
+    pub points: u32,
+}
+
+/// The totals of one node in a bucket.
+#[derive(Clone, Copy)]
+struct Signal {
+    snr: i32,
+    rssi: Option<i32>,
+    points: u32,
+}
+
+fn add_signal(nodes: &mut BTreeMap<u128, Signal>, node: u128, more: Signal) {
+    nodes
+        .entry(node)
+        .and_modify(|s| {
+            s.points += more.points;
+            if (more.snr, more.rssi) > (s.snr, s.rssi) {
+                (s.snr, s.rssi) = (more.snr, more.rssi);
+            }
+        })
+        .or_insert(more);
+}
+
 /// A hexagon of the published map.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Cell {
@@ -344,6 +375,8 @@ pub struct Cell {
     pub points: u32,
     pub silent: u32,
     pub nodes: Vec<String>,
+    /// The same nodes with how well each was heard.
+    pub heard: Vec<NodeHeard>,
     pub equipment: Vec<EquipmentCount>,
     pub last: String,
 }
@@ -370,7 +403,7 @@ struct Bucket {
     best: Option<i32>,
     /// Time of the latest point.
     last: u64,
-    nodes: BTreeSet<u128>,
+    nodes: BTreeMap<u128, Signal>,
 }
 
 /// A cell's totals by (antenna, placement), so that the filters can be applied when asked.
@@ -383,9 +416,9 @@ fn add_to_totals(totals: &mut [HashMap<CellKey, CellTotals>; 3], m: &Measured) {
         bucket.points += 1;
         bucket.last = bucket.last.max(m.t);
         match m.heard {
-            Some((node, snr)) => {
+            Some((node, snr, rssi)) => {
                 bucket.best = bucket.best.max(Some(snr));
-                bucket.nodes.insert(node);
+                add_signal(&mut bucket.nodes, node, Signal { snr, rssi, points: 1 });
             }
             None => bucket.silent += 1,
         }
@@ -487,7 +520,9 @@ impl Store {
                 sum.silent += bucket.silent;
                 sum.best = sum.best.max(bucket.best);
                 sum.last = sum.last.max(bucket.last);
-                sum.nodes.extend(&bucket.nodes);
+                for (&node, &signal) in &bucket.nodes {
+                    add_signal(&mut sum.nodes, node, signal);
+                }
                 equipment.push(EquipmentCount { antenna: a, placement: p, points: bucket.points });
             }
             if sum.points == 0 {
@@ -499,7 +534,8 @@ impl Store {
                 snr: sum.best,
                 points: sum.points,
                 silent: sum.silent,
-                nodes: sum.nodes.iter().map(|n| format!("{n:032x}")).collect(),
+                nodes: sum.nodes.keys().map(|n| format!("{n:032x}")).collect(),
+                heard: sum.nodes.iter().map(|(n, s)| NodeHeard { node: format!("{n:032x}"), snr: s.snr, rssi: s.rssi, points: s.points }).collect(),
                 equipment,
                 last: date_text(sum.last),
             });
@@ -1576,6 +1612,30 @@ pub(crate) mod tests {
         (v * 10_000.0).round() / 10_000.0
     }
 
+    /// The map draws a line to each node heard in a cell: the cell says how
+    /// well each of them was heard, and the filters apply to that too.
+    #[test]
+    fn a_cell_says_how_well_each_node_was_heard() {
+        let folder = Folder::new();
+        let mut store = open(&folder);
+        let (_, key) = store.register(None).unwrap();
+        let with = |id: u64, node: u64, snr: i32, rssi: Option<i32>| Point { node: Some(hex_id(node)), rssi, ..here(id, snr) };
+        let mut roof = with(2, 0xb2, 3, Some(-80));
+        roof.equipment.placement = "roof".into();
+        let points = vec![with(1, 0xa1, -10, Some(-110)), roof, with(3, 0xa1, -4, Some(-90)), with(4, 0xa1, -7, Some(-60)), with(5, 0xc3, -12, None)];
+        store.add(&key, points, NOW).unwrap();
+
+        let heard = |node: u64, snr: i32, rssi: Option<i32>, points: u32| NodeHeard { node: hex_id(node), snr, rssi, points };
+        let cells = store.cells(DENMARK, 250, None, None);
+        // The signal strength is the one measured with the best SNR.
+        assert_eq!(cells[0].heard, vec![heard(0xa1, -4, Some(-90), 3), heard(0xb2, 3, Some(-80), 1), heard(0xc3, -12, None, 1)]);
+        let inside = store.cells(DENMARK, 250, Some("inside"), None);
+        assert_eq!(inside[0].heard, vec![heard(0xa1, -4, Some(-90), 3), heard(0xc3, -12, None, 1)]);
+        // Read again from disk, the same.
+        drop(store);
+        assert_eq!(open(&folder).cells(DENMARK, 250, None, None)[0].heard, cells[0].heard);
+    }
+
     #[test]
     fn a_cell_has_the_best_signal_and_the_last_date() {
         let folder = Folder::new();
@@ -1742,7 +1802,7 @@ pub(crate) mod tests {
         let keys: serde_json::Value = serde_json::from_str(&cells).unwrap();
         let mut names: Vec<&str> = keys[0].as_object().unwrap().keys().map(String::as_str).collect();
         names.sort_unstable();
-        assert_eq!(names, ["equipment", "last", "lat", "lon", "nodes", "points", "silent", "snr"]);
+        assert_eq!(names, ["equipment", "heard", "last", "lat", "lon", "nodes", "points", "silent", "snr"]);
     }
 
     #[test]

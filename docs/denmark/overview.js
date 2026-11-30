@@ -109,7 +109,7 @@
     #mapwrap.ov-docked { --ovl:270px; --ovr:310px; --ovb:0px; }
     #mapwrap.real-only { --ovb:74px; }
     #mapwrap.ov-docked #map { left:var(--ovl); right:var(--ovr); bottom:var(--ovb); }
-    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#rw-card):not(#cv-card):not(#wd-card) { display:none !important; }
+    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#rw-card):not(#cv-card):not(#wd-card):not(#wd-picked) { display:none !important; }
     body.real-view #cv-card { position:absolute !important; left:auto !important; right:calc(var(--ovr) + 12px) !important; top:10px !important; bottom:auto !important; height:auto !important; width:330px !important; z-index:1200 !important; max-height:calc(100% - var(--ovb, 0px) - 110px) !important; overflow:auto; }
     #ov-row { grid-column:1 / -1; display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; padding-top:6px; margin-top:2px; border-top:1px solid var(--line); min-height:34px; font-size:12px; }
     #ov-mode { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }

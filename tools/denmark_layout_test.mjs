@@ -63,7 +63,7 @@ await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage
 // ---- what is measured, in the page ----
 const AUDIT = `(() => {
   const nm = (e) => e.id ? "#" + e.id : (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\\s+/)[0] : e.tagName.toLowerCase());
-  const POPOVER = ["#rw-card", "#cv-card", "#wd-card"], DROPDOWN = ["#ov-sound"], WINDOW = ["#ov-pkt", "#ov-chan"], CONTROL = [".leaflet-control-attribution", ".leaflet-control-zoom"], MENU = [".pop"], BAR = ["#tl", "#ov-tl"];
+  const POPOVER = ["#rw-card", "#cv-card", "#wd-card", "#wd-picked"], DROPDOWN = ["#ov-sound"], WINDOW = ["#ov-pkt", "#ov-chan"], CONTROL = [".leaflet-control-attribution", ".leaflet-control-zoom"], MENU = [".pop"], BAR = ["#tl", "#ov-tl"];
   // A panel is something floating that has a face: a background, a border or a shadow. Empty,
   // transparent layers (the phone layer, the dock, the toast area) are not panels; what is in them is.
   const hasFace = (cs) => {
@@ -143,6 +143,7 @@ const REAL_STATES = [
   ["Real network: Coverage without data (the Servers card explains)", click('#ov-wins [data-act="coverage"]'), "#rw-card"],
   ["Real network: Coverage card", `(() => { document.querySelector('#ov-wins [data-act="coverage"]').click(); DKCoverage.setSites([{ lat: 56.2, lon: 10.2, h: 15, gain: 6, name: "test" }]); return true; })()`, "#cv-card"],
   ["Real network: War driving card", click('#ov-wins [data-act="wardriving"]'), "#wd-card"],
+  ["Real network: a chosen war driving place beside the card", `(() => { document.querySelector('#ov-wins [data-act="wardriving"]').click(); const b = document.querySelector("#wd-picked"); if (!b) return "missing #wd-picked"; b.classList.remove("hidden"); b.querySelector(".wd-body").innerHTML = "<b>Best SNR -5 dB</b><p>Repeaters heard</p><table><tr><td>A repeater with a long name 515c8c72</td><td>-5 dB</td><td>-95 dBm</td><td>4.4 km N</td></tr></table>"; return true; })()`, "#wd-picked"],
   ["Real network: sound panel", click("#ov-snd"), "#ov-sound"],
   ["Real network: 3 h back", `DKOverview.setView(Date.now() - 3 * 3600000)`],
   ["Real network: 3 h back, Packets", click('#ov-wins [data-win="packets"]')],

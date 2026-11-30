@@ -126,4 +126,57 @@ await test("the area is given as minlon,minlat,maxlon,maxlat within the world", 
   assert.equal(W.bboxOf(-100, -200, 100, 200), "-180.00000,-90.00000,180.00000,90.00000");
 });
 
+// ---------- the lines from a place to the nodes heard there ----------
+const A = "a1".repeat(16), B = "b2".repeat(16), C = "c3".repeat(16);
+const heardCell = (heard, more = {}) => ({ lat: 56, lon: 10, snr: -4, points: 3, silent: 0, nodes: heard.map((h) => h.node), heard, equipment: [], last: "2026-11-30", ...more });
+
+await test("a cell's answer says how well each node was heard; bad entries are dropped", () => {
+  const [c] = W.parseCells({ cells: [heardCell([{ node: A, snr: -4, rssi: -90, points: 2 }, { node: B, snr: "loud" }, { snr: 1 }, { node: C, snr: 2, rssi: "x" }])] });
+  assert.deepEqual(c.heard, [{ node: A, snr: -4, rssi: -90, points: 2 }, { node: C, snr: 2, rssi: null, points: 0 }]);
+});
+
+await test("an older server names the nodes only: the lines are drawn without strength", () => {
+  const old = heardCell([], { nodes: [A, B] });
+  delete old.heard;
+  const [c] = W.parseCells({ cells: [old] });
+  assert.deepEqual(c.heard, [{ node: A, snr: null, rssi: null, points: 0 }, { node: B, snr: null, rssi: null, points: 0 }]);
+});
+
+await test("the same cell from two servers: the best of each node, with the strength measured with it", () => {
+  const one = W.parseCells({ cells: [heardCell([{ node: A, snr: -4, rssi: -90, points: 2 }, { node: B, snr: -9, rssi: -100, points: 1 }])] });
+  const two = W.parseCells({ cells: [heardCell([{ node: A, snr: 2, rssi: -70, points: 5 }, { node: C, snr: -12, rssi: -110, points: 1 }])] });
+  const old = W.parseCells({ cells: [{ ...heardCell([], { nodes: [B] }), heard: undefined }] });
+  const [m] = W.mergeCells([one, two, old]);
+  assert.deepEqual([...m.heard].sort((a, b) => a.node.localeCompare(b.node)), [
+    { node: A, snr: 2, rssi: -70, points: 7 }, { node: B, snr: -9, rssi: -100, points: 1 }, { node: C, snr: -12, rssi: -110, points: 1 }]);
+  assert.deepEqual(one[0].heard[0], { node: A, snr: -4, rssi: -90, points: 2 }, "the lists read are not changed");
+});
+
+await test("distance and direction", () => {
+  const east = W.distance(56, 10, 56, 10.1), north = W.distance(56, 10, 56.1, 10);
+  assert(Math.abs(east - 6218) < 30 && Math.abs(north - 11120) < 30, `${east} ${north}`);
+  assert.equal(W.distance(56, 10, 56, 10), 0);
+  assert.deepEqual([[56.1, 10], [56.05, 10.09], [56, 10.1], [55.9, 10], [56, 9.9], [56.05, 9.91]].map(([a, b]) => W.compass(56, 10, a, b)), ["N", "NE", "E", "S", "W", "NW"]);
+  assert.deepEqual([0, 7.4, 423, 994, 996, 3240, 9949, 42600].map(W.distanceText), ["0 m", "7 m", "420 m", "990 m", "1.0 km", "3.2 km", "9.9 km", "43 km"]);
+});
+
+await test("a line for each node heard, the strongest first; one without a position gets no line", () => {
+  const where = (n) => (n === A ? { lat: 56, lon: 10.1 } : n === B ? { lat: 56.1, lon: 10 } : null);
+  const links = W.linksFrom({ lat: 56, lon: 10 }, [{ node: A, snr: -9, rssi: -100, points: 1 }, { node: C, snr: 5, rssi: -60, points: 1 }, { node: B, snr: 1, rssi: -80, points: 2 }], where);
+  assert.deepEqual(links.map((l) => [l.node, l.snr, l.to && [l.to.lat, l.to.lon], l.direction]), [[C, 5, null, null], [B, 1, [56.1, 10], "N"], [A, -9, [56, 10.1], "E"]]);
+  assert(Math.abs(links[2].metres - 6218) < 30 && links[0].metres === null);
+  assert.equal(W.linkText(links[2], "Hill"), "Hill · SNR -9 dB · -100 dBm · 6.2 km E");
+  assert.equal(W.linkText(links[0], "Cabin"), "Cabin · SNR 5 dB · -60 dBm");
+  assert.equal(W.linkText({ snr: null, rssi: null, metres: 420, direction: "S" }, "Old"), "Old · 420 m S");
+  assert.deepEqual(W.linksFrom({ lat: 56, lon: 10 }, [{ node: A, snr: null }], () => ({ lat: 999, lon: 0 }))[0].to, null);
+});
+
+await test("one's own point: everything heard at that spot on that trip, the best of each node", () => {
+  const p = (id, node, snr, more = {}) => ({ id, trip: "t1", lat: 56, lon: 10, kind: "heard", node, snr, rssi: snr - 90, snr_up: null, ...more });
+  const clicked = p("1", A, -8);
+  const all = [clicked, p("2", A, -3, { snr_up: 4 }), p("3", B, 2, { lat: 56.0001 }), p("4", C, 5, { lat: 56.01 }), p("5", C, 5, { trip: "t2" }), { ...p("6", null, null), kind: "silent" }];
+  assert.deepEqual(W.heardAt(all, clicked), [{ node: B, snr: 2, rssi: -88, points: 1, snr_up: null }, { node: A, snr: -3, rssi: -93, points: 2, snr_up: 4 }]);
+  assert.deepEqual(W.heardAt(all, all[5]), W.heardAt(all, clicked), "from a silent point at the same spot too");
+});
+
 console.log(`\n${checks} war driving map checks passed`);

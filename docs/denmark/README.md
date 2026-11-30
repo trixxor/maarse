@@ -201,13 +201,14 @@ open channels. Direct messages are encrypted and never shown.
 `denmark/#wardriving`) shows where radios on the road have heard repeaters and
 anchors, from the servers saved under **Servers**: cells coloured by the best
 signal (grey where only silence was measured), filters for placement and
-antenna, a popup for each cell, the top list and, with **My war driving key**,
-one's own points as soon as they are uploaded. The code is `wardriving.js`; its
+antenna, the top list and, with **My war driving key**, one's own points as soon
+as they are uploaded. A click on a cell or an own point draws lines to the
+repeaters heard there, with signal, distance and direction. The code is `wardriving.js`; its
 rules are checked by `node tools/war_driving_map_test.mjs`. What the layer does
 and where the key goes is described in the
 [guide](../GUIDE.md#war-driving-web-client-and-map-working-copy-not-released).
-Checked with a fake server in headless Edge, not yet against a real war driving
-server.
+Checked in headless Edge with a fake server and against a local war driving
+server with made-up points, not with points from a real drive.
 
 ### Packet observers and public channels
 

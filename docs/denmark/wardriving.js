@@ -9,6 +9,7 @@
   const ANTENNAS = { builtin: "Built-in", stick: "Stick antenna", magnetic: "Magnetic mount", outdoor: "Outdoor antenna", other: "Other antenna" };
   const COLOURS = { strong: "#16a34a", medium: "#eab308", weak: "#dc2626", silent: "#94a3b8" };
   const MINE_PAGES = 100;     // at most 500,000 own points in one reading
+  const LINE_UNKNOWN = "#5b8def";   // a line whose strength the server did not say
 
   // The corner radius of the cells to ask for: small cells when zoomed in.
   const radiusFor = (zoom) => (zoom >= 12 ? 250 : zoom >= 9 ? 1000 : 5000);
@@ -49,12 +50,31 @@
 
   const num = (v) => typeof v === "number" && Number.isFinite(v);
   const place = (p) => num(p?.lat) && num(p?.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180;
+  // Each node of a cell with how well it was heard. An older server names the nodes only.
+  function parseHeard(c) {
+    if (Array.isArray(c.heard)) {
+      return c.heard.filter((h) => typeof h?.node === "string" && num(h.snr))
+        .map((h) => ({ node: h.node, snr: h.snr, rssi: num(h.rssi) ? h.rssi : null, points: +h.points || 0 }));
+    }
+    return (Array.isArray(c.nodes) ? c.nodes : []).map((n) => ({ node: String(n), snr: null, rssi: null, points: 0 }));
+  }
+  // Adds what one source says of a node to what is known: the best SNR with the strength measured with it.
+  function addHeard(into, h) {
+    const have = into.get(h.node);
+    if (!have) { into.set(h.node, { ...h }); return; }
+    have.points += h.points || 0;
+    if (h.snr != null && (have.snr == null || h.snr > have.snr)) {
+      have.snr = h.snr; have.rssi = h.rssi;
+      if ("snr_up" in h) have.snr_up = h.snr_up ?? have.snr_up;
+    } else if ("snr_up" in h && have.snr_up == null) have.snr_up = h.snr_up;
+  }
   // What a server answers is only trusted as far as it has the right shape.
   function parseCells(json) {
     if (!Array.isArray(json?.cells)) throw new Error("answered something else");
     return json.cells.filter(place).map((c) => ({
       lat: c.lat, lon: c.lon, snr: num(c.snr) ? c.snr : null, points: +c.points || 0, silent: +c.silent || 0,
       nodes: Array.isArray(c.nodes) ? c.nodes.map(String) : [],
+      heard: parseHeard(c),
       equipment: Array.isArray(c.equipment) ? c.equipment.map((e) => ({ antenna: String(e?.antenna), placement: String(e?.placement), points: +e?.points || 0 })) : [],
       last: String(c.last || ""),
     }));
@@ -64,10 +84,13 @@
     const all = new Map();
     for (const c of lists.flat()) {
       const key = c.lat.toFixed(4) + "," + c.lon.toFixed(4), have = all.get(key);
-      if (!have) { all.set(key, { ...c, key, nodes: [...c.nodes], equipment: c.equipment.map((e) => ({ ...e })) }); continue; }
+      if (!have) { all.set(key, { ...c, key, nodes: [...c.nodes], heard: c.heard.map((h) => ({ ...h })), equipment: c.equipment.map((e) => ({ ...e })) }); continue; }
       have.snr = have.snr == null ? c.snr : c.snr == null ? have.snr : Math.max(have.snr, c.snr);
       have.points += c.points; have.silent += c.silent;
       have.nodes = [...new Set([...have.nodes, ...c.nodes])];
+      const heard = new Map(have.heard.map((h) => [h.node, h]));
+      for (const h of c.heard) addHeard(heard, h);
+      have.heard = [...heard.values()];
       for (const e of c.equipment) {
         const same = have.equipment.find((x) => x.antenna === e.antenna && x.placement === e.placement);
         if (same) same.points += e.points; else have.equipment.push({ ...e });
@@ -111,7 +134,43 @@
     }
     return odd;
   }
-  const pure = { inside, PLACEMENTS, ANTENNAS, COLOURS, radiusFor, quality, cellOf, centreOf, corners, parseCells, mergeCells, parseMine, readPages, matches, mayHaveKey, bboxOf };
+  // ---------- the lines from a place to the nodes heard there ----------
+  // Metres between two places over the ground (haversine).
+  function distance(aLat, aLon, bLat, bLon) {
+    const rad = Math.PI / 180;
+    const h = Math.sin((bLat - aLat) * rad / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin((bLon - aLon) * rad / 2) ** 2;
+    return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  // The compass direction from the first place to the second.
+  function compass(aLat, aLon, bLat, bLon) {
+    const rad = Math.PI / 180, d = (bLon - aLon) * rad;
+    const y = Math.sin(d) * Math.cos(bLat * rad);
+    const x = Math.cos(aLat * rad) * Math.sin(bLat * rad) - Math.sin(aLat * rad) * Math.cos(bLat * rad) * Math.cos(d);
+    const degrees = (Math.atan2(y, x) / rad + 360) % 360;
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(degrees / 45) % 8];
+  }
+  const distanceText = (m) => (m < 10 ? Math.round(m) + " m" : m < 995 ? Math.round(m / 10) * 10 + " m" : m < 9950 ? (m / 1000).toFixed(1) + " km" : Math.round(m / 1000) + " km");
+  // One link for each node heard, the strongest first. [where] gives a node's position, or nothing.
+  function linksFrom(from, heard, where) {
+    return heard.map((h) => {
+      const at = where(h.node), to = at && place(at) ? at : null;
+      return { ...h, to, metres: to ? distance(from.lat, from.lon, to.lat, to.lon) : null, direction: to ? compass(from.lat, from.lon, to.lat, to.lon) : null };
+    }).sort((a, b) => (b.snr ?? -999) - (a.snr ?? -999));
+  }
+  const linkText = (l, name) => [name, l.snr == null ? null : `SNR ${l.snr} dB`, l.rssi == null ? null : `${l.rssi} dBm`,
+    l.metres == null ? null : `${distanceText(l.metres)} ${l.direction}`].filter(Boolean).join(" · ");
+  // A scan hears several nodes in one place, each saved as a point of its own: everything heard within SPOT metres of
+  // [point] on the same trip.
+  const SPOT = 25;
+  function heardAt(points, point) {
+    const heard = new Map();
+    for (const p of points) {
+      if (p.trip !== point.trip || p.kind === "silent" || !p.node || !num(p.snr) || distance(point.lat, point.lon, p.lat, p.lon) > SPOT) continue;
+      addHeard(heard, { node: String(p.node), snr: p.snr, rssi: num(p.rssi) ? p.rssi : null, points: 1, snr_up: num(p.snr_up) ? p.snr_up : null });
+    }
+    return [...heard.values()].sort((a, b) => b.snr - a.snr);
+  }
+  const pure = { distance, compass, distanceText, linksFrom, linkText, heardAt, inside, PLACEMENTS, ANTENNAS, COLOURS, radiusFor, quality, cellOf, centreOf, corners, parseCells, mergeCells, parseMine, readPages, matches, mayHaveKey, bboxOf };
   // </war-driving-map>
 
   const dk = window.DKSim;
@@ -135,7 +194,7 @@
     key: load(KEY_STORE, null),   // { server, key }
     mine: new Map(), since: 0, fullAt: 0, dots: new Map(), keyRound: 0, mineBusy: false, mineStopped: false,
     timers: [], moved: 0,
-    popup: null, shown: null,   // the open popup and what it shows: { dot: id } or { cell: key }
+    shown: null, view: null,   // what is chosen ({ dot: id } or { cell: key }), and its text and lines
   };
 
   const style = document.createElement("style");
@@ -145,15 +204,19 @@
     #wd-card h5 { margin:10px 0 4px; font-size:12px; border-top:1px solid var(--ovline); padding-top:8px; }
     #wd-card select, #wd-card input[type=password] { flex:1; min-width:0; font-size:12px; padding:3px 6px; }
     #wd-card .wd-legend { display:flex; gap:4px 10px; flex-wrap:wrap; margin:6px 0 2px; }
-    #wd-card .wd-legend i, .wd-popup i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+    #wd-card .wd-legend i, #wd-picked i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
     #wd-card .wd-bad { color:var(--warn); }
     #wd-card .wd-top { max-height:180px; overflow:auto; }
-    .wd-popup.leaflet-popup { position:absolute; text-align:left; margin-bottom:10px; }
-    .wd-popup .leaflet-popup-content-wrapper { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,.3); }
-    .wd-popup .leaflet-popup-content { padding:8px 26px 8px 10px; font-size:12px; line-height:1.45; max-height:260px; overflow:auto; box-sizing:content-box; }
-    .wd-popup .leaflet-popup-content p { margin:4px 0; }
-    .wd-popup .leaflet-popup-close-button { position:absolute; right:6px; top:4px; color:var(--mute); text-decoration:none; font-size:16px; line-height:1; }
-    .wd-popup .leaflet-popup-tip-container { display:none; }
+    /* The chosen cell or point: in a corner of the map, clear of the lines drawn from it. */
+    #wd-picked { left:calc(var(--ovl, 0px) + 12px); top:10px; z-index:1150; max-width:min(420px, calc(100% - var(--ovl, 0px) - var(--ovr, 0px) - 24px)); max-height:60%; overflow:auto; padding:8px 30px 8px 10px; font-size:12px; line-height:1.45; }
+    #wd-picked p { margin:4px 0; }
+    #wd-picked .wd-close { position:absolute; right:4px; top:4px; border:0; background:transparent; color:var(--mute); font-size:14px; line-height:1; }
+    #wd-picked table { border-collapse:collapse; margin:2px 0; }
+    #wd-picked td { padding:1px 8px 1px 0; vertical-align:top; white-space:nowrap; }
+    #wd-picked td.n { text-align:right; }
+    #wd-picked button[data-wd] { margin-top:4px; font-size:12px; }
+    .wd-line.leaflet-tooltip { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:2px 6px; font-size:11px; box-shadow:none; }
+    .wd-line.leaflet-tooltip::before { display:none; }
   `;
   document.head.appendChild(style);
 
@@ -188,6 +251,14 @@
   $("mapwrap").appendChild(card);
   L.DomEvent.disableClickPropagation(card); L.DomEvent.disableScrollPropagation(card);
 
+  const picked = document.createElement("div");
+  picked.id = "wd-picked"; picked.className = "ov hidden";
+  picked.setAttribute("aria-label", "War driving: the chosen place");
+  picked.innerHTML = '<button type="button" class="wd-close" title="Close" aria-label="Close">✕</button><div class="wd-body" aria-live="polite"></div>';
+  $("mapwrap").appendChild(picked);
+  L.DomEvent.disableClickPropagation(picked); L.DomEvent.disableScrollPropagation(picked);
+  const pickedBody = picked.querySelector(".wd-body");
+
   const layer = L.layerGroup();
   const active = () => S.real && S.on;
   const chipState = () => {
@@ -208,16 +279,28 @@
   }
 
   // ---------- the public cells ----------
-  const nodeName = (a) => window.DKRealWorld?.nodes.get(a)?.name || a.slice(0, 8);
-  function cellHtml(c, radius) {
+  // A node as the servers' public maps know it: the view's own reading first, then the Servers card's.
+  const nodeOf = (a) => window.DKOverview?.state.nodes.get(a) || window.DKRealWorld?.nodes.get(a);
+  const nodeName = (a) => nodeOf(a)?.name || a.slice(0, 8);
+  const whereIs = (a) => { const n = nodeOf(a); return n && n.lat != null && n.lon != null ? { lat: n.lat, lon: n.lon } : null; };
+  // The nodes heard in a place, one row each; those with a position also get a line on the map.
+  function heardHtml(links) {
+    if (!links.length) return "none";
+    const rows = links.map((l) => `<tr><td><i style="background:${l.snr == null ? LINE_UNKNOWN : COLOURS[quality(l.snr)]}"></i>${esc(nodeName(l.node))} <span class="hint">${esc(l.node.slice(0, 8))}</span></td>
+      <td class="n">${l.snr == null ? "" : esc(l.snr) + " dB"}</td><td class="n">${l.rssi == null ? "" : esc(l.rssi) + " dBm"}</td>
+      <td class="n">${l.to ? esc(distanceText(l.metres) + " " + l.direction) : '<span class="hint">position not shared</span>'}</td></tr>
+      ${l.snr_up == null ? "" : `<tr><td colspan="4" class="hint">It heard you ${esc(l.snr_up)} dB</td></tr>`}`).join("");
+    return `<table>${rows}</table>${links.some((l) => l.to) ? '<button type="button" class="chip" data-wd="fit">Show the whole lines</button>' : ""}`;
+  }
+  function cellHtml(c, radius, links) {
     const heard = c.points - c.silent;
     return `<b><i style="background:${COLOURS[quality(c.snr)]}"></i>${c.snr == null ? "Silent only" : "Best SNR " + esc(c.snr) + " dB"}</b>
       <p>${esc(c.points)} point${c.points === 1 ? "" : "s"}${c.silent ? ` (${esc(c.silent)} silent, ${esc(heard)} heard)` : ""} · cell of ${radius >= 1000 ? radius / 1000 + " km" : radius + " m"}</p>
-      <p><b>Repeaters heard</b><br>${c.nodes.length ? c.nodes.map((a) => `${esc(nodeName(a))} <span class="hint">${esc(a.slice(0, 8))}</span>`).join("<br>") : "none"}</p>
+      <div><b>Repeaters heard</b> <span class="hint">best signal of each; distance from the middle of the cell</span><br>${heardHtml(links)}</div>
       <p><b>Equipment</b><br>${c.equipment.map((e) => `${esc(ANTENNAS[e.antenna] || e.antenna)} · ${esc(PLACEMENTS[e.placement] || e.placement)}: ${esc(e.points)}`).join("<br>") || "not said"}</p>
       <p>Last measured ${esc(c.last)}</p>`;
   }
-  // ---------- the popups ----------
+  // ---------- the chosen cell or point ----------
   // A click is looked up here by its place. The shapes themselves take no clicks: the canvas they share with the rest
   // of the map may lie under another one, and the nodes keep their own clicks.
   function hit(point, latlng) {
@@ -225,36 +308,84 @@
     for (const [key, p] of S.cells) if (inside(latlng.lat, latlng.lng, p.wdRing)) return { cell: key };
     return null;
   }
-  const htmlOf = (what) => (what.dot ? S.dots.has(what.dot) && dotHtml(S.dots.get(what.dot).wdPoint) : S.cells.get(what.cell)?.wdHtml);
-  function closePopup() {
-    if (S.popup) map.closePopup(S.popup);
-    S.popup = S.shown = null;
+  // What the chosen cell or point shows: its popup's text, the place the lines start and the links from there.
+  function viewOf(what) {
+    if (what.dot) {
+      const d = S.dots.get(what.dot);
+      if (!d) return null;
+      const p = d.wdPoint, links = linksFrom(p, heardAt([...S.mine.values()].filter((x) => matches(x, S.placement, S.antenna)), p), whereIs);
+      return { from: p, links, html: dotHtml(p, links) };
+    }
+    const cell = S.cells.get(what.cell)?.wdCell;
+    if (!cell) return null;
+    const links = linksFrom(cell, cell.heard, whereIs);
+    return { from: cell, links, radius: S.radius, html: cellHtml(cell, S.radius, links) };
   }
-  // After a new reading the open popup shows the new facts, or closes when its cell or point is gone.
-  function updatePopup() {
+  // The lines from the chosen place to the nodes heard there. They take no clicks.
+  const lines = L.layerGroup();
+  function drawLines(view) {
+    lines.clearLayers();
+    for (const l of view?.links || []) {
+      if (!l.to) continue;
+      const colour = l.snr == null ? LINE_UNKNOWN : COLOURS[quality(l.snr)], ends = [[view.from.lat, view.from.lon], [l.to.lat, l.to.lon]];
+      L.polyline(ends, { color: "#0b1410", weight: 6, opacity: 0.55, interactive: false }).addTo(lines);
+      L.polyline(ends, { color: colour, weight: 3, opacity: 1, interactive: false }).addTo(lines)
+        .bindTooltip(esc(linkText(l, nodeName(l.node))), { permanent: true, direction: "center", className: "wd-line", opacity: 0.95 });
+      L.circleMarker(ends[1], { radius: 11, color: colour, weight: 3, fill: false, interactive: false }).addTo(lines);
+    }
+    if (view && !map.hasLayer(lines)) lines.addTo(map);
+  }
+  function closePicked() {
+    S.shown = S.view = null;
+    picked.classList.add("hidden");
+    drawLines(null);
+  }
+  // After a new reading the chosen one shows the new facts, or closes when its cell or point is gone. Cells of another
+  // size are other cells: after a zoom the chosen one stays as it was read, so the lines can be followed to their end.
+  function updatePicked() {
     if (!S.shown) return;
-    const html = htmlOf(S.shown);
-    if (!html) closePopup(); else if (S.popup.getContent() !== html) S.popup.setContent(html);
+    const view = viewOf(S.shown);
+    if (!view) {
+      if (S.shown.cell && S.view?.radius !== S.radius) return;
+      return closePicked();
+    }
+    if (S.shown.cell && view.radius !== S.view.radius) return;
+    const changed = S.view.html !== view.html;
+    S.view = view;
+    if (changed) { pickedBody.innerHTML = view.html; drawLines(view); }
   }
   map.on("click", (e) => {
     if (!active()) return;
     const what = hit(e.containerPoint, e.latlng);
+    closePicked();
     if (!what) return;
-    closePopup();
-    S.shown = what;
-    S.popup = L.popup({ className: "wd-popup", maxWidth: 280, minWidth: 200 }).setLatLng(e.latlng).setContent(htmlOf(what)).openOn(map);
+    const view = viewOf(what);
+    S.shown = what; S.view = view;
+    pickedBody.innerHTML = view.html;
+    picked.classList.remove("hidden");
+    picked.scrollTop = 0;
+    drawLines(view);
   });
-  map.on("popupclose", (e) => { if (e.popup === S.popup) S.popup = S.shown = null; });
+  picked.querySelector(".wd-close").onclick = closePicked;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.shown) closePicked(); });
+  // The whole of every line on the screen, beside the box (under it where the screen is narrow).
+  picked.addEventListener("click", (e) => {
+    if (!e.target.closest('[data-wd="fit"]') || !S.view) return;
+    const ends = S.view.links.filter((l) => l.to).map((l) => [l.to.lat, l.to.lon]);
+    const box = picked.getBoundingClientRect(), beside = box.width < map.getSize().x * 0.6;
+    map.fitBounds(L.latLngBounds([[S.view.from.lat, S.view.from.lon], ...ends]),
+      { paddingTopLeft: beside ? [box.width + 130, 60] : [30, box.height + 30], paddingBottomRight: [90, 60], maxZoom: 15 });
+  });
   map.on("mousemove", (e) => { if (active()) map.getContainer().style.cursor = hit(e.containerPoint, e.latlng) ? "pointer" : ""; });
 
   function clearCells() {
     for (const p of S.cells.values()) layer.removeLayer(p);
     S.cells.clear();
-    updatePopup();
+    updatePicked();
   }
   // Cells are kept by their place and only changed where something is new.
   function drawCells(cells, radius) {
-    if (radius !== S.radius) { clearCells(); S.radius = radius; }
+    if (radius !== S.radius) { S.radius = radius; clearCells(); }
     const seen = new Set();
     for (const c of cells) {
       seen.add(c.key);
@@ -268,10 +399,10 @@
         layer.addLayer(p);
         p.bringToBack();   // the nodes and links stay on top
       } else p.setStyle({ color: colour, fillColor: colour });
-      p.wdHtml = cellHtml(c, radius);
+      p.wdCell = c;
     }
     for (const [key, p] of S.cells) if (!seen.has(key)) { layer.removeLayer(p); S.cells.delete(key); }
-    updatePopup();
+    updatePicked();
   }
 
   async function readCells() {
@@ -291,7 +422,7 @@
       $("wd-note").textContent = (cells.length ? `${cells.length} cell${cells.length === 1 ? "" : "s"} in view` : "No war driving here yet")
         + ` · cells of ${radius >= 1000 ? radius / 1000 + " km" : radius + " m"} · updated ${new Date().toLocaleTimeString()}`;
     } else {
-      if (radius !== S.radius) clearCells();
+      if (radius !== S.radius) { closePicked(); clearCells(); }
       $("wd-note").textContent = "Nothing could be read.";
     }
     $("wd-errors").textContent = errors.join("; ");
@@ -322,13 +453,13 @@
   function clearDots() {
     for (const d of S.dots.values()) layer.removeLayer(d);
     S.dots.clear();
-    updatePopup();
+    updatePicked();
   }
-  function dotHtml(p) {
+  function dotHtml(p, links) {
     const e = p.equipment || {};
     return `<b><i style="background:${COLOURS[quality(p.kind === "silent" ? null : p.snr)]}"></i>My point</b>
       <p>${esc(new Date(+p.t).toLocaleString())}</p>
-      <p>${p.kind === "silent" ? "Silent: nothing was heard" : `SNR ${esc(p.snr)} dB${p.rssi == null ? "" : ` · RSSI ${esc(p.rssi)} dBm`}${p.snr_up == null ? "" : `<br>It heard you ${esc(p.snr_up)} dB`}<br>Heard ${esc(nodeName(String(p.node || "")))}`}</p>
+      ${links.length ? `<div><b>Heard here on this trip</b><br>${heardHtml(links)}</div>` : "<p>Silent: nothing was heard</p>"}
       <p>${esc(ANTENNAS[e.antenna] || e.antenna || "")} · ${esc(PLACEMENTS[e.placement] || e.placement || "")}</p>
       <p>${p.published ? "Visible to everyone" : "Not visible to others yet"}</p>`;
   }
@@ -350,7 +481,7 @@
       d.wdPoint = p;
     }
     for (const [id, d] of S.dots) if (!seen.has(id)) { layer.removeLayer(d); S.dots.delete(id); }
-    updatePopup();
+    updatePicked();
     if (S.key) mineNote(S.mine.size ? `${seen.size} of your points on the map, ${waiting} of them not visible to others yet${hidden ? `; ${hidden} hidden by the filters` : ""} · updated ${new Date().toLocaleTimeString()}`
       : `The server has no points under this key yet · updated ${new Date().toLocaleTimeString()}`);
   }
@@ -398,7 +529,7 @@
   function stop() {
     S.timers.forEach(clearInterval); S.timers = []; clearTimeout(S.moved);
     S.cellRequest++;
-    closePopup(); map.getContainer().style.cursor = "";
+    closePicked(); map.getContainer().style.cursor = "";
     if (map.hasLayer(layer)) map.removeLayer(layer);
   }
   function start() {
@@ -420,12 +551,12 @@
     clearTimeout(S.moved); S.moved = setTimeout(readCells, 500);
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active()) { readCells(); readMine(); } });
-  window.addEventListener("dk-servers", () => { serverOptions(); clearCells(); S.tops = []; drawTop(); newRound(); if (active()) start(); });
+  window.addEventListener("dk-servers", () => { closePicked(); serverOptions(); clearCells(); S.tops = []; drawTop(); newRound(); if (active()) start(); });
 
   $("wd-x").onclick = () => card.classList.add("hidden");
   $("wd-on").onchange = (e) => setOn(e.target.checked);
-  $("wd-placement").onchange = (e) => { S.placement = e.target.value; clearCells(); readCells(); drawDots(); };
-  $("wd-antenna").onchange = (e) => { S.antenna = e.target.value; clearCells(); readCells(); drawDots(); };
+  $("wd-placement").onchange = (e) => { S.placement = e.target.value; closePicked(); clearCells(); readCells(); drawDots(); };
+  $("wd-antenna").onchange = (e) => { S.antenna = e.target.value; closePicked(); clearCells(); readCells(); drawDots(); };
   card.addEventListener("click", (e) => {
     const b = e.target.closest("[data-span]"); if (!b) return;
     S.span = b.dataset.span;

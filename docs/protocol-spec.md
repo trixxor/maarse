@@ -592,6 +592,37 @@ An acknowledgement of an earlier copy still counts while the resend is looking
 for a route; the resend is then dropped (5.2).
 A node marked `mobile` ignores routes older than `MOBILE_ROUTE_MS` = 300 000 ms.
 
+#### 5.6.1 Many messages at once (sender behaviour, radios)
+
+Source after 0.9.14, not yet released. Tested automatically and tried on two
+radios on a desk (bursts of 10 and 50 messages one way, good link); not tried
+on radios over a poor link or several hops. Nothing changes in any packet, and a receiver needs no update.
+
+A radio paces the direct messages its client (or its sensor setup) sends
+(`Router::send_paced`). Per destination:
+
+* The next message is sent when the one before it has been acknowledged or
+  given up, or has waited a quarter of the ack timeout (`PACE_PATIENCE`, 5 s
+  by default; counted again after a resend).
+* At most `PACE_WINDOW` = 4 are unacknowledged on the air at a time.
+* At most `PACE_SPAN` = 6 are sent after the oldest unacknowledged one. A
+  receiver keeps the keys of only 8 skipped messages (section 6), so a resend
+  further behind than that could not be opened.
+* The others wait in order. `Sent` is reported when a message is accepted,
+  also while it waits. A waiting message has no ack timeout and is not resent
+  before its first send.
+* A radio keeps at most `PACE_MAX` = 24 paced messages (all destinations), and
+  without a route to a destination at most 8 for it. The next one is refused
+  with error `QUEUE_FULL` before it is sealed. Fragments, deposits and other
+  packets awaiting an acknowledgement never push a paced message out.
+* If the destination cannot be found (5.2), its waiting messages are given up
+  with the others (or carried, 5.10). One that is left at a post office while
+  it waits is not sent directly.
+
+There is no event for a message that is given up; the client sees no receipt.
+Resync, session probes, mail and file chunks are not paced. maarse-host and
+maarse-sim do not pace.
+
 ### 5.7 Local repair
 
 When a forwarder gives up on its next hop (no forward heard after
@@ -1679,6 +1710,13 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x46 | SetBlePin | code (u32, 0..999999, not 123456) | radio nodes (2026-11-27): a new Bluetooth code (section 9.8); locally or through `Remote` from an administrator. Other paired devices are forgotten. Reply `BlePin` |
 | 0x47 | GetBlePin | – | reply `BlePin`; the code is never sent |
 | 0x44 | ConfirmRadio | – | keep the radio settings on trial (allowed through `Remote`); reply `Radio` with the settings in use. Without a trial it only answers that, so a repeated confirmation is harmless |
+
+Radio firmware takes the next command from USB or Bluetooth only when the
+queue of each connected client has room for at least 4 frames, and waits at most
+1 s for that (source after 0.9.14). A client that sends commands faster than it
+reads replies is slowed down instead of losing replies; one that stops reading
+can still lose them. Other events (received messages, logs) are dropped when a
+client queue is full, as before.
 
 ### 9.3 Events
 

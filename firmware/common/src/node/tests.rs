@@ -5,12 +5,13 @@
 //! Run in `firmware/common`:
 //! `cargo test --lib --config 'patch.crates-io.lora-phy.path="../vendor/lora-phy"'`
 //!
-//! There is one test: the channels between the tasks and the clock are global.
+//! The channels between the tasks and the clock are global, so the tests take
+//! turns (see [`alone`]).
 
 extern crate std;
 
 use super::*;
-use crate::bus::{BLE_OUT, RADIO_CANCEL};
+use crate::bus::{BLE_OUT, RADIO_CANCEL, USB_IN};
 use embassy_time::MockDriver;
 use maarse_core::mail::MAX_DEPOSITED;
 use rand_core::OsRng;
@@ -58,6 +59,23 @@ struct Air {
     events: [Vec<Event>; 2],
     /// Packets reach the second node.
     b_hears: bool,
+    /// The first copy of this many data packets to the second node is lost.
+    lose_data: usize,
+    /// The packets lost that way (their later copies arrive).
+    lost: Vec<Pkt>,
+}
+
+/// One test at a time, each starting with empty channels.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let guard = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    while USB_IN.try_receive().is_ok() {}
+    while USB_OUT.try_receive().is_ok() {}
+    while BLE_OUT.try_receive().is_ok() {}
+    while RADIO_TX.try_receive().is_ok() {}
+    while RADIO_CANCEL.try_receive().is_ok() {}
+    crate::bus::USB_LAST_RX.store(0, Relaxed);
+    guard
 }
 
 fn node() -> &'static mut Radio {
@@ -106,6 +124,12 @@ impl Air {
                 if to == 1 && !self.b_hears {
                     continue;
                 }
+                let data = maarse_core::packet::Packet::decode(&packet).is_ok_and(|p| p.header.ptype == PacketType::Data);
+                if to == 1 && data && self.lose_data > 0 && !self.lost.contains(&packet) {
+                    self.lose_data -= 1;
+                    self.lost.push(packet);
+                    continue;
+                }
                 self.nodes[to].on_radio(packet, 8);
                 self.collect(to);
             }
@@ -133,12 +157,177 @@ impl Air {
     fn acked(&self, id: u64) -> bool {
         self.events[0].iter().any(|e| matches!(e, Event::Acked { msg_id } if *msg_id == id))
     }
+
+    fn refused(&self, req_wanted: u16) -> bool {
+        self.events[0].iter().any(|e| matches!(e, Event::Error { req, code, .. } if *req == req_wanted && *code == error_code::QUEUE_FULL))
+    }
+}
+
+/// Two radios that have heard each other and have a session both ways.
+fn talking() -> Air {
+    MockDriver::get().advance(Duration::from_secs(3600));
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new() };
+    let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
+    air.command(0, Command::SetTime { unix: 1_795_000_000 });
+    air.command(1, Command::SetTime { unix: 1_795_000_000 });
+    air.run(90);
+    assert!(air.nodes[0].known.contains_key(&b) && air.nodes[1].known.contains_key(&a), "no announces");
+    for round in 0..3u16 {
+        air.command(0, Command::SendDirect { req: 900 + round, dest: b, text: text(b"warm up") });
+        air.run(10);
+        air.command(1, Command::SendDirect { req: 950 + round, dest: a, text: text(b"warm up too") });
+        air.run(10);
+    }
+    assert_eq!((air.shown(1, b"warm up"), air.shown(0, b"warm up too")), (3, 3));
+    air.events = Default::default();
+    air
+}
+
+/// Sends `count` messages to the second radio at once.
+fn burst(air: &mut Air, count: u16) {
+    let b = air.nodes[1].addr;
+    for req in 1..=count {
+        let words = std::format!("burst message {req:03}.");
+        air.command(0, Command::SendDirect { req, dest: b, text: text(words.as_bytes()) });
+    }
+}
+
+/// Every command got an answer; what was accepted arrived once and was
+/// confirmed, the rest was refused. Returns how many were accepted.
+fn all_accounted_for(air: &Air, count: u16) -> usize {
+    let (mut accepted, mut missing, mut unconfirmed) = (0, Vec::new(), Vec::new());
+    for req in 1..=count {
+        let shown = air.shown(1, std::format!("burst message {req:03}.").as_bytes());
+        match air.sent(req) {
+            Some(id) => {
+                accepted += 1;
+                if shown != 1 {
+                    missing.push(req);
+                }
+                if !air.acked(id) {
+                    unconfirmed.push(req);
+                }
+            }
+            None => assert!(air.refused(req), "{req}: neither accepted nor refused"),
+        }
+    }
+    assert!(missing.is_empty() && unconfirmed.is_empty(), "accepted {accepted}; not shown once {missing:?}; unconfirmed {unconfirmed:?}");
+    accepted
+}
+
+#[test]
+fn messages_lost_in_a_row_can_still_be_read_when_they_are_sent_again() {
+    let _alone = alone();
+    let mut air = talking();
+    // More in a row than the recipient keeps keys for (8).
+    air.lose_data = 12;
+    burst(&mut air, 20);
+    air.run(200);
+    assert_eq!(all_accounted_for(&air, 20), 20);
+}
+
+#[test]
+fn a_burst_to_a_radio_that_is_away_for_a_moment_loses_nothing_it_accepted() {
+    let _alone = alone();
+    let mut air = talking();
+    air.b_hears = false;
+    burst(&mut air, 50);
+    air.run(10);
+    air.b_hears = true;
+    air.run(400);
+    let accepted = all_accounted_for(&air, 50);
+    assert!(accepted >= 20, "only {accepted} accepted");
+    // Room again: an ordinary message goes at once.
+    let b = air.nodes[1].addr;
+    air.command(0, Command::SendDirect { req: 500, dest: b, text: text(b"afterwards") });
+    air.run(5);
+    assert!(air.acked(air.sent(500).expect("refused after the burst")));
+}
+
+/// Runs the node's main loop for one turn of the executor.
+fn turn(run: &mut core::pin::Pin<&mut impl core::future::Future>) {
+    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+    assert!(run.as_mut().poll(&mut cx).is_pending());
+}
+
+fn command_frame(c: Command) -> crate::bus::Frame {
+    heapless::Vec::from_slice(&c.encode()[2..]).unwrap()
+}
+
+#[test]
+fn the_node_lets_the_other_tasks_run_between_commands() {
+    let _alone = alone();
+    let radio = node();
+    for _ in 0..4 {
+        USB_IN.try_send(command_frame(Command::GetStats)).unwrap();
+    }
+    let mut run = core::pin::pin!(radio.run());
+    turn(&mut run);
+    assert!(USB_IN.len() >= 3, "{} commands handled in one turn", 4 - USB_IN.len());
+    for _ in 0..40 {
+        turn(&mut run);
+        MockDriver::get().advance(Duration::from_millis(5));
+        while USB_OUT.try_receive().is_ok() {}
+    }
+    assert_eq!(USB_IN.len(), 0);
+}
+
+#[test]
+fn a_command_waits_until_its_reply_has_room() {
+    let _alone = alone();
+    MockDriver::get().advance(Duration::from_secs(10));
+    let radio = node();
+    // A client on USB that is slow to read.
+    crate::bus::USB_LAST_RX.store(Instant::now().as_secs() as u32, Relaxed);
+    let filler = Event::Log { text: text(b"old") }.encode();
+    while USB_OUT.try_send(filler.clone()).is_ok() {}
+    USB_IN.try_send(command_frame(Command::GetRadio)).unwrap();
+    let mut run = core::pin::pin!(radio.run());
+    for _ in 0..20 {
+        turn(&mut run);
+        MockDriver::get().advance(Duration::from_millis(10));
+    }
+    assert_eq!(USB_IN.len(), 1, "taken although its reply cannot be queued");
+    // The client reads: the command is handled and the reply is there.
+    while USB_OUT.try_receive().is_ok() {}
+    for _ in 0..5 {
+        turn(&mut run);
+        MockDriver::get().advance(Duration::from_millis(10));
+    }
+    assert_eq!(USB_IN.len(), 0);
+    let mut answered = false;
+    while let Ok(f) = USB_OUT.try_receive() {
+        answered |= matches!(Event::decode(&f[2..]), Ok(Event::Radio(_)));
+    }
+    assert!(answered, "no reply");
+
+    // A client that has stopped reading does not block the node for good.
+    while USB_OUT.try_send(filler.clone()).is_ok() {}
+    USB_IN.try_send(command_frame(Command::GetRadio)).unwrap();
+    for _ in 0..200 {
+        turn(&mut run);
+        MockDriver::get().advance(Duration::from_millis(10));
+    }
+    assert_eq!(USB_IN.len(), 0, "still waiting after 2 s");
+}
+
+#[test]
+fn a_packet_the_radio_task_cannot_take_is_counted() {
+    let _alone = alone();
+    let radio = node();
+    let before = RSTATS.dropped.load(Relaxed);
+    for i in 0..10u8 {
+        radio.transmit(heapless::Vec::from_slice(&[i; 20]).unwrap(), 0, 0);
+    }
+    let queued = std::iter::from_fn(|| RADIO_TX.try_receive().ok()).count();
+    assert_eq!(queued as u32 + RSTATS.dropped.load(Relaxed) - before, 10);
 }
 
 #[test]
 fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
+    let _alone = alone();
     MockDriver::get().advance(Duration::from_secs(3600));
-    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true };
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new() };
     let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
     air.command(0, Command::SetTime { unix: 1_795_000_000 });
     air.command(1, Command::SetTime { unix: 1_795_000_000 });

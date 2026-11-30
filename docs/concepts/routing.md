@@ -33,6 +33,7 @@ end-to-end acknowledgement, which is the "delivered" mark the user sees.
 | Situation | Behavior | Spec |
 | --- | --- | --- |
 | No acknowledgement within 20 s | The route is forgotten and the message is sent again with a new path request, up to 2 times | [5.6](../protocol-spec.md#56-route-repair) |
+| Many messages to one recipient at once | A radio sends them one after the other and refuses more than it can keep (24) with "The queue is full" (source after 0.9.14, not yet released; tried only on two radios on a desk) | [5.6.1](../protocol-spec.md#561-many-messages-at-once-sender-behaviour-radios) |
 | A repeater's next hop stops answering | The repeater sends straight to a node further along the path, cutting out the dead hop, and remembers it for 5 minutes | [5.7](../protocol-spec.md#57-local-repair) |
 | Nobody can reach the recipient at all | A relay may carry the message and hand it on when it meets someone ([Post offices and carry](post-offices-and-carry.md)) | [5.10](../protocol-spec.md#510-store-carry-forward-and-the-delivered-notice) |
 | Route longer than 12 hops | An anchor splits it at the host, so each side may be 12 hops | [5.8](../protocol-spec.md#58-anchors-paths-beyond-12-hops) |

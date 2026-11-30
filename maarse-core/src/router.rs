@@ -135,6 +135,21 @@ pub const RESPONSE_WAIT_SLOTS: u32 = 10;
 pub const DEFAULT_ACK_TIMEOUT_MS: u32 = 20_000;
 /// Number of times the sender sends a message again.
 pub const E2E_RETRIES: u8 = 2;
+/// Paced messages (see [`Router::send_paced`]) to one destination that are on
+/// their way at most: sent, and neither acknowledged nor given up.
+pub const PACE_WINDOW: usize = 4;
+/// The next paced message waits while one on its way was sent less than this
+/// share of the ack timeout ago (4 = a quarter, 5 s at the default). In a burst
+/// each message so waits for the acknowledgement of the one before and does not
+/// collide with it; a message that gets none does not hold the others up long.
+pub const PACE_PATIENCE: u32 = 4;
+/// At most this many paced messages are sent after the oldest one that is on
+/// its way. A recipient with forward secrecy keeps the keys of only eight
+/// messages it skipped, so a resend further behind than that cannot be read.
+pub const PACE_SPAN: u8 = 6;
+/// Paced messages kept at once, on their way and waiting. The rest of the
+/// table of messages awaiting an acknowledgement is for everything else.
+pub const PACE_MAX: usize = MAX_AWAIT - 8;
 /// A mobile node does not trust routes older than this (ms).
 /// Routes to or from a moving node are looked up afresh after this long.
 /// maarse-sim (E45 car, 8 seeds): 30 s gave 71 % delivered (a path request
@@ -462,11 +477,35 @@ struct AwaitAck {
     dest: Address,
     payload: Buf,
     sent_ms: u64,
+    /// Resends so far, or [`EXPIRED`].
     tries: u8,
     /// Counts as delivered only with this (see [`Router::expect_proof`]).
     proof: Option<Proof>,
-    /// We carried it and that time is over: it is not carried again.
-    expired: bool,
+    pace: Pace,
+}
+
+/// [`AwaitAck::tries`] of a message that we carried and whose time is over: it
+/// is not resent or carried again.
+const EXPIRED: u8 = u8::MAX;
+
+/// Where a message stands in paced sending (see [`Router::send_paced`]). One
+/// byte: the table is static RAM, which on the ESP32 comes out of the stack.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Pace(u8);
+
+impl Pace {
+    /// Not paced.
+    const OFF: Pace = Pace(u8::MAX);
+    /// Waits for room in the window: not sent yet.
+    const HELD: Pace = Pace(u8::MAX - 1);
+    /// On its way, and no paced message has been sent after it.
+    const SENT: Pace = Pace(0);
+
+    /// For one on its way: how many paced messages to the same destination
+    /// have been sent after it.
+    fn after(self) -> Option<u8> {
+        (self.0 < Self::HELD.0).then_some(self.0)
+    }
 }
 
 /// A source-routed packet we have sent, where we listen for the next
@@ -1484,11 +1523,12 @@ impl<const R: usize, const D: usize> Router<R, D> {
         let fwd = self.forwards.iter().map(|f| f.deadline_ms);
         let req = self.pending.iter().map(|p| p.retry_at_ms);
         let t = self.ack_timeout_ms as u64;
-        let ack = self.awaiting.iter().map(|a| a.sent_ms + t);
+        let ack = self.awaiting.iter().filter(|a| a.pace != Pace::HELD).map(|a| a.sent_ms + t);
         let rep = self.replies.iter().map(|r| r.reply_at_ms);
         let carry = (!self.carried.is_empty() || !self.carry_done.is_empty()).then_some(self.next_carry_ms);
         let hello = self.hello.then_some(self.hello_at_ms);
-        fwd.chain(req).chain(ack).chain(rep).chain(carry).chain(hello).min()
+        let paced = (0..self.awaiting.len()).filter_map(|i| self.pace_due(i));
+        fwd.chain(req).chain(ack).chain(rep).chain(carry).chain(hello).chain(paced).min()
     }
 
     /// Called when `next_deadline` is reached: retransmits hops that have not
@@ -1528,13 +1568,13 @@ impl<const R: usize, const D: usize> Router<R, D> {
         let timeout = self.ack_timeout_ms as u64;
         let mut i = 0;
         while i < self.awaiting.len() {
-            if self.awaiting[i].sent_ms + timeout > now_ms {
+            if self.awaiting[i].pace == Pace::HELD || self.awaiting[i].sent_ms + timeout > now_ms {
                 i += 1;
                 continue;
             }
             if self.awaiting[i].tries >= E2E_RETRIES {
                 let a = self.stop_awaiting(i);
-                if a.ptype == PacketType::Data && !a.expired {
+                if a.ptype == PacketType::Data && a.tries != EXPIRED {
                     self.start_carry(a.dest, &a.payload, now_ms);
                 }
                 continue;
@@ -1587,7 +1627,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     self.start_carry(p.target, &m, now_ms);
                 }
                 while let Some(i) = self.awaiting.iter().position(|a| a.dest == p.target) {
-                    self.stop_awaiting(i);
+                    let a = self.stop_awaiting(i);
+                    // A paced message that never got its turn is carried too.
+                    if a.pace == Pace::HELD {
+                        self.start_carry(a.dest, &a.payload, now_ms);
+                    }
                 }
                 continue;
             }
@@ -1628,6 +1672,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             });
             i += 1;
         }
+        self.pace(now_ms, None, &mut out);
         out
     }
 
@@ -1645,6 +1690,132 @@ impl<const R: usize, const D: usize> Router<R, D> {
         now_ms: u64,
     ) -> Result<(u64, Actions), SendError> {
         self.send_typed(PacketType::Data, dest, payload, req_token, now_ms)
+    }
+
+    /// Can [`Router::send_paced`] take a message to `dest` now? Ask before
+    /// sealing it, so that a refused message uses no message key.
+    pub fn paced_room(&self, dest: &Address) -> bool {
+        let paced = |a: &&AwaitAck| a.pace != Pace::OFF;
+        // Without a route no more waits than the queue for a route holds: all
+        // of them are given up if the destination is not found.
+        self.awaiting.iter().filter(paced).count() < PACE_MAX
+            && (self.has_route(dest) || self.awaiting.iter().filter(paced).filter(|a| a.dest == *dest).count() < MAX_QUEUE)
+    }
+
+    /// Like `send_direct`, for messages an application may send many of at
+    /// once. The next one to a destination is sent when the one before it has
+    /// been acknowledged (or given up), or has waited [`PACE_PATIENCE`] of the
+    /// ack timeout for that. At most [`PACE_WINDOW`] are on their way and no
+    /// more than [`PACE_SPAN`] are sent after the oldest of them; the others
+    /// wait, in order. One that waits is accepted like one waiting for a route:
+    /// it is never pushed out by later messages. With [`PACE_MAX`] of them the
+    /// next one is refused with [`SendError::QueueFull`].
+    pub fn send_paced(
+        &mut self,
+        dest: Address,
+        payload: &[u8],
+        req_token: [u8; 16],
+        now_ms: u64,
+    ) -> Result<(u64, Actions), SendError> {
+        let msg_id = self.hold_paced(dest, payload, now_ms)?;
+        let mut out = Actions::new();
+        self.pace(now_ms, Some((msg_id, req_token)), &mut out);
+        Ok((msg_id, out))
+    }
+
+    /// Adds a paced message to the waiting ones.
+    #[inline(never)]
+    fn hold_paced(&mut self, dest: Address, payload: &[u8], now_ms: u64) -> Result<u64, SendError> {
+        if payload.len() > MAX_DIRECT_PAYLOAD {
+            return Err(SendError::TooLarge);
+        }
+        let msg_id = packet_id(PacketType::Data, &dest, payload);
+        // The same bytes again: they are on their way or waiting already.
+        if self.awaiting.iter().any(|a| a.msg_id == msg_id) {
+            return Ok(msg_id);
+        }
+        if !self.paced_room(&dest) {
+            return Err(SendError::QueueFull);
+        }
+        let payload = Buf::from_slice(payload).map_err(|_| SendError::TooLarge)?;
+        self.await_new(msg_id, PacketType::Data, dest, payload, now_ms, Pace::HELD);
+        Ok(msg_id)
+    }
+
+    /// Adds a message to those awaiting an acknowledgement. When the table is
+    /// full the oldest one that is not paced makes room.
+    fn await_new(&mut self, msg_id: u64, ptype: PacketType, dest: Address, payload: Buf, now_ms: u64, pace: Pace) {
+        // Taken first: making room below keeps a proof in the same table.
+        let proof = self.expected.iter().position(|(id, _)| *id == msg_id).map(|i| self.expected.remove(i).1);
+        if self.awaiting.is_full() {
+            let i = self.awaiting.iter().position(|a| a.pace == Pace::OFF).unwrap_or(0);
+            self.stop_awaiting(i);
+        }
+        let _ = self.awaiting.push(AwaitAck { msg_id, ptype, dest, payload, sent_ms: now_ms, tries: 0, proof, pace });
+    }
+
+    /// When may the waiting paced message `awaiting[i]` be sent? `None`:
+    /// only after something else has happened (an acknowledgement, a message
+    /// given up, room in the queue for a route).
+    fn pace_due(&self, i: usize) -> Option<u64> {
+        let a = &self.awaiting[i];
+        if a.pace != Pace::HELD || (self.queue.is_full() && !self.has_route(&a.dest)) {
+            return None;
+        }
+        let patience = u64::from(self.ack_timeout_ms / PACE_PATIENCE);
+        let (mut on_way, mut due) = (0, 0);
+        for (j, other) in self.awaiting.iter().enumerate().filter(|(_, o)| o.dest == a.dest) {
+            match other.pace.after() {
+                Some(after) if after >= PACE_SPAN => return None,
+                Some(_) => {
+                    on_way += 1;
+                    due = due.max(other.sent_ms + patience);
+                }
+                // An older one goes first.
+                None if other.pace == Pace::HELD && j < i => return None,
+                None => {}
+            }
+        }
+        (on_way < PACE_WINDOW).then_some(due)
+    }
+
+    /// Sends the waiting paced messages that may be sent now (see
+    /// [`Router::send_paced`]). `first`: the path request token to use for
+    /// that message.
+    // Not inlined: it copies a packet, and the receive path is deep on the ESP32.
+    #[inline(never)]
+    fn pace(&mut self, now_ms: u64, first: Option<(u64, [u8; 16])>, out: &mut Actions) {
+        for i in 0..MAX_AWAIT {
+            if i >= self.awaiting.len() {
+                return;
+            }
+            if self.pace_due(i).is_none_or(|due| due > now_ms) {
+                continue;
+            }
+            let (dest, msg_id) = (self.awaiting[i].dest, self.awaiting[i].msg_id);
+            let token = match first {
+                Some((id, token)) if id == msg_id => token,
+                _ => {
+                    let mut token = [0u8; 16];
+                    token[..8].copy_from_slice(&(msg_id ^ now_ms.rotate_left(17)).to_le_bytes());
+                    token
+                }
+            };
+            let payload = self.awaiting[i].payload.clone();
+            self.awaiting[i].pace = Pace::SENT;
+            self.awaiting[i].sent_ms = now_ms;
+            if self.route_stamped(PacketType::Data, dest, &payload, token, now_ms, out).is_err() {
+                // No room in the queue for a route: tried again later.
+                self.awaiting[i].pace = Pace::HELD;
+                continue;
+            }
+            for (j, other) in self.awaiting.iter_mut().enumerate() {
+                // At most `PACE_SPAN` are sent after it, so this stays small.
+                if j != i && other.dest == dest && other.pace.after().is_some() {
+                    other.pace.0 += 1;
+                }
+            }
+        }
     }
 
     /// Like `send_direct`, but with an optional packet type (`Data`, `Fragment`,
@@ -1697,11 +1868,25 @@ impl<const R: usize, const D: usize> Router<R, D> {
         req_token: [u8; 16],
         now_ms: u64,
     ) -> Result<(u64, Actions), SendError> {
+        let mut out = Actions::new();
+        let msg_id = self.route_stamped(ptype, dest, payload, req_token, now_ms, &mut out)?;
+        Ok((msg_id, out))
+    }
+
+    /// `send_stamped` into a list the caller has.
+    fn route_stamped(
+        &mut self,
+        ptype: PacketType,
+        dest: Address,
+        payload: &[u8],
+        req_token: [u8; 16],
+        now_ms: u64,
+        out: &mut Actions,
+    ) -> Result<u64, SendError> {
         if payload.len() > MAX_DIRECT_PAYLOAD {
             return Err(SendError::TooLarge);
         }
         let msg_id = packet_id(ptype, &dest, payload);
-        let mut out = Actions::new();
         if (self.mobile || self.is_mobile_dest(&dest, now_ms))
             && self
                 .routes
@@ -1714,7 +1899,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
         if let Some(route) = self.routes.get(&dest) {
             let path = route.path.clone();
             self.routes.touch(&dest, now_ms);
-            self.send_routed_on(ptype, dest, payload, path, now_ms, &mut out);
+            self.send_routed_on(ptype, dest, payload, path, now_ms, out);
         } else {
             let payload = Buf::from_slice(payload).map_err(|_| SendError::TooLarge)?;
             let dup = self
@@ -1731,10 +1916,10 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     .map_err(|_| SendError::QueueFull)?;
             }
             if !self.pending.iter().any(|p| p.target == dest) {
-                self.request_path(dest, req_token, now_ms, &mut out);
+                self.request_path(dest, req_token, now_ms, out);
             }
         }
-        Ok((msg_id, out))
+        Ok(msg_id)
     }
 
     /// Sends a fragment (e.g. a chunk of a file) along a known route. It is
@@ -1889,8 +2074,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             let (dest, id) = (c.dest, c.id);
             self.drop_unsent(dest, id);
             if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == id) {
-                a.tries = E2E_RETRIES;
-                a.expired = true;
+                a.tries = EXPIRED;
             }
         }
         self.carried.retain(|c| c.until_ms > now_ms);
@@ -2229,8 +2413,14 @@ impl<const R: usize, const D: usize> Router<R, D> {
     /// counts, and a node that carries messages carries this one as it would
     /// after the last resend.
     pub fn stop_resending(&mut self, msg_id: u64, now_ms: u64) {
+        if let Some(i) = self.awaiting.iter().position(|a| a.msg_id == msg_id && a.pace == Pace::HELD) {
+            // Still waiting for its turn: it is not sent at all.
+            let a = self.stop_awaiting(i);
+            self.start_carry(a.dest, &a.payload, now_ms);
+            return;
+        }
         if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == msg_id) {
-            a.tries = E2E_RETRIES;
+            a.tries = a.tries.max(E2E_RETRIES);
         }
         let Some(i) = self.queue.iter().position(|q| packet_id(q.ptype, &q.dest, &q.payload) == msg_id) else {
             return;
@@ -2430,7 +2620,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             && 16 + q.payload.len() + stamp::STAMP_LEN <= MAX_DIRECT_PAYLOAD
         {
             let id = packet_id(PacketType::Data, &dest, &q.payload);
-            let resent = self.awaiting.iter().find(|a| a.msg_id == id).map_or(0, |a| a.tries);
+            let resent = self.awaiting.iter().find(|a| a.msg_id == id).map_or(0, |a| a.tries.min(E2E_RETRIES));
             if tries + resent != BARE_ATTEMPT && payload.extend_from_slice(&q.payload).is_ok() {
                 carried = Some(id);
             }
@@ -2474,27 +2664,16 @@ impl<const R: usize, const D: usize> Router<R, D> {
             // No end-to-end acknowledgement: the tunnel handles loss itself (NACK).
         } else if let Some(a) = self.awaiting.iter_mut().find(|a| a.msg_id == msg_id) {
             a.sent_ms = now_ms;
-            if a.expired {
+            if a.pace == Pace::HELD {
+                a.pace = Pace::SENT;
+            }
+            if a.tries == EXPIRED {
                 // Sent anew.
-                a.expired = false;
                 a.tries = 0;
             }
         } else {
-            // Taken first: making room below keeps a proof in the same table.
-            let proof = self.expected.iter().position(|(id, _)| *id == msg_id).map(|i| self.expected.remove(i).1);
-            if self.awaiting.is_full() {
-                self.stop_awaiting(0);
-            }
-            let _ = self.awaiting.push(AwaitAck {
-                msg_id,
-                ptype,
-                dest,
-                payload: Buf::from_slice(payload).unwrap_or_default(),
-                sent_ms: now_ms,
-                tries: 0,
-                proof,
-                expired: false,
-            });
+            let payload = Buf::from_slice(payload).unwrap_or_default();
+            self.await_new(msg_id, ptype, dest, payload, now_ms, Pace::OFF);
         }
         let header = Header::new(ptype, dest).with_path(path);
         self.emit_routed(&header, payload, 0, now_ms, out);
@@ -2543,6 +2722,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
         self.note_neighbor(&pkt, snr_db, now_ms);
         if pkt.header.ptype == PacketType::Carry {
             self.on_carry(&pkt, now_ms, &mut out);
+            self.pace(now_ms, None, &mut out);
             return out;
         }
         if pkt.header.ptype == PacketType::Summary {
@@ -2588,6 +2768,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 }
             }
         }
+        self.pace(now_ms, None, &mut out);
         for a in &out {
             match a {
                 Action::Deliver { .. } => self.stats.delivered += 1,
@@ -4516,7 +4697,7 @@ mod tests {
         assert_eq!(Packet::decode(&transmits(&again)[0]).unwrap().payload, &signature);
 
         // The post office.
-        let _ = office.awaiting.push(AwaitAck { msg_id: id, ptype: PacketType::Deposit, dest: dest.addr, payload: body.clone(), sent_ms: 100, tries: 0, proof: None, expired: false });
+        let _ = office.awaiting.push(AwaitAck { msg_id: id, ptype: PacketType::Deposit, dest: dest.addr, payload: body.clone(), sent_ms: 100, tries: 0, proof: None, pace: Pace::OFF });
         office.expect_signature(id);
         for forged in [&[][..], &[0; PROOF_LEN]] {
             let header = Header::new(PacketType::Ack, ack_token(id)).with_path(Path::new());
@@ -5124,5 +5305,161 @@ mod tests {
         a.tick(DEFAULT_ACK_TIMEOUT_MS as u64);
         assert!(!a.queue.is_empty());
         assert!(a.pending.iter().any(|p| p.target == dest), "queued messages without a path request");
+    }
+
+    const FAR: Address = Address([5; 16]);
+
+    /// A router with a route to [`FAR`] and `count` paced messages to it:
+    /// their IDs and how many were sent at once.
+    fn paced(count: u8) -> (R, std::vec::Vec<u64>, usize) {
+        let mut a = node(1, Role::Client);
+        a.add_route(FAR, Path::new(), 0);
+        let (mut ids, mut sent) = (std::vec::Vec::new(), 0);
+        for i in 0..count {
+            let (id, out) = a.send_paced(FAR, &[i; 20], [i; 16], 0).unwrap();
+            sent += transmits(&out).len();
+            ids.push(id);
+        }
+        (a, ids, sent)
+    }
+
+    fn ack(r: &mut R, id: u64, now: u64) -> std::vec::Vec<u64> {
+        let header = Header::new(PacketType::Ack, ack_token(id)).with_path(Path::new());
+        let pkt = encode(&header, &[]).unwrap();
+        data_sent(&r.on_receive(&pkt, 5, now))
+    }
+
+    /// The message IDs of the data packets in `actions`.
+    fn data_sent(actions: &Actions) -> std::vec::Vec<u64> {
+        transmits(actions)
+            .iter()
+            .filter_map(|p| {
+                let p = Packet::decode(p).ok()?;
+                (p.header.ptype == PacketType::Data).then(|| packet_id(PacketType::Data, &p.header.dest, p.payload))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn paced_messages_wait_for_the_window_and_go_in_order() {
+        let (mut a, ids, sent) = paced(10);
+        assert_eq!(sent, 1);
+        for i in 0..9 {
+            assert_eq!(ack(&mut a, ids[i], 100 * (i as u64 + 1)), [ids[i + 1]]);
+        }
+    }
+
+    const PATIENCE: u64 = (DEFAULT_ACK_TIMEOUT_MS / PACE_PATIENCE) as u64;
+
+    #[test]
+    fn a_message_without_an_acknowledgement_does_not_hold_the_others_up_long() {
+        let (mut a, ids, _) = paced(10);
+        assert_eq!(a.next_deadline(), Some(PATIENCE));
+        assert!(data_sent(&a.tick(PATIENCE - 1)).is_empty());
+        assert_eq!(data_sent(&a.tick(PATIENCE)), [ids[1]]);
+        // The second one is acknowledged while the first is still out, and the
+        // first was sent long ago: the third goes at once.
+        assert_eq!(ack(&mut a, ids[1], PATIENCE + 100), [ids[2]]);
+    }
+
+    #[test]
+    fn at_most_a_window_of_messages_is_on_its_way() {
+        let (mut a, ids, _) = paced(10);
+        a.ack_timeout_ms = 1_000_000;
+        let patience = u64::from(a.ack_timeout_ms / PACE_PATIENCE);
+        // Nothing is acknowledged, and nothing times out while we look.
+        let mut sent = std::vec![ids[0]];
+        for i in 1..8 {
+            let now = i * patience;
+            for w in a.awaiting.iter_mut() {
+                // Keep the resends out of the picture.
+                w.sent_ms = w.sent_ms.max(now - patience);
+            }
+            sent.extend(data_sent(&a.tick(now)));
+        }
+        assert_eq!(sent, ids[..PACE_WINDOW]);
+    }
+
+    #[test]
+    fn nothing_is_sent_far_beyond_a_message_that_is_not_acknowledged() {
+        let (mut a, ids, _) = paced(16);
+        // The first gets no acknowledgement; every later one is acknowledged as soon as it is sent.
+        let mut sent = std::vec![ids[0]];
+        sent.extend(data_sent(&a.tick(PATIENCE)));
+        let mut next = 1;
+        while next < sent.len() {
+            let more = ack(&mut a, sent[next], PATIENCE + 100);
+            sent.extend(more);
+            next += 1;
+        }
+        assert_eq!(sent, ids[..1 + PACE_SPAN as usize]);
+        // The first one is acknowledged: the rest follows.
+        assert_eq!(ack(&mut a, ids[0], PATIENCE + 200), [ids[1 + PACE_SPAN as usize]]);
+    }
+
+    #[test]
+    fn a_waiting_message_is_not_resent_and_gets_its_turn_when_one_is_given_up() {
+        let (mut a, ids, _) = paced(PACE_WINDOW as u8 + 1);
+        let mut now = 0;
+        let waiting = ids[PACE_WINDOW];
+        loop {
+            now = a.next_deadline().unwrap().max(now);
+            a.add_route(FAR, Path::new(), now);
+            let out = a.tick(now);
+            let held = a.awaiting.iter().any(|w| w.msg_id == waiting && w.pace == Pace::HELD);
+            if !held {
+                assert_eq!(data_sent(&out).iter().filter(|&&id| id == waiting).count(), 1);
+                break;
+            }
+            assert!(!data_sent(&out).contains(&waiting));
+        }
+        // It was sent when there was room for it, with its resends ahead of it.
+        assert!(a.awaiting.iter().filter(|w| w.pace != Pace::HELD).count() <= PACE_WINDOW);
+        assert!(a.awaiting.iter().any(|w| w.msg_id == waiting && w.tries == 0));
+    }
+
+    #[test]
+    fn paced_messages_are_refused_rather_than_pushed_out() {
+        let (mut a, ids, _) = paced(PACE_MAX as u8);
+        assert!(!a.paced_room(&FAR));
+        assert_eq!(a.send_paced(FAR, b"one too many", [99; 16], 0), Err(SendError::QueueFull));
+        // Fragments of a file fill the rest of the table and more.
+        for i in 0..MAX_AWAIT as u8 {
+            a.send_fragment(FAR, &[i, 1, 2], 0).unwrap();
+        }
+        assert!(ids.iter().all(|id| a.awaiting.iter().any(|w| w.msg_id == *id)));
+        assert_eq!(a.awaiting.len(), MAX_AWAIT);
+    }
+
+    #[test]
+    fn without_a_route_no_more_paced_messages_wait_than_the_queue_holds() {
+        let mut a = node(1, Role::Client);
+        let accepted = (0..20u8).take_while(|&i| a.send_paced(FAR, &[i; 20], [i; 16], 0).is_ok()).count();
+        assert_eq!(accepted, MAX_QUEUE);
+        assert_eq!(a.queue.len(), 1);
+    }
+
+    #[test]
+    fn a_waiting_message_left_at_a_post_office_is_not_sent() {
+        let (mut a, ids, _) = paced(6);
+        a.stop_resending(ids[4], 10);
+        for (done, next) in [(0, 1), (1, 2), (2, 3), (3, 5)] {
+            assert_eq!(ack(&mut a, ids[done], 100), [ids[next]]);
+        }
+    }
+
+    #[test]
+    fn waiting_messages_are_carried_when_the_recipient_is_not_found() {
+        let mut a = node(1, Role::Repeater);
+        a.carry_copies = 4;
+        for i in 0..6u8 {
+            a.send_paced(FAR, &[i; 20], [i; 16], 0).unwrap();
+        }
+        let mut now = 0;
+        while !a.awaiting.is_empty() {
+            now = a.next_deadline().unwrap().max(now);
+            a.tick(now);
+        }
+        assert_eq!(a.carried.len(), 6);
     }
 }

@@ -379,6 +379,37 @@ fn now_ms() -> u64 {
     Instant::now().as_millis()
 }
 
+/// Room a client's queue must have before its next command is taken: for the
+/// reply and an event or two beside it.
+const REPLY_ROOM: usize = 4;
+/// A client that does not read holds a command back no longer than this.
+const REPLY_WAIT: Duration = Duration::from_secs(1);
+
+/// Can the clients that are there take a reply?
+fn reply_room() -> bool {
+    let usb = match crate::bus::USB_LAST_RX.load(Relaxed) {
+        0 => false,
+        t => (Instant::now().as_secs() as u32).saturating_sub(t) < 30,
+    };
+    !(usb && USB_OUT.free_capacity() < REPLY_ROOM) && !(crate::bus::BLE_CONNECTED.load(Relaxed) && crate::bus::BLE_OUT.free_capacity() < REPLY_ROOM)
+}
+
+/// The next command from a client. The other tasks get a turn first (a send is
+/// a lot of work, and commands can follow each other without a pause), and the
+/// command waits until its reply can be queued, so that it is not dropped.
+/// `since`: when the waiting command was first held back.
+async fn next_command(since: &mut Option<Instant>) -> Frame {
+    yield_now().await;
+    USB_IN.ready_to_receive().await;
+    let began = *since.get_or_insert_with(Instant::now);
+    while !reply_room() && began.elapsed() < REPLY_WAIT {
+        Timer::after_millis(2).await;
+    }
+    let frame = USB_IN.receive().await;
+    *since = None;
+    frame
+}
+
 pub(crate) fn emit(ev: &Event) {
     let f = ev.encode();
     let _ = crate::bus::BLE_OUT.try_send(f.clone());
@@ -704,13 +735,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// `yield_now`, so radio, USB and Bluetooth wait no more than about 20 ms,
     /// and received packets and commands are handled as normal.
     pub async fn run(&mut self) -> ! {
+        let mut held_back = None;
         loop {
             // A board with a GPS module powers it only while a position is shared.
             crate::gps::WANTED.store(self.ext.sharing.precision != 0, core::sync::atomic::Ordering::Relaxed);
             if self.stamping.is_some() {
                 health::NODE.expect(health::now_s(), 0);
                 self.stamp_step();
-                match select4(RADIO_RX.receive(), USB_IN.receive(), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), yield_now()).await {
+                match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), yield_now()).await {
                     Either4::First((pkt, snr)) => self.on_radio(pkt, snr),
                     Either4::Second(frame) => self.on_frame(frame),
                     Either4::Third(Either5::First(pkt)) => {
@@ -749,7 +781,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
             let deadline = self.next_deadline();
             health::NODE.expect(health::now_s(), deadline.saturating_duration_since(Instant::now()).as_secs() as u32);
-            match select4(RADIO_RX.receive(), USB_IN.receive(), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), Timer::at(deadline)).await {
+            match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), Timer::at(deadline)).await {
                 Either4::First((pkt, snr)) => self.on_radio(pkt, snr),
                 Either4::Second(frame) => self.on_frame(frame),
                 Either4::Third(Either5::First(pkt)) => {
@@ -1048,12 +1080,15 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 let _ = crate::bus::NET_TX.try_send((packet.clone(), 0));
             }
         }
-        let _ = RADIO_TX.try_send(TxReq {
+        let job = TxReq {
             packet,
             delay_ms,
             id,
             sf: 0,
-        });
+        };
+        if RADIO_TX.try_send(job).is_err() {
+            RSTATS.dropped.fetch_add(1, Relaxed);
+        }
     }
 
     fn announce(&mut self) {
@@ -1811,6 +1846,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             log("The recipient has not been heard yet: asking the network for its key");
             return None;
         };
+        // Asked before sealing: a refused message uses no message key.
+        if !self.router.paced_room(&dest) {
+            err(req, error_code::QUEUE_FULL, "The queue is full");
+            return None;
+        }
         self.pin(dest);
         let mut ct = [0u8; 255];
         let Ok((n, format)) = self.seal(&recipient, plain, &mut ct) else {
@@ -1819,7 +1859,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         };
         let mut token = [0u8; 16];
         self.rng.fill_bytes(&mut token);
-        match self.router.send_direct(dest, &ct[..n], token, now_ms()) {
+        match self.router.send_paced(dest, &ct[..n], token, now_ms()) {
             Ok((msg_id, actions)) => {
                 if let Some(p) = self.proof_from(&dest, &ct[..n]) {
                     self.router.expect_proof(msg_id, p);

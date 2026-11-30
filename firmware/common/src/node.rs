@@ -635,6 +635,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         n.router.quiet = true;
         // A message is acknowledged when it has been opened (see `on_data`).
         n.router.app_acks = true;
+        n.router.app_stores = true;
         // A mail bundle is acknowledged with our signature.
         n.router.signed_acks = true;
         if n.wifi_modem() {
@@ -1370,7 +1371,10 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 use maarse_core::mail::{self, Deposit};
                 match Deposit::parse(payload) {
                     Some(d) if d.op == mail::OP_STORE => {
-                        if self.settings.mail_add(&d.recipient, d.body).is_some() {
+                        // Acknowledged only if it is in the mailbox.
+                        let stored = self.settings.mail_add(&d.recipient, d.body).is_some();
+                        self.answer_stores(stored);
+                        if stored {
                             self.flush_mail(d.recipient);
                         } else {
                             log("The mailbox is full");
@@ -2449,6 +2453,15 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let (_, peer, chain) = self.sent_chains.remove(i);
         if let Some(s) = ratchet::SessionStore::get_mut(&mut self.sessions, &peer) {
             s.confirm(chain);
+        }
+    }
+
+    /// Answers the deposit just handled: `stored` or not.
+    #[inline(never)]
+    fn answer_stores(&mut self, stored: bool) {
+        while let Some(id) = self.router.store_wanted() {
+            let actions = self.router.answer_store(id, stored, now_ms());
+            self.apply(actions);
         }
     }
 

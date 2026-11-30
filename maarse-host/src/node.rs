@@ -673,6 +673,7 @@ impl Node {
         router.quiet = true;
         // A message is acknowledged when it has been opened (see open_direct).
         router.app_acks = true;
+        router.app_stores = true;
         // A mail bundle is acknowledged with our signature.
         router.signed_acks = true;
         // A host keeps mail (it has a disk), unless told not to.
@@ -3306,7 +3307,13 @@ impl Node {
         };
         match d.op {
             mail::OP_STORE => {
-                self.store_mail(d.recipient, d.body.to_vec(), true);
+                // Acknowledged only if we keep it: the sender otherwise goes on.
+                let stored = self.store_mail(d.recipient, d.body.to_vec(), true);
+                while let Some(id) = self.router.store_wanted() {
+                    let now = self.now_ms();
+                    let actions = self.router.answer_store(id, stored, now);
+                    self.apply(actions.into_iter().collect());
+                }
             }
             mail::OP_SYNC => {
                 let have: Vec<u32> = d.ids().collect();
@@ -5888,6 +5895,34 @@ mod radio_file_e2e_tests {
         begin_file(&mut a, dest, 3000);
         let (ea, _) = run(&mut a, &mut b, 20, 0, &mut |ea, _| told(ea).is_some());
         assert_eq!(told(&ea), Some(false), "{ea:?}");
+    }
+
+    /// A post office that cannot keep a message does not say it has it.
+    #[test]
+    fn a_refused_deposit_is_not_acknowledged() {
+        let (mut a, mut b) = (side("full-a"), side("full-b"));
+        run(&mut a, &mut b, 3, 0, &mut |_, _| false);
+        b.n.mail_quota = 1;
+        let office = b.n.addr;
+        let mut payload: maarse_core::router::Buf = maarse_core::router::Buf::new();
+        assert!(maarse_core::mail::build(&mut payload, &Address([9; 16]), maarse_core::mail::OP_STORE, &[7; 40]));
+        let now = a.n.now_ms();
+        let (msg_id, actions) = a.n.router.send_typed(PacketType::Deposit, office, &payload, token(), now).unwrap();
+        a.n.awaiting.insert(msg_id, Pending::Control);
+        a.n.apply(actions.into_iter().collect());
+        run(&mut a, &mut b, 5, 0, &mut |_, _| false);
+        assert!(b.n.mailbox.is_empty());
+        assert!(a.n.awaiting.contains_key(&msg_id), "acknowledged although it was not kept");
+
+        // Room again: the next copy is stored and acknowledged.
+        b.n.mail_quota = 0;
+        let now = a.n.now_ms();
+        let (again, actions) = a.n.router.send_typed(PacketType::Deposit, office, &payload, token(), now).unwrap();
+        assert_eq!(again, msg_id, "the same packet");
+        a.n.apply(actions.into_iter().collect());
+        run(&mut a, &mut b, 5, 0, &mut |_, _| false);
+        assert_eq!(b.n.mailbox.len(), 1);
+        assert!(!a.n.awaiting.contains_key(&msg_id), "stored but not acknowledged");
     }
 
     fn file_arrives(lose: usize) {

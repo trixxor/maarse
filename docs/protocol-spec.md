@@ -1371,9 +1371,14 @@ node keeps the message in its outbox and goes on sending it directly until its
 post office acknowledges the `STORE`; only then does it stop and report
 `Deposited`. An unacknowledged `STORE` is sent again after 180 s, until the
 message is given up after 10 minutes. (In the source, not yet released: radios
-up to 0.9.14 hand over without waiting and never report `Deposited`.) A post
-office also acknowledges a `STORE` that it then refuses (a full mailbox): known,
-not yet fixed.
+up to 0.9.14 hand over without waiting and never report `Deposited`.)
+
+A post office acknowledges a `STORE` only when it has kept the message. One it
+refuses (a full mailbox or quota, a host that keeps no mail) gets no answer, so
+the sender goes on; a later copy of the same packet is considered again. (In the
+source, not yet released: releases up to 0.9.14 acknowledge every `STORE`. A
+`Deposit` in the older form, without an op byte, is still acknowledged on
+receipt.)
 
 **One path at a time** (since 0.9.14). Once a message has been handed to a post
 office, the sender stops sending it directly (`Router::stop_resending`; a node

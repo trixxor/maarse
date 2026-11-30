@@ -26,6 +26,8 @@ struct Store {
     contacts: Vec<[u8; 64]>,
     /// The post office part: mail kept for others.
     mailbox: Vec<(Address, Vec<u8>)>,
+    /// No room for more.
+    full: bool,
 }
 
 impl Settings for Store {
@@ -45,6 +47,9 @@ impl Settings for Store {
         true
     }
     fn mail_add(&mut self, recipient: &Address, sealed: &[u8]) -> Option<u32> {
+        if self.full {
+            return None;
+        }
         self.mailbox.push((*recipient, sealed.to_vec()));
         Some(self.mailbox.len() as u32)
     }
@@ -408,6 +413,22 @@ fn the_app_hears_deposited_when_the_post_office_answers() {
     assert_eq!(air.nodes[1].settings.mailbox.len(), 1, "not stored");
     assert!(!air.nodes[0].outbox.iter().any(|e| e.0 == id), "still sent directly");
     assert!(air.nodes[0].posted.iter().any(|p| p.msg_id == id), "a receipt would not count");
+}
+
+#[test]
+fn a_post_office_without_room_does_not_take_a_message() {
+    let _alone = alone();
+    let mut air = talking();
+    air.nodes[1].settings.full = true;
+    let id = send_to_absent(&mut air, 1);
+    air.run(150);
+    assert!(!air.deposited(id), "the app was told the post office has it");
+    assert!(air.nodes[0].outbox.iter().any(|e| e.0 == id), "the copy was dropped");
+    // Room again: the next offer is taken, once.
+    air.nodes[1].settings.full = false;
+    air.run(250);
+    assert!(air.deposited(id), "not taken when there was room");
+    assert_eq!(air.nodes[1].settings.mailbox.len(), 1);
 }
 
 #[test]

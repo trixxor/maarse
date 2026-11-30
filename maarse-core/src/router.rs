@@ -576,6 +576,9 @@ const MAX_OWED: usize = 8;
 /// Bundles waiting for the app's signature, and signatures kept to answer a
 /// repeated bundle.
 const MAX_SIGN: usize = 2;
+/// Deposits to store waiting for the app, and those stored lately.
+const MAX_STORES: usize = 4;
+const MAX_STORED: usize = 16;
 /// Sent messages whose acknowledgement must be signed.
 const MAX_EXPECT_SIGNED: usize = 16;
 
@@ -666,6 +669,13 @@ pub struct Router<const R: usize, const D: usize> {
     owed: heapless::Vec<Owed, MAX_OWED>,
     /// The app acknowledges direct messages with [`Router::acknowledge`].
     pub app_acks: bool,
+    /// We are a post office whose app says whether it could keep a deposit
+    /// (`mail::OP_STORE`): it is acknowledged only then.
+    pub app_stores: bool,
+    /// Deposits to store waiting for the app, with the way back.
+    store_owed: heapless::Vec<(u64, Path), MAX_STORES>,
+    /// Deposits stored lately: a copy is acknowledged again, not stored again.
+    store_done: heapless::Vec<u64, MAX_STORED>,
     /// We answer a mail bundle with our signature (see the module
     /// documentation).
     pub signed_acks: bool,
@@ -873,6 +883,9 @@ impl<const R: usize, const D: usize> Router<R, D> {
             expected: heapless::Vec::new(),
             owed: heapless::Vec::new(),
             app_acks: false,
+            app_stores: false,
+            store_owed: heapless::Vec::new(),
+            store_done: heapless::Vec::new(),
             signed_acks: false,
             sign_owed: heapless::Vec::new(),
             sign_sent: heapless::Vec::new(),
@@ -2702,6 +2715,31 @@ impl<const R: usize, const D: usize> Router<R, D> {
         }
     }
 
+    /// A deposit to store that the app has been given and not yet answered
+    /// (see [`Router::app_stores`]).
+    pub fn store_wanted(&self) -> Option<u64> {
+        self.store_owed.first().map(|o| o.0)
+    }
+
+    /// The app has `stored` the deposit `id`, so the sender is told; or it has
+    /// refused it, and says nothing: the sender keeps its message, and the next
+    /// copy is handed to the app again.
+    pub fn answer_store(&mut self, id: u64, stored: bool, now_ms: u64) -> Actions {
+        let mut out = Actions::new();
+        let Some(i) = self.store_owed.iter().position(|o| o.0 == id) else {
+            return out;
+        };
+        let (_, back) = self.store_owed.remove(i);
+        if stored {
+            if self.store_done.is_full() {
+                self.store_done.remove(0);
+            }
+            let _ = self.store_done.push(id);
+            self.send_ack(id, back, None, now_ms, &mut out);
+        }
+        out
+    }
+
     /// A bundle the app has been given and not yet signed for.
     pub fn signature_wanted(&self) -> Option<u64> {
         self.sign_owed.first().map(|o| o.0)
@@ -3469,6 +3507,23 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 let _ = self.sign_owed.push((id, back));
                 deliver(pkt, out);
             }
+            _ if h.dest == self.addr && self.app_stores && is_store(pkt) => {
+                self.dedup.insert(id);
+                let back = reversed(path);
+                if self.store_done.contains(&id) {
+                    self.send_ack(id, back, None, now_ms, out);
+                    return;
+                }
+                if let Some(o) = self.store_owed.iter_mut().find(|o| o.0 == id) {
+                    o.1 = back;
+                    return;
+                }
+                if self.store_owed.is_full() {
+                    self.store_owed.remove(0);
+                }
+                let _ = self.store_owed.push((id, back));
+                deliver(pkt, out);
+            }
             _ if h.dest == self.addr => {
                 // A repeated message is not delivered again, but acknowledged again,
                 // because the first acknowledgement may have been lost.
@@ -3736,6 +3791,12 @@ fn announce_is_mobile(payload: &[u8]) -> bool {
 fn is_bundle(pkt: &Packet) -> bool {
     pkt.header.ptype == PacketType::Deposit
         && crate::mail::Deposit::parse(stamp::strip(pkt.header.ptype, pkt.payload)).is_some_and(|d| d.op == crate::mail::OP_BUNDLE)
+}
+
+/// A deposit asking us to keep a message.
+fn is_store(pkt: &Packet) -> bool {
+    pkt.header.ptype == PacketType::Deposit
+        && crate::mail::Deposit::parse(stamp::strip(pkt.header.ptype, pkt.payload)).is_some_and(|d| d.op == crate::mail::OP_STORE)
 }
 
 fn deliver(pkt: &Packet, out: &mut Actions) {
@@ -5104,6 +5165,37 @@ mod tests {
         assert!(again.iter().any(|a| matches!(a, Action::Deliver { ptype: PacketType::Deposit, .. })), "{again:?}");
         assert!(transmits(&again).is_empty(), "answered without a signature");
         assert_eq!(dest.signature_wanted(), Some(id));
+    }
+
+    /// A deposit to store is acknowledged only when the app has stored it; one
+    /// it refused is handed to it again when it is sent again.
+    #[test]
+    fn a_deposit_to_store_is_acknowledged_only_when_stored() {
+        let mut office = node(5, Role::Client);
+        office.app_acks = true;
+        office.app_stores = true;
+        let mut body = Buf::new();
+        assert!(crate::mail::build(&mut body, &Address([9; 16]), crate::mail::OP_STORE, b"sealed"));
+        assert!(crate::stamp::append(PacketType::Deposit, &office.addr, &mut body));
+        let header = Header::new(PacketType::Deposit, office.addr).with_path(Path::new());
+        let packet = encode(&header, &body).unwrap();
+        let id = packet_id(PacketType::Deposit, &office.addr, &body);
+        let delivered = |out: &Actions| out.iter().any(|a| matches!(a, Action::Deliver { ptype: PacketType::Deposit, .. }));
+
+        let out = office.on_receive(&packet, 5, 100);
+        assert!(delivered(&out));
+        assert!(transmits(&out).is_empty(), "acknowledged before it was stored");
+        assert_eq!(office.store_wanted(), Some(id));
+        assert!(office.answer_store(id, false, 110).is_empty(), "acknowledged although refused");
+        assert_eq!(office.store_wanted(), None);
+
+        let again = office.on_receive(&packet, 5, 200);
+        assert!(delivered(&again), "a refused deposit is offered to the app again");
+        assert_eq!(transmits(&office.answer_store(id, true, 210)).len(), 1, "stored: acknowledged");
+
+        let copy = office.on_receive(&packet, 5, 300);
+        assert!(!delivered(&copy), "stored once");
+        assert_eq!(transmits(&copy).len(), 1, "the acknowledgement may have been lost");
     }
 
     /// A handheld with nobody connected leaves stored mail at the post office.

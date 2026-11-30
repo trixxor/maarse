@@ -23,17 +23,23 @@ const FLASH_HTML: &str = include_str!("../../maarse-client/flash.html");
 /// or created (32 hex characters) the first time.
 pub fn access_token(data_dir: &std::path::Path) -> String {
     let p = data_dir.join("access-key.txt");
-    if let Ok(t) = std::fs::read_to_string(&p) {
-        let t = t.trim().to_string();
-        if t.len() >= 16 {
+    if let Ok(bytes) = std::fs::read(&p) {
+        let t = String::from_utf8_lossy(&bytes).trim().to_string();
+        if t.len() >= 16 && t.bytes().all(|b| b.is_ascii_graphic()) {
             return t;
         }
+        // Damaged (a crash can leave zero bytes): it must not be a key.
+        let copy = data_dir.join("access-key.damaged");
+        let _ = std::fs::rename(&p, &copy);
+        eprintln!("The access key in {} was damaged: a new one is made (the old file is {})", p.display(), copy.display());
     }
     use rand_core::RngCore;
     let mut b = [0u8; 16];
     rand_core::OsRng.fill_bytes(&mut b);
     let t: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let _ = std::fs::write(&p, format!("{t}\n"));
+    if let Err(e) = crate::private_file::write(&p, format!("{t}\n").as_bytes(), true) {
+        eprintln!("The access key could not be written to {}: {e}", p.display());
+    }
     t
 }
 
@@ -959,6 +965,28 @@ fn websocket(stream: UpgradeStream, token: &str, tx: Sender<In>) {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    /// An access key damaged by a crash or the disk (zero bytes, a cut line)
+    /// must not become a key: it is set aside and a new one made.
+    #[test]
+    fn a_damaged_access_key_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("maarse-web-key-{}", std::process::id()));
+        for damaged in [&[0u8; 33][..], b"0123456789ab", b"                    ", b"0123456789abcdef0123456789ab \x01\x02"] {
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("access-key.txt");
+            std::fs::write(&file, damaged).unwrap();
+            let key = access_token(&dir);
+            assert!(key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()), "{damaged:?} gave {key:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), key);
+            assert_eq!(std::fs::read(dir.join("access-key.damaged")).unwrap(), damaged, "no copy kept");
+            assert_eq!(access_token(&dir), key, "not the same at the next start");
+        }
+        // A key someone wrote there by hand is theirs.
+        std::fs::write(dir.join("access-key.txt"), "my-own-long-access-key\n").unwrap();
+        assert_eq!(access_token(&dir), "my-own-long-access-key");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The gateway routes are used by the server dashboard, so they must be
     /// served by `server_http` behind the admin login. They were once placed in

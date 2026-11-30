@@ -70,6 +70,11 @@ traffic analysis by someone who can observe many places at once.
   traffic between hosts.
 - **Public telemetry** (opt-in by the operator): packet counts and observations of
   verified announces; message contents stay encrypted.
+- **War driving** (working copy, upload from the apps not built yet): a contributor
+  publishes positions with date, signal, radio settings and equipment. The server's
+  published data has no time of day, contributor, point or trip, and positions are
+  rounded to about 10 m; others see a point an hour after the upload, the sender at
+  once; a person is warned before every trip.
 
 Må:rse gives **no anonymity**: it protects content and hides the sender inside a
 message, not the fact that two nodes are communicating.
@@ -91,6 +96,15 @@ message, not the fact that two nodes are communicating.
 8. Dependency review of 2026-11-20 found no advisories classified as vulnerabilities,
    one unmaintained-package warning (`paste`, transitive) and nine informational
    soundness warnings (`heapless`).
+9. War driving uploads are open to anyone (working copy): invented points cannot be
+   prevented, only checked, limited and removed by contributor.
+10. War driving uploads have no point limit (a deliberate choice for now), so one
+    sender can fill the storage and block everyone. The storage setting stops the
+    disk from filling; there is no bulk removal yet.
+11. The war driving key shows all of its owner's points, with times, to whoever has
+    it, for example when it is pasted into a web page.
+12. Behind a reverse proxy, the limits per client address work only with the trusted
+    proxy set and a proxy that appends `X-Forwarded-For`.
 
 ## How this page is kept honest
 

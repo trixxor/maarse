@@ -80,6 +80,10 @@ Back to the [documentation index](../index.md) · How-to: [run a host or server]
 | `--map-url <url>` | where the offline map of Denmark is downloaded from (the address of its map-manifest.json; default: the project's release on GitHub) |
 | `--public-traffic` | with --public-map, publish packet counts and recent observations of verified announces |
 | `--public-history-hours <n>` | with --public-traffic, keep this many hours of public traffic history so the website can step back (default 24, 0 = none) |
+| `--wardriving-uploads` | maarse-server: accept war driving uploads and publish them as open data at /api/public/wardriving/ (default off; deleting one's own data always works) |
+| `--wardriving-limit-mb <n>` | maarse-server: most room for war driving data in MB (default 500); when it is full, uploads are refused |
+| `--wardriving-delay-min <n>` | maarse-server: minutes before others see an uploaded war driving point (default 60); the sender sees it at once |
+| `--wardriving-proxy <ip>` | maarse-server: address of the reverse proxy in front of the server; only from it is X-Forwarded-For believed, for the war driving limits per client address |
 | `--observe-to <peer@key>` | report packet observations over an existing TCP peer link (host:port@128-hex collector identity) |
 | `--observe-allow <key> accept observations from this public identity` | (128 hex digits, repeatable) |
 | `--share-open-channels` | publish new text and activity from automatically identified open channels (requires --public-map) |

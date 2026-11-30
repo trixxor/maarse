@@ -54,7 +54,7 @@ enum class Tab(val title: String) { CHATS("Chats"), MAP("Map"), CONTACTS("Nodes"
 /** Pages behind "Me" (Settings). */
 enum class MePage(val title: String) {
     ACCOUNT("Account and devices"), MESHCORE("MeshCore setup"), NODE("Name and position"), RADIO("Role and regions"), APP("Notifications and sounds"),
-    HOST("Internet link and post office"), FIRMWARE("Firmware"),
+    HOST("Internet link and post office"), FIRMWARE("Firmware"), WARDRIVING("War driving"),
     EXPERIMENTAL("Experimental"), X_SPECTRUM("Spectrum"), X_RECORDINGS("Recordings"), X_GPS("GPS"), X_NEIGHBOURS("Signal per neighbour"), X_POWER("Battery and temperature"), X_PING("Ping test"), X_CRAWL("Network crawl"), X_DHT("DHT check"),
 }
 
@@ -264,7 +264,8 @@ private fun Home(nav: Nav) {
             when (nav.tab) {
                 Tab.CHATS -> ChatsScreen(onOpen = { nav.go(Screen.Chat(it)) }, onAlerts = { nav.go(Screen.Net(NetPage.ALERTS)) },
                     onNew = { nav.go(Screen.NewChat) }, onSensor = { nav.go(Screen.Sensor(it)) })
-                Tab.MAP -> MapScreen(onNode = { nav.go(Screen.Contact(it)) }, onSensor = { nav.go(Screen.Sensor(it)) }, onMessage = { nav.go(Screen.Chat(it)) })
+                Tab.MAP -> MapScreen(onNode = { nav.go(Screen.Contact(it)) }, onSensor = { nav.go(Screen.Sensor(it)) }, onMessage = { nav.go(Screen.Chat(it)) },
+                    onWarDriving = { nav.go(Screen.Page(MePage.WARDRIVING)) })
                 Tab.CONTACTS -> ContactsScreen(onContact = { nav.go(Screen.Contact(it)) }, onMeshcoreChat = { nav.select(Tab.CHATS, reset = false) }, onPages = {},
                     onAnnounces = { nav.go(Screen.Net(NetPage.ANNOUNCES)) }, onSensor = { nav.go(Screen.Sensor(it)) }, onSensorNew = { nav.go(Screen.SensorStart) })
                 Tab.NETWORK -> NetworkScreen(onPage = { nav.go(Screen.Net(it)) }, onConnect = { nav.sheet = true })

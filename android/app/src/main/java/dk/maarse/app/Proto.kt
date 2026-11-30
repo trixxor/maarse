@@ -82,6 +82,8 @@ object Cmd {
         u32(c.freq); u32(c.bw); u8(c.sf); u8(c.cr); u8(c.power); u16(c.duty); u16(c.preamble); u8(c.announce)
     }
     fun getRadio() = frame(0x0b)
+    /** Asks for the firmware state; a radio that can be updated also says which board it is. */
+    fun otaStatus() = frame(0x1b)
     fun remote(req: Int, dest: String, inner: ByteArray) = frame(0x0c) { u16(req); addr(dest); bytes(inner.copyOfRange(2, inner.size)) }
     /** Who may manage this node from a distance (at most 4). Only accepted over USB, Bluetooth or a client's own link. */
     fun setAdmins(list: List<String>) = frame(0x0d) { list.forEach { addr(it) } }
@@ -190,6 +192,8 @@ sealed class Ev {
     data class Neighbors(val part: Int, val last: Boolean, val items: List<Neighbor>) : Ev()
     data class Sharing(val prec: Int, val lat: Double, val lon: Double, val telemetry: Boolean) : Ev()
     data class Name(val name: String) : Ev()
+    /** Which board the radio is (`maarse_crypto::ota::board`). */
+    data class Board(val board: Int) : Ev()
     /** Site of a fixed node; heightDm 0 = not set. */
     data class Site(val heightDm: Int, val gainHdb: Int, val txDbm: Int, val owner: String) : Ev()
     data class NodeInfo(val addr: String, val hops: Int, val name: String?, val mv: Int?, val usb: Boolean?, val lat: Double?, val lon: Double?, val caps: Int? = null, val role: Int? = null, val person: Boolean = false) : Ev()
@@ -264,6 +268,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0xbf -> Ev.Sweep(r.u16(1), r.u32(3), r.u16(7), IntArray(maxOf(0, f.size - 9)) { r.u8(9 + it) })
         0xb9 -> Ev.SweepRecState(r.u8(1), r.u16(2), r.u16(4), r.u16(6), r.u16(8))
         0x91 -> Ev.Stats((1 until f.size - 4 step 5).map { r.u8(it) to r.i32(it + 1) })
+        0x9b -> Ev.Board(r.u16(1))
         0x92 -> Ev.Radio(RadioCfg(r.u32(1), r.u32(5), r.u8(9), r.u8(10), r.s8(11), r.u16(12), r.u16(14), r.u8(16)))
         0x93 -> Ev.RemoteReply(r.addr(1), if (f.size > 17) decodeEvent(f.copyOfRange(17, f.size)) else null)
         0xc1 -> Ev.BlePin(r.u8(1) != 0)

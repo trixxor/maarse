@@ -65,7 +65,7 @@ fun ExperimentalMenu(onGo: (MePage) -> Unit) {
     }
     GroupTitle("Options")
     Group {
-        SwitchRow("Show coverage on the map", "Adds an optional layer to the Map tab: how far your messages reach, from the places you have been.", coverage) { History.showCoverage = it }
+        SwitchRow("Show war driving on the map", "Adds an optional layer to the Map tab: where your radio has heard others, from the places you have been.", coverage) { History.showCoverage = it }
         SwitchRow("Keep history", "Battery, temperature, noise and neighbour signals, for the last 7 days. Stays on the phone.", keep, last = true) { keep = it; History.keep = it }
     }
 }

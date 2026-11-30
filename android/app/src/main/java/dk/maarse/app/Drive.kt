@@ -21,6 +21,12 @@ object Drive {
     /** Closer than this a repeater is not "next" any more: we are there. */
     private const val ARRIVED_KM = 0.3
 
+    /** War driving puts a signal where we are now: an older measurement was made somewhere else. */
+    const val FRESH_S = 15L
+
+    /** The same for a phone position: older than this and it is not where the signal was heard. */
+    const val FRESH_POSITION_S = 10L
+
     fun km(a: CarMap.Geo, b: CarMap.Geo): Double {
         val dLat = Math.toRadians(b.lat - a.lat)
         val dLon = Math.toRadians(b.lon - a.lon)
@@ -57,12 +63,12 @@ object Drive {
         return fresh.maxByOrNull { it.snr }
     }
 
-    /** The coverage spots as a table that any spreadsheet reads. */
-    fun report(spots: List<History.Spot>, utc: TimeZone = TimeZone.getDefault()): String {
+    /** A trip's points as a table that any spreadsheet reads. */
+    fun report(points: List<WarDrive.Point>, utc: TimeZone = TimeZone.getDefault()): String {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply { timeZone = utc }
-        return "time,latitude,longitude,snr_db,quality\n" + spots.joinToString("") { s ->
-            "%s,%.6f,%.6f,%d,%s\n".format(Locale.ROOT, time.format(Date(s.t)), s.latE6 / 1e6, s.lonE6 / 1e6, s.snr,
-                CarMap.quality(s.snr).name.lowercase(Locale.ROOT))
+        return "time,latitude,longitude,snr_db,quality,rssi_dbm,node\n" + points.joinToString("") { p ->
+            "%s,%.6f,%.6f,%d,%s,%d,%s\n".format(Locale.ROOT, time.format(Date(p.t)), p.lat, p.lon, p.snr,
+                CarMap.quality(p.snr).name.lowercase(Locale.ROOT), p.rssi, p.node)
         }
     }
 

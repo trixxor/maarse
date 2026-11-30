@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
-/** Må:rse on the car screen (Android Auto): a map of the mesh, messages and coverage mapping. */
+/** Må:rse on the car screen (Android Auto): a map of the mesh, messages and war driving. */
 class MaarseCarService : CarAppService() {
     // Only Google's own car hosts (Android Auto, also with the Desktop Head Unit) may connect.
     override fun createHostValidator(): HostValidator =
@@ -37,7 +37,7 @@ class MaarseCarService : CarAppService() {
         private var map: CarMapController? = null
         override fun onCreateScreen(intent: Intent): Screen {
             val controller = CarMapController(carContext, this).also { map = it }
-            if (CarSettings.autoMapping(carContext)) Mapping.start(carContext)
+            CarSettings.forgetAutoStart(carContext)
             return CarHomeScreen(carContext, controller)
         }
 
@@ -50,8 +50,8 @@ object CarSettings {
     private fun prefs(context: Context) = context.getSharedPreferences("car", Context.MODE_PRIVATE)
     fun nextRepeater(context: Context) = prefs(context).getBoolean("next", true)
     fun setNextRepeater(context: Context, on: Boolean) = prefs(context).edit().putBoolean("next", on).apply()
-    fun autoMapping(context: Context) = prefs(context).getBoolean("auto", false)
-    fun setAutoMapping(context: Context, on: Boolean) = prefs(context).edit().putBoolean("auto", on).apply()
+    /** War driving used to be able to start by itself; the stored choice is removed. */
+    fun forgetAutoStart(context: Context) = prefs(context).edit().remove("auto").apply()
 }
 
 /**
@@ -96,10 +96,13 @@ private class CarHomeScreen(carContext: CarContext, private val map: CarMapContr
     private fun startOrStop() {
         if (Mapping.state.value.active) {
             Mapping.stop()
-            toast(tr("Mapping stopped"))
-        } else if (!CarMap.coverageTrusted(Node.prefs.mode)) toast(tr("Coverage needs the radio as the node"))
-        else if (Mapping.start(carContext)) toast(tr("Mapping started"))
-        else askForLocation()
+            toast(tr("War driving stopped"))
+        } else when (Mapping.ready(carContext)) {
+            Mapping.Start.OK -> screenManager.push(CarWarDriveWarningScreen(carContext, map))
+            Mapping.Start.NO_RADIO_NODE -> toast(tr("War driving needs the radio as the node"))
+            Mapping.Start.NO_SETUP -> screenManager.push(CarWarDriveSetupScreen(carContext))
+            Mapping.Start.NO_LOCATION -> askForLocation()
+        }
         map.draw()
         invalidate()
     }

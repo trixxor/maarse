@@ -165,7 +165,7 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
     /** Unread messages and how far mapping is, in one short line. */
     fun summary(): String {
         val m = Mapping.state.value
-        val mapping = if (m.active) tr("Mapping · {0} points", m.spots) else tr("{0} points saved", spots().size)
+        val mapping = if (m.active) tr("War driving · {0} points", m.spots) else tr("{0} points saved", spots().size)
         val unread = Node.unread.value.values.sum()
         return if (unread > 0) tr("{0} unread", unread) + " · " + mapping else mapping
     }
@@ -193,8 +193,8 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
 
     private fun scene(credit: String): CarMapRenderer.Scene {
         val spots = spots()
-        val note = if (!CarMap.coverageTrusted(Node.prefs.mode)) tr("Coverage needs radio")
-        else if (spots.isEmpty()) tr("No coverage saved yet") else ""
+        val note = if (!CarMap.coverageTrusted(Node.prefs.mode)) tr("War driving needs radio")
+        else if (spots.isEmpty()) tr("No war driving points yet") else ""
         return CarMapRenderer.Scene(repeaters(), spots, car(), location?.takeIf { it.hasBearing() }?.bearing, selected, note, credit, status())
     }
 
@@ -206,7 +206,7 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
             val room = RectF(free?.takeIf { !it.isEmpty }?.let { RectF(it) } ?: area())
             // The map build's one-line panel covers only the top left: use the whole width below it.
             if (!BuildConfig.CAR_NAVIGATION) { room.left = 0f; room.top = maxOf(room.top, PANEL_DP * density()) }
-            page().draw(canvas, room, carContext.isDarkMode, density())
+            page().draw(canvas, room, carContext.isDarkMode, density(), heading = BuildConfig.CAR_NAVIGATION)
         }
     }
 

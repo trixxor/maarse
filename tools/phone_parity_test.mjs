@@ -22,6 +22,7 @@ const read = (p) => readFileSync(p, "utf8");
 
 // Known gaps: frame type -> why it is accepted.
 const APP_ONLY = {
+  0x1b: "the radio's board, asked for war driving: the simulated phone has no war driving",
   0x0a: "managing another node's radio (trial and confirm) is not in the simulated phone yet",
   0x44: "managing another node's radio (trial and confirm) is not in the simulated phone yet",
   0x46: "the Bluetooth code of a radio: the simulated phone has no Bluetooth",

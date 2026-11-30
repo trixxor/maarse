@@ -59,50 +59,91 @@ class CarBoard(
         }
     }
 
-    fun draw(canvas: Canvas, area: RectF, dark: Boolean, density: Float) {
+    /** [heading] is false where the car's panel already names the page: the rows then get that room. */
+    fun draw(canvas: Canvas, area: RectF, dark: Boolean, density: Float, heading: Boolean) {
         val p = Painter(canvas, dark, density)
         canvas.drawColor(if (dark) Color.rgb(12, 29, 34) else Color.rgb(242, 246, 245))
         val left = area.left + p.dp(20f)
         val right = area.right - p.dp(16f)
         // The car's buttons are top right, so the title stays on the left.
-        p.text(title, left, area.top + p.dp(48f), 36f, p.ink, bold = true, room = (right - left) * 0.65f)
+        if (heading) p.text(title, left, area.top + p.dp(48f), 36f, p.ink, bold = true, room = (right - left) * 0.65f)
         var bottom = area.bottom - p.dp(16f)
         if (note.isNotEmpty()) {
             p.text(note, left, bottom, 22f, p.muted, room = right - left)
             bottom -= p.dp(36f)
         }
-        val top = area.top + p.dp(92f)
+        val top = area.top + p.dp(if (heading) 92f else 12f)
         if (rows.isEmpty()) {
             picture?.invoke(p, RectF(left, top, right, bottom))
             return
         }
         val listRight = if (picture != null) left + (right - left) * 0.58f else right
-        val width = listRight - left
-        val valueAt = left + width * 0.36f
-        var y = top + p.dp(28f)
-        for ((i, row) in rows.withIndex()) {
-            val lines = p.wrap(row.value, 26f, listRight - valueAt, 3)
-            val height = p.dp(14f) + lines.size * p.dp(32f)
-            // Not enough room for this row and the ones after it: say how many are left out.
-            if (y + height - p.dp(32f) > bottom - (if (i < rows.lastIndex) p.dp(32f) else 0f)) {
-                p.text(tr("{0} more", rows.size - i), left, y, 22f, p.muted)
-                break
-            }
-            p.text(row.name, left, y, 24f, p.muted, room = width * 0.34f)
-            lines.forEachIndexed { n, line -> p.text(line, valueAt, y + n * p.dp(32f), 26f, p.colour(row.level), bold = true) }
+        val gutter = p.dp(24f)
+
+        // The rows set out in [columns] columns; in two, a name gets a larger share of the narrower column.
+        class Layout(val columns: Int) {
+            val width = (listRight - left - gutter * (columns - 1)) / columns
+            val share = if (columns == 1) 0.36f else 0.46f
+            val lines = rows.map { p.wrap(it.value, 26f, width * (1 - share), 3) }
+            val heights = lines.map { p.dp(14f) + it.size * p.dp(32f) }
+            val places = place(heights, bottom - top, p.dp(6f), p.dp(32f), columns)
+        }
+
+        var set = Layout(1)
+        // A small screen: a second column, unless a picture needs that side.
+        if (set.places.size < rows.size && picture == null) Layout(2).let { if (it.places.size > set.places.size) set = it }
+        set.places.forEachIndexed { i, at ->
+            val row = rows[i]
+            val x = left + at.column * (set.width + gutter)
+            val y = top + at.top + p.dp(28f)
+            val lines = set.lines[i]
+            p.text(row.name, x, y, 24f, p.muted, room = set.width * (set.share - 0.02f))
+            lines.forEachIndexed { n, line -> p.text(line, x + set.width * set.share, y + n * p.dp(32f), 26f, p.colour(row.level), bold = true) }
             row.bar?.let { bar ->
                 val barTop = y + (lines.size - 1) * p.dp(32f) + p.dp(8f)
                 p.paint.style = Paint.Style.FILL; p.paint.color = p.grid
-                canvas.drawRect(left, barTop, listRight, barTop + p.dp(4f), p.paint)
+                canvas.drawRect(x, barTop, x + set.width, barTop + p.dp(4f), p.paint)
                 p.paint.color = p.colour(if (row.level == 0) 1 else row.level)
-                canvas.drawRect(left, barTop, left + width * bar.coerceIn(0f, 1f), barTop + p.dp(4f), p.paint)
+                canvas.drawRect(x, barTop, x + set.width * bar.coerceIn(0f, 1f), barTop + p.dp(4f), p.paint)
             }
-            y += height + p.dp(6f)
+        }
+        // Not enough room for all of them: say how many are left out, under the last one shown.
+        val shown = set.places.size
+        if (shown < rows.size) {
+            val last = set.places.lastOrNull()?.takeIf { it.column == set.columns - 1 }
+            val y = top + (last?.let { it.top + set.heights[shown - 1] + p.dp(6f) } ?: 0f) + p.dp(28f)
+            p.text(tr("{0} more", rows.size - shown), left + (set.columns - 1) * (set.width + gutter), y, 22f, p.muted)
         }
         picture?.invoke(p, RectF(listRight + p.dp(16f), top, right, bottom))
     }
 
+    /** Where a row goes: its column and how far down. */
+    data class Place(val column: Int, val top: Float)
+
     companion object {
+        /**
+         * Rows of these [heights] filled into [columns] columns of height [room], top to bottom and then the next one.
+         * Those that do not fit are left out from the end; the last column then keeps [more] free to say so.
+         */
+        fun place(heights: List<Float>, room: Float, gap: Float, more: Float, columns: Int): List<Place> {
+            val places = mutableListOf<Place>()
+            var column = 0
+            var top = 0f
+            while (places.size < heights.size) {
+                val height = heights[places.size]
+                val last = column == columns - 1
+                val keep = if (last && places.size < heights.lastIndex) more else 0f
+                if (top + height + keep <= room) {
+                    places += Place(column, top)
+                    top += height + gap
+                } else if (!last) {
+                    column++
+                    top = 0f
+                } else break
+            }
+            return places
+        }
+
         /** The last sweep as a line and the seconds before it as a waterfall. */
         fun spectrum(sweeps: List<Ev.Sweep>, measuring: Boolean): Painter.(RectF) -> Unit = picture@{ box ->
             val reading = SpectrumReading.of(sweeps)

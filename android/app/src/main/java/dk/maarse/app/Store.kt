@@ -195,6 +195,10 @@ class Prefs(ctx: Context) {
     var running: Boolean get() = p.getBoolean("running", false); set(v) = p.edit().putBoolean("running", v).apply()
     /** May the phone's GPS be used when the radio has no position (it has no GPS, or no radio is connected)? */
     var usePhoneGps: Boolean get() = p.getBoolean("phoneGps", true); set(v) = p.edit().putBoolean("phoneGps", v).apply()
+    /** The war driving equipment (without the board, which the radio reports); null until it has been set up. */
+    var equipment: WarDrive.Equipment?
+        get() = p.getString("wardrivingEquipment", null)?.let { s -> runCatching { WarDrive.parseEquipment(org.json.JSONObject(s)) }.getOrNull() }
+        set(v) = p.edit().putString("wardrivingEquipment", v?.let { WarDrive.equipmentJson(it).toString() }).apply()
     var notifyMessages: Boolean get() = p.getBoolean("notifyMsg", true); set(v) = p.edit().putBoolean("notifyMsg", v).apply()
     /** MeshCore nodes in the node list outside their own filter. */
     var showMeshcoreNodes: Boolean get() = p.getBoolean("showMcNodes", true); set(v) = p.edit().putBoolean("showMcNodes", v).apply()

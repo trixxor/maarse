@@ -1,7 +1,7 @@
 // Service worker for the Må:rse web client: caches the app shell so it can be opened offline.
 // Bump VERSION when the files change; the client then shows "New version – reload".
 "use strict";
-const VERSION = "maarse-v13";
+const VERSION = "maarse-v14";
 // The map libraries, style, fonts and sprites are cached on their own, so a new app version keeps them. The map file itself
 // (denmark.pmtiles, read with Range requests, answers 206 which cannot be cached) and /api/map/ are never cached.
 const MAP_CACHE = "maarse-map-v1";

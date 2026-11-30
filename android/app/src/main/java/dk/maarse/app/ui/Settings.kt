@@ -228,7 +228,7 @@ internal fun NodeSection(radioPart: Boolean = false) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Use the phone's GPS")
-                Text("When the radio has no position of its own: it has no GPS, or no radio is connected. Used for the map, sharing, coverage and the ping test.",
+                Text("When the radio has no position of its own: it has no GPS, or no radio is connected. Used for the map, sharing, war driving and the ping test.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(phoneGps, {

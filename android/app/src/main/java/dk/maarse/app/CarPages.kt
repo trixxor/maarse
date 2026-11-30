@@ -105,7 +105,7 @@ class CarMenuScreen(carContext: CarContext, private val map: CarMapController) :
         val items = ItemList.Builder()
             .addItem(Row.Builder().setTitle(tr("Emergency message")).addText(tr("Sends your position to #nød and your favourites"))
                 .setBrowsable(true).setOnClickListener { screenManager.push(CarEmergencyScreen(carContext, map)) }.build())
-            .addItem(Row.Builder().setTitle(tr("Save coverage report")).addText(tr("A table in the phone's Downloads folder")).setOnClickListener {
+            .addItem(Row.Builder().setTitle(tr("Save war driving report")).addText(tr("A table in the phone's Downloads folder")).setOnClickListener {
                 val name = Mapping.save(carContext)
                 CarToast.makeText(carContext, if (name != null) tr("Saved in Downloads: {0}", name) else tr("Nothing to save yet"), CarToast.LENGTH_LONG).show()
             }.build())
@@ -119,12 +119,8 @@ class CarMenuScreen(carContext: CarContext, private val map: CarMapController) :
             .addItem(switch(tr("Next repeater"), tr("Shows the next repeater ahead while driving"), CarSettings.nextRepeater(carContext)) {
                 CarSettings.setNextRepeater(carContext, it)
             })
-            .addItem(switch(tr("Ping while mapping"), tr("Asks the nearest repeater to answer; uses airtime"), Mapping.ping(carContext)) {
+            .addItem(switch(tr("Ping while war driving"), tr("Asks the nearest repeater to answer; uses airtime"), Mapping.ping(carContext)) {
                 Mapping.setPing(carContext, it)
-            })
-            .addItem(switch(tr("Map automatically"), tr("Starts coverage mapping when the car connects"), CarSettings.autoMapping(carContext)) {
-                CarSettings.setAutoMapping(carContext, it)
-                if (it) Mapping.start(carContext)
             })
         return ListTemplate.Builder().setHeader(back("Må:rse")).setSingleList(items.build()).build()
     }

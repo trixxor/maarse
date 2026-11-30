@@ -386,6 +386,7 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.APP -> AppSection()
             MePage.FIRMWARE -> FirmwareSection()
             MePage.EXPERIMENTAL -> ExperimentalMenu(go)
+            MePage.WARDRIVING -> WarDrivingPage()
             MePage.X_POWER -> PowerPage()
             MePage.X_NEIGHBOURS -> NeighbourSignalPage()
             MePage.X_GPS -> GpsPage()

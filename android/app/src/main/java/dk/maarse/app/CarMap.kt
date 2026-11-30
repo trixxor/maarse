@@ -91,6 +91,13 @@ object CarMap {
         }
     }
 
+    /** The hexagon with a corner radius of [radiusM] metres that holds a place: the same grid as [cells]. */
+    fun cellKey(at: Geo, radiusM: Double): Triple<Int, Int, Int> {
+        val band = floor(at.lat).toInt()
+        val (q, r) = hexAt(at.lon * metresPerDegreeLon(band + 0.5), at.lat * METRES_PER_DEGREE_LAT, radiusM)
+        return Triple(band, q, r)
+    }
+
     /** The axial coordinates of the (pointed-top) hexagon that holds a place given in metres. */
     private fun hexAt(x: Double, y: Double, radius: Double): Pair<Int, Int> {
         val q = (sqrt(3.0) / 3 * x - y / 3) / radius

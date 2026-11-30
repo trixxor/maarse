@@ -40,6 +40,7 @@ mod sessions;
 mod service;
 mod settings;
 mod tunnel;
+mod wardriving;
 mod web;
 
 use std::net::SocketAddr;
@@ -201,6 +202,14 @@ pub struct Config {
     pub public_traffic: bool,
     /// Hours of public traffic history kept for the website (0 = none).
     pub public_history_hours: u64,
+    /// maarse-server: accept war driving uploads and publish them (`--wardriving-uploads`).
+    pub wardriving_uploads: bool,
+    /// Most room for war driving data, MB (`--wardriving-limit-mb`).
+    pub wardriving_limit_mb: u64,
+    /// The reverse proxy whose `X-Forwarded-For` is believed (`--wardriving-proxy`).
+    pub wardriving_proxy: Option<std::net::IpAddr>,
+    /// Minutes before others see an uploaded war driving point (`--wardriving-delay-min`).
+    pub wardriving_delay_min: u64,
     pub share_open_channels: bool,
     pub observe_to: Option<observe::Target>,
     pub observe_allow: Vec<maarse_crypto::PublicIdentity>,
@@ -506,6 +515,19 @@ Usage: maarse-host [options]
   --public-history-hours <n>
                         with --public-traffic, keep this many hours of public
                         traffic history so the website can step back (default 24, 0 = none)
+  --wardriving-uploads  maarse-server: accept war driving uploads and publish
+                        them as open data at /api/public/wardriving/ (default
+                        off; deleting one's own data always works)
+  --wardriving-limit-mb <n>
+                        maarse-server: most room for war driving data in MB
+                        (default 500); when it is full, uploads are refused
+  --wardriving-delay-min <n>
+                        maarse-server: minutes before others see an uploaded war
+                        driving point (default 60); the sender sees it at once
+  --wardriving-proxy <ip>
+                        maarse-server: address of the reverse proxy in front of
+                        the server; only from it is X-Forwarded-For believed,
+                        for the war driving limits per client address
   --observe-to <peer@key>
                         report packet observations over an existing TCP peer
                         link (host:port@128-hex collector identity)
@@ -632,6 +654,10 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         map_url: None,
         public_traffic: false,
         public_history_hours: 24,
+        wardriving_uploads: false,
+        wardriving_limit_mb: 500,
+        wardriving_proxy: None,
+        wardriving_delay_min: 60,
         observe_to: None,
         observe_allow: Vec::new(),
         public_channels: Vec::new(),
@@ -732,6 +758,16 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
             "--public-traffic" => c.public_traffic = true,
             "--public-history-hours" => {
                 c.public_history_hours = val("--public-history-hours")?.parse().map_err(|_| "--public-history-hours: expected a number of hours (0 = none)")?;
+            }
+            "--wardriving-uploads" => c.wardriving_uploads = true,
+            "--wardriving-limit-mb" => {
+                c.wardriving_limit_mb = val("--wardriving-limit-mb")?.parse().map_err(|_| "--wardriving-limit-mb: expected a number of megabytes")?;
+            }
+            "--wardriving-delay-min" => {
+                c.wardriving_delay_min = val("--wardriving-delay-min")?.parse().map_err(|_| "--wardriving-delay-min: expected a number of minutes (0 = at once)")?;
+            }
+            "--wardriving-proxy" => {
+                c.wardriving_proxy = Some(val("--wardriving-proxy")?.parse().map_err(|_| "--wardriving-proxy: expected an IP address")?);
             }
             "--share-open-channels" => c.share_open_channels = true,
             "--observe-to" => c.observe_to = Some(observe::Target::parse(&val("--observe-to")?)?),
@@ -1158,6 +1194,16 @@ pub fn run(cli: Vec<String>) {
         &cfg.public_channels,
     );
     public_history::init(&cfg.data_dir, if cfg.public_map && cfg.public_traffic { cfg.public_history_hours } else { 0 });
+    // Opened also when uploads are off: contributors can always delete their data.
+    if server_mode() {
+        match wardriving::api::init(&cfg.data_dir, cfg.wardriving_uploads, cfg.wardriving_limit_mb, cfg.wardriving_proxy, cfg.wardriving_delay_min) {
+            Ok(()) if cfg.wardriving_uploads => {
+                settings::report(format!("  War driving: accepting uploads, at most {} MB", cfg.wardriving_limit_mb), false);
+            }
+            Ok(()) => {}
+            Err(e) => settings::report(format!("  War driving: could not read the data: {e}"), true),
+        }
+    }
     if let Some(addr) = cfg.http {
         let token = web::access_token(&cfg.data_dir);
         match web::spawn(addr, token.clone(), cfg.data_dir.clone(), tx.clone()) {

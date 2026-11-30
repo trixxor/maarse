@@ -78,6 +78,18 @@ object Notify {
         ctx.getSystemService(NotificationManager::class.java).notify(conv, 0, n.build())
     }
 
+    /** Asked for from the car: a notification that opens the war driving setup on the phone. */
+    fun warDrivingSetup(ctx: Context) {
+        if (!allowed(ctx)) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("wardriving", tr("War driving"), NotificationManager.IMPORTANCE_HIGH))
+        val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open", "wardriving")
+        val open = PendingIntent.getActivity(ctx, "wardriving".hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify("wardriving", 0, Notification.Builder(ctx, "wardriving")
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(tr("Set up War driving"))
+            .setContentText(tr("Tap to enter your antenna and where it sits")).setContentIntent(open).setAutoCancel(true).build())
+    }
+
     fun cancel(ctx: Context, conv: String) {
         ctx.getSystemService(NotificationManager::class.java).cancel(conv, 0)
     }

@@ -127,6 +127,11 @@ fn handle(mut stream: TcpStream, token: &str, data_dir: &Path, tx: Sender<In>) {
     let mut request_line = head.lines().next().unwrap_or("").split_whitespace();
     let (Some(method), Some(target)) = (request_line.next(), request_line.next()) else { return };
     let path = target.split('?').next().unwrap_or("");
+    // War driving writes as well as reads, so it has its own preflight; only maarse-server has it.
+    if path.starts_with(crate::wardriving::api::PREFIX) && crate::server_mode() {
+        let (method, target) = (method.to_string(), target.to_string());
+        return wardriving_http(stream, request, end, &method, &target);
+    }
     if method == "OPTIONS" && path.starts_with("/api/public/") {
         return send(&mut stream, "204 No Content", "text/plain", &format!("{PUBLIC_CORS}Access-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 86400\r\n"), b"");
     }
@@ -212,9 +217,66 @@ fn http(mut stream: TcpStream, req: Vec<u8>, head_end: usize, token: &str, data_
     send(&mut stream, status, ctype, "", body);
 }
 
+// ---------- maarse-server: war driving ----------
+
+const WARDRIVING_CORS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\nAccess-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n";
+/// A full batch over a poor mobile connection takes longer than other requests.
+const WARDRIVING_BODY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A request below `/api/public/wardriving/`: no login, any origin.
+fn wardriving_http(mut stream: TcpStream, mut request: Vec<u8>, head_end: usize, method: &str, target: &str) {
+    use crate::wardriving::api;
+    if method == "OPTIONS" {
+        let headers = format!("{WARDRIVING_CORS}Access-Control-Max-Age: 86400\r\n");
+        return send(&mut stream, "204 No Content", "text/plain", &headers, b"");
+    }
+    let head = String::from_utf8_lossy(&request[..head_end]).into_owned();
+    let Ok(peer) = stream.peer_addr() else { return };
+    let forwarded = header_list(&head, "x-forwarded-for");
+    let client = api::client_address(peer.ip(), forwarded.as_deref(), api::trusted_proxy());
+    let body = if method == "POST" || method == "PATCH" {
+        match request_body(&mut stream, &mut request, head_end, api::MAX_BODY, WARDRIVING_BODY_TIMEOUT) {
+            Ok(body) => body.to_vec(),
+            Err(error) => {
+                let status = if error == BODY_TOO_LARGE { "413 Payload Too Large" } else { "400 Bad Request" };
+                let (status, content, body) = api::error(status, error);
+                send(&mut stream, status, content, WARDRIVING_CORS, &body);
+                return discard_rest(stream);
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let (status, content, body) = api::handle(method, target, header(&head, "authorization"), &body, client, now_ms);
+    send(&mut stream, status, content, WARDRIVING_CORS, &body);
+}
+
+/// Reads away what a refused sender is still sending (a little, for a short while): closing with unread data
+/// resets the connection, and then the sender may never see why it was refused.
+fn discard_rest(mut stream: TcpStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut buffer = [0; 4096];
+    let mut left = 1usize << 20;
+    while left > 0 && set_deadline(&stream, deadline).is_ok() {
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(count) => left = left.saturating_sub(count),
+        }
+    }
+}
+
 // ---------- maarse-server: login and dashboard ----------
 
-fn url_decode(s: &str) -> String {
+/// The war driving page of the dashboard and its settings fields, added to the dashboard's own page.
+const WARDRIVING_JS: &str = include_str!("wardriving/dashboard.js");
+
+fn server_page() -> String {
+    SERVER_HTML.replacen("</body>", &format!("<script>\n{WARDRIVING_JS}</script>\n</body>"), 1)
+}
+
+pub(crate) fn url_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -246,6 +308,8 @@ fn send(stream: &mut TcpStream, status: &str, ctype: &str, extra: &str, body: &[
     let _ = stream.write_all(body);
 }
 
+const BODY_TOO_LARGE: &str = "Request body is too large";
+
 fn request_body<'a>(stream: &mut TcpStream, request: &'a mut Vec<u8>, head_end: usize, max: usize, timeout: Duration) -> Result<&'a [u8], &'static str> {
     let head = std::str::from_utf8(&request[..head_end]).map_err(|_| "Invalid headers")?;
     let mut lengths = head.lines().skip(1).filter_map(|line| {
@@ -254,7 +318,7 @@ fn request_body<'a>(stream: &mut TcpStream, request: &'a mut Vec<u8>, head_end: 
     });
     let len = lengths.next().ok_or("Missing Content-Length")?.parse::<usize>().map_err(|_| "Invalid Content-Length")?;
     if lengths.next().is_some() || header(head, "transfer-encoding").is_some() { return Err("Ambiguous request body"); }
-    if len > max { return Err("Request body is too large"); }
+    if len > max { return Err(BODY_TOO_LARGE); }
     let end = head_end + len;
     let deadline = Instant::now() + timeout;
     let mut buffer = [0; 4096];
@@ -316,7 +380,29 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
             crate::admin::logout(&session);
             send(&mut stream, "303 See Other", html, "Location: /login\r\nSet-Cookie: maarse_session=; Max-Age=0; Path=/\r\n", b"")
         }
-        ("GET", "/") | ("GET", "/index.html") => send(&mut stream, "200 OK", html, "", SERVER_HTML.as_bytes()),
+        ("GET", "/") | ("GET", "/index.html") => send(&mut stream, "200 OK", html, "", server_page().as_bytes()),
+        // The war driving contributors (the dashboard's War driving tab).
+        ("GET", "/api/wardriving/contributors") => {
+            let (status, content, body) = crate::wardriving::api::admin("GET", path, b"");
+            send(&mut stream, status, content, "", &body)
+        }
+        ("POST", "/api/wardriving/contributor") => {
+            let host = header(&head, "host").unwrap_or("");
+            if header(&head, "origin").is_some_and(|o| o != format!("http://{host}") && o != format!("https://{host}")) {
+                return send(&mut stream, "403 Forbidden", jsn, "", b"{\"error\":\"Wrong origin.\"}");
+            }
+            let body = match request_body(&mut stream, &mut req, head_end, 4096, HTTP_TIMEOUT) {
+                Ok(body) => body,
+                Err(error) => return send(&mut stream, "400 Bad Request", jsn, "", serde_json::json!({"error": error}).to_string().as_bytes()),
+            };
+            let (status, content, answer) = crate::wardriving::api::admin("POST", path, body);
+            if status.starts_with("200") {
+                let request: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+                let op = format!("war driving: {} {}", request["action"].as_str().unwrap_or("?"), request["id"].as_str().unwrap_or("?"));
+                crate::debug::push("admin", serde_json::json!({"op": op, "ip": ip.to_string()}));
+            }
+            send(&mut stream, status, content, "", &answer)
+        }
         ("GET", "/icon.svg") => send(&mut stream, "200 OK", "image/svg+xml", "", ICON_SVG.as_bytes()),
         ("GET", "/api/debug/snapshot") => send(&mut stream, "200 OK", jsn, "", crate::debug::snapshot().as_bytes()),
         ("GET", "/api/telemetry") => send(&mut stream, "200 OK", jsn, "", crate::debug::telemetry().as_bytes()),
@@ -549,6 +635,19 @@ fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
     })
+}
+
+/// Every value of a header that may occur more than once, in order, joined with commas.
+fn header_list(head: &str, name: &str) -> Option<String> {
+    let values: Vec<&str> = head
+        .split("\r\n")
+        .skip(1)
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
+        })
+        .collect();
+    (!values.is_empty()).then(|| values.join(","))
 }
 
 fn reply(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) {
@@ -919,6 +1018,106 @@ mod tests {
         let (request, head_end) = read_head(&mut stream, Instant::now() + HTTP_TIMEOUT).unwrap();
         server_http(stream, request, head_end, dir);
         client.join().unwrap()
+    }
+
+    #[test]
+    fn admin_actions_need_a_login() {
+        let dir = std::env::temp_dir().join(format!("maarse-web-wardriving-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _alone = crate::admin::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::admin::set_password(&dir, "a long test password").unwrap();
+        let session = crate::admin::login(&dir, IpAddr::from([127, 0, 0, 1]), "a long test password").unwrap();
+        let cookie = format!("Cookie: maarse_session={session}\r\n");
+        crate::wardriving::api::init(&dir, true, 500, None, 60).unwrap();
+        let (_, _, made) = crate::wardriving::api::handle(
+            "POST", "/api/public/wardriving/contributor", None, br#"{"nickname":"Driver"}"#, IpAddr::from([192, 0, 2, 1]), 1_795_000_000_000,
+        );
+        let id = serde_json::from_slice::<serde_json::Value>(&made).unwrap()["id"].as_str().unwrap().to_string();
+        let list = format!("GET /api/wardriving/contributors HTTP/1.1\r\nHost: localhost\r\n{cookie}\r\n");
+        let act = |headers: &str, body: String| {
+            dashboard_request(&dir, &format!(
+                "POST /api/wardriving/contributor HTTP/1.1\r\nHost: localhost\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            ))
+        };
+        let own = format!("Origin: http://localhost\r\n{cookie}");
+        let block = format!(r#"{{"id":"{id}","action":"block"}}"#);
+
+        let no_login = dashboard_request(&dir, "GET /api/wardriving/contributors HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert!(no_login.starts_with("HTTP/1.1 401"), "{no_login}");
+        let no_login = act("", block.clone());
+        assert!(no_login.starts_with("HTTP/1.1 401"), "{no_login}");
+        let other_origin = act(&format!("Origin: http://evil.example\r\n{cookie}"), block.clone());
+        assert!(other_origin.starts_with("HTTP/1.1 403"), "{other_origin}");
+        let listed = dashboard_request(&dir, &list);
+        assert!(listed.starts_with("HTTP/1.1 200"), "{listed}");
+        assert!(listed.contains(r#""nickname":"Driver""#) && listed.contains(r#""blocked":false"#), "{listed}");
+        assert!(!listed.contains("key_hash"), "{listed}");
+
+        assert!(act(&own, block).starts_with("HTTP/1.1 200"));
+        assert!(dashboard_request(&dir, &list).contains(r#""blocked":true"#));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"unblock"}}"#)).starts_with("HTTP/1.1 200"));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"rename","nickname":"x"}}"#)).starts_with("HTTP/1.1 400"));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"rename"}}"#)).starts_with("HTTP/1.1 400"));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"rename","nickname":"Walker"}}"#)).starts_with("HTTP/1.1 200"));
+        assert!(dashboard_request(&dir, &list).contains(r#""nickname":"Walker""#));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"explode"}}"#)).starts_with("HTTP/1.1 400"));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"delete"}}"#)).starts_with("HTTP/1.1 200"));
+        assert!(act(&own, format!(r#"{{"id":"{id}","action":"delete"}}"#)).starts_with("HTTP/1.1 404"));
+        assert!(dashboard_request(&dir, &list).contains(r#""contributors":[]"#));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn war_driving_requests_have_their_own_cors_and_body_limit() {
+        let ask = |request: &str| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let sent = request.to_string();
+            let client = thread::spawn(move || {
+                let mut stream = TcpStream::connect(address).unwrap();
+                stream.write_all(sent.as_bytes()).unwrap();
+                let mut response = String::new();
+                stream.read_to_string(&mut response).unwrap();
+                response
+            });
+            let (mut stream, _) = listener.accept().unwrap();
+            let (request, head_end) = read_head(&mut stream, Instant::now() + HTTP_TIMEOUT).unwrap();
+            let mut words = std::str::from_utf8(&request[..head_end]).unwrap().split_whitespace();
+            let (method, target) = (words.next().unwrap().to_string(), words.next().unwrap().to_string());
+            wardriving_http(stream, request, head_end, &method, &target);
+            client.join().unwrap()
+        };
+        let preflight = ask("OPTIONS /api/public/wardriving/mine HTTP/1.1\r\nOrigin: https://example.org\r\n\r\n");
+        assert!(preflight.starts_with("HTTP/1.1 204"), "{preflight}");
+        let large = ask(&format!("POST /api/public/wardriving/points HTTP/1.1\r\nContent-Length: {}\r\n\r\n{{", 128 * 1024 + 1));
+        assert!(large.starts_with("HTTP/1.1 413"), "{large}");
+        let unsized_body = ask("POST /api/public/wardriving/points HTTP/1.1\r\n\r\n");
+        assert!(unsized_body.starts_with("HTTP/1.1 400"), "{unsized_body}");
+        for answer in [preflight, large, unsized_body] {
+            assert!(answer.contains("Access-Control-Allow-Origin: *\r\n"), "{answer}");
+            assert!(answer.contains("Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS\r\n"), "{answer}");
+            assert!(answer.contains("Access-Control-Allow-Headers: Authorization, Content-Type\r\n"), "{answer}");
+        }
+    }
+
+    #[test]
+    fn forwarded_headers_are_read_together_so_the_proxys_own_comes_last() {
+        let head = "GET / HTTP/1.1\r\nX-Forwarded-For: 1.2.3.4\r\nHost: a\r\nx-forwarded-for: 203.0.113.9\r\n\r\n";
+        assert_eq!(header_list(head, "x-forwarded-for").as_deref(), Some("1.2.3.4,203.0.113.9"));
+        assert_eq!(header_list(head, "origin"), None);
+    }
+
+    #[test]
+    fn the_dashboard_has_the_war_driving_page() {
+        let page = server_page();
+        assert_eq!(page.matches("</body>").count(), 1);
+        let script = page.find(WARDRIVING_JS).expect("the war driving script is in the page");
+        assert!(script < page.find("</body>").unwrap());
+        // The script adds to these; if the page renames one, the script must follow.
+        for name in ["const PAGES = ", "const FIELDS = [", "function show(p)", "function table(", "id=\"nav\"", "<main>", "--public-history-hours"] {
+            assert!(page[..script].contains(name), "{name}");
+        }
     }
 
     #[test]

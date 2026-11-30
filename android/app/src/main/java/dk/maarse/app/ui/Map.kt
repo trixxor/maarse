@@ -81,7 +81,7 @@ private val NICE_KM = doubleArrayOf(0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20
  * `onNode` opens a person or repeater, `onSensor` a sensor, `onMessage` starts a chat (card button, optional).
  */
 @Composable
-fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessage: ((String) -> Unit)? = null) {
+fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessage: ((String) -> Unit)? = null, onWarDriving: () -> Unit = {}) {
     val nodes by Node.nodes.collectAsState()
     Node.nicknames.collectAsState().value
     val sensors by Sensors.list.collectAsState()
@@ -96,9 +96,9 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     val all = buildList {
         // Our own GPS position, exact (a fix from the radio), is drawn as "You".
         val glat = stats[116]; val glon = stats[117]
-        if (glat != null && glon != null && (glat != 0 || glon != 0)) add(MapPoint("me", "You (GPS)", PKind.PERSON, glat / 1e7, glon / 1e7))
+        if (glat != null && glon != null && (glat != 0 || glon != 0)) add(MapPoint("me", tr("You (GPS)"), PKind.PERSON, glat / 1e7, glon / 1e7, value = "The radio's position"))
         // Without a radio fix the phone's position stands in, if the person allows it.
-        else phone?.let { add(MapPoint("me", "You (phone)", PKind.PERSON, it.lat, it.lon)) }
+        else phone?.let { add(MapPoint("me", tr("You (phone)"), PKind.PERSON, it.lat, it.lon, value = "This phone's position")) }
         for (n in nodes.values) {
             if (n.lat == null || n.lon == null || n.addr in sensorNodes) continue
             add(MapPoint(n.addr, friendlyName(Node.label(n.addr)), when (kindOf(n)) { NodeKind.PERSON -> PKind.PERSON; NodeKind.REPEATER -> PKind.REPEATER; NodeKind.UNKNOWN -> PKind.NODE }, n.lat!!, n.lon!!, n.hops, n.lastHeard))
@@ -123,13 +123,17 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
         ChipRow(MAP_FILTERS, filter, { filter = it; selected = null })
         // The coverage layer is a choice (Experimental): where the radio heard others, from the places you have been.
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.material3.FilterChip(coverageOn, { History.showCoverage = !coverageOn }, { Text("Coverage") })
+            androidx.compose.material3.FilterChip(coverageOn, { History.showCoverage = !coverageOn }, { Text("War driving") })
             val offline by OfflineMap.state.collectAsState()
             androidx.compose.material3.FilterChip(false, { choosingMap = true }, { Text(if (offline.installed != null) "Offline map" else "Use without internet") })
         }
         if (choosingMap) OfflineMapDialog { choosingMap = false }
         MapArea(all, shown, selected, { selected = it }, Modifier.weight(1f).heightIn(min = 160.dp), if (coverageOn) spots else emptyList())
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            if (coverageOn) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                WarDriveStartStop(Modifier.weight(1f), onSetUp = onWarDriving)
+                OutlinedButton(onClick = onWarDriving, Modifier.heightIn(min = 48.dp)) { Text("War driving settings", maxLines = 1) }
+            }
             if (sel != null) PointCard(sel, onNode, onSensor, onMessage)
             else if (all.isEmpty()) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("No node shares a position yet", fontWeight = FontWeight.SemiBold)
@@ -321,16 +325,18 @@ private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Avatar(p.name, p.id, 44.dp)
+            // Our own point has no one to write to or open: its card only says where the position comes from.
+            val own = p.id == "me"
+            Avatar(if (own) tr("You") else p.name, p.id, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val kind = when (p.kind) { PKind.PERSON -> "Person"; PKind.REPEATER -> "Repeater"; PKind.SENSOR -> "Sensor"; PKind.NODE -> "Node" }
-                Text(listOfNotNull(kind, if (p.kind == PKind.SENSOR) p.value.ifBlank { null } else hopsText(p.hops), if (p.heard > 0) tr("heard {0}", time(p.heard)) else null).joinToString(" · "),
+                Text(if (own) p.value else listOfNotNull(kind, if (p.kind == PKind.SENSOR) p.value.ifBlank { null } else hopsText(p.hops), if (p.heard > 0) tr("heard {0}", time(p.heard)) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (p.kind != PKind.SENSOR) snrOf(p.id)?.let { SignalBars(it) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (p.id != "me") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val message = onMessage
             if (message != null && p.kind == PKind.PERSON) Button(onClick = { message("dm:" + p.id) }, Modifier.heightIn(min = 48.dp)) { Text("Message", maxLines = 1) }
             val open = { if (p.kind == PKind.SENSOR) onSensor(p.id) else onNode(p.id) }
@@ -375,7 +381,7 @@ private fun hull(spots: List<History.Spot>): List<History.Spot> {
 @Composable
 private fun CoverageNote(spots: List<History.Spot>) {
     val text = if (spots.isEmpty())
-        "No coverage yet. A spot is saved when the radio hears someone and the phone knows where it is. It stays on the phone."
+        "No war driving points yet. A point is saved when the radio hears someone and the position is known right then. It stays on the phone."
     else {
         val h = hull(spots)
         var far = 0.0

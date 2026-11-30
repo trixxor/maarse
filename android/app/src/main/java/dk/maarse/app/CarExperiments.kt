@@ -50,6 +50,9 @@ private fun ago(seconds: Long) = if (seconds < 60) "$seconds s" else if (seconds
 
 private fun needsRadio() = tr("Needs a radio connected to the phone")
 
+/** Is the power source in these status values a radio's? Yes if the node is the radio, or a battery value came with it. */
+fun radioReportsPower(s: Map<Int, Int>, mode: Mode) = mode == Mode.BLE || s[85] != null || (s[49] ?: 0) > 0
+
 private class SpectrumTool : CarTool(tr("Spectrum scanner"), tr("Who is on the air around you")) {
     private var live = false
     private var until = 0L
@@ -159,12 +162,14 @@ private class PowerTool : CarTool(tr("Battery and temperature"), tr("The radio's
         val rows = mutableListOf<CarBoard.Row>()
         s[85]?.let { rows += CarBoard.Row(tr("Radio battery"), "$it %", if (it < 20) 3 else if (it < 50) 2 else 1, it / 100f) }
         s[49]?.takeIf { it > 0 }?.let { rows += CarBoard.Row(tr("Voltage"), "%.2f V".format(it / 1000.0)) }
-        s[82]?.let { rows += CarBoard.Row(tr("Power"), if (it == 1) tr("charging or on USB power") else tr("on battery")) }
+        // A phone or computer as the node reports mains power for itself; that says nothing about a radio.
+        s[82]?.takeIf { radioReportsPower(s, Node.prefs.mode) }?.let { rows += CarBoard.Row(tr("Power"), if (it == 1) tr("charging or on USB power") else tr("on battery")) }
         s[119]?.takeIf { s[82] != 1 }?.let { rows += CarBoard.Row(tr("Time left"), "${it / 60} h ${it % 60} min") }
         val total = (121..124).sumOf { s[it] ?: 0 }
         if (total > 0) rows += CarBoard.Row(tr("Current"), tr("about {0} mA", "%.1f".format(total / 10.0)))
         s[86]?.let { rows += CarBoard.Row(tr("Chip temperature"), "%.1f °C".format(it / 10.0)) }
-        return CarBoard(title, rows.ifEmpty { listOf(CarBoard.Row(tr("Radio battery"), tr("No value from a radio yet"))) })
+        if (rows.isEmpty()) return CarBoard(title, listOf(CarBoard.Row(tr("Radio battery"), tr("No value from a radio yet"))), needsRadio())
+        return CarBoard(title, rows)
     }
 }
 
@@ -200,7 +205,7 @@ private class CrawlTool(private val start: String) : CarTool(tr("Network crawl")
             val s = Crawl.summary(run)
             rows += CarBoard.Row(tr("Asked"), "${s.asked}")
             rows += CarBoard.Row(tr("Answered"), "${s.answered}", if (s.answered > 0) 1 else 0)
-            rows += CarBoard.Row(tr("Silent"), "${s.silent}", if (s.silent > 0) 2 else 0)
+            rows += CarBoard.Row(tr("No answer"), "${s.silent}", if (s.silent > 0) 2 else 0)
             rows += CarBoard.Row(tr("Links"), "${s.links}")
             rows += CarBoard.Row(tr("Uneven links"), "${s.odd}", if (s.odd > 0) 2 else 0)
             rows += CarBoard.Row(tr("Unknown nodes"), "${s.unknown}")

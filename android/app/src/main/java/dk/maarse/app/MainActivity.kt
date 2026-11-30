@@ -45,8 +45,12 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** A tap on a notification: open that conversation, or the alerts. */
+    /** A tap on a notification: open that conversation, the alerts, or the war driving setup. */
     private fun handle(i: Intent?) {
+        if (i?.getStringExtra("open") == "wardriving") {
+            nav.home(Tab.MAP)
+            nav.go(Screen.Page(dk.maarse.app.ui.MePage.WARDRIVING))
+        }
         when (val c = i?.getStringExtra("conv")) {
             null -> {}
             "alerts" -> { nav.home(Tab.NETWORK); nav.go(Screen.Net(NetPage.ALERTS)) }

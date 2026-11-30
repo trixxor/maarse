@@ -109,7 +109,7 @@
     #mapwrap.ov-docked { --ovl:270px; --ovr:310px; --ovb:0px; }
     #mapwrap.real-only { --ovb:74px; }
     #mapwrap.ov-docked #map { left:var(--ovl); right:var(--ovr); bottom:var(--ovb); }
-    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#rw-card):not(#cv-card) { display:none !important; }
+    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#rw-card):not(#cv-card):not(#wd-card) { display:none !important; }
     body.real-view #cv-card { position:absolute !important; left:auto !important; right:calc(var(--ovr) + 12px) !important; top:10px !important; bottom:auto !important; height:auto !important; width:330px !important; z-index:1200 !important; max-height:calc(100% - var(--ovb, 0px) - 110px) !important; overflow:auto; }
     #ov-row { grid-column:1 / -1; display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; padding-top:6px; margin-top:2px; border-top:1px solid var(--line); min-height:34px; font-size:12px; }
     #ov-mode { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
@@ -130,6 +130,7 @@
     .ovx .bar { padding:4px 10px 6px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
     .ovx .bar input[type=search], .ovx .bar input[type=text] { flex:1; min-width:120px; }
     .chip { padding:2px 8px; border-radius:99px; font-size:11px; cursor:pointer; }
+    :is(#ov-row, .ovx, #ov-tl, #wd-card) button.chip:not([aria-pressed="true"]) { color:var(--ink); }
     .chip[aria-pressed="true"] { background:var(--acc); color:#fff; border-color:var(--acc); }
     .ovx .list { flex:1; overflow:auto; border-top:1px solid var(--ovline); }
     .ovx .item { display:flex; gap:8px; align-items:center; padding:5px 10px; border-bottom:1px solid var(--ovline); cursor:pointer; }
@@ -176,7 +177,7 @@
     #ov-sound label { display:flex; gap:8px; align-items:center; margin:3px 0; }
     body.real-view #top { z-index:2000; }
     body.real-view :is(#preset, #btn-file, #modes, #btn-reset, #side) { display:none !important; }
-    #rw-card { left:auto !important; right:calc(var(--ovr) + 12px) !important; top:10px !important; bottom:auto !important; height:auto !important; width:330px !important; z-index:1200 !important; max-height:calc(100% - var(--ovb, 0px) - 110px) !important; }
+    #rw-card, #wd-card { left:auto !important; right:calc(var(--ovr) + 12px) !important; top:10px !important; bottom:auto !important; height:auto !important; width:330px !important; z-index:1200 !important; max-height:calc(100% - var(--ovb, 0px) - 110px) !important; }
     #ov-wins .sep { width:1px; background:var(--line); margin:0 4px; }
     .lp { display:flex; gap:6px; align-items:center; padding:4px 8px; border-left:3px solid var(--edge, transparent); border-bottom:1px solid var(--ovline); cursor:pointer; }
     .lp:hover { background:color-mix(in srgb, var(--acc) 10%, transparent); }
@@ -200,7 +201,7 @@
   row.innerHTML = `<div id="ov-mode" role="group" aria-label="View">${[["sim", "Simulation", "The simulated network only"], ["real", "Real network", "The real network from the public servers, with 24 hours of history"]]
     .map(([k, l, t]) => `<button data-mode="${k}" title="${t}" aria-pressed="${k === "sim"}">${l}</button>`).join("")}</div>
     <div id="ov-figs" class="hidden"></div>
-    <div id="ov-wins" class="hidden"><button class="chip" data-win="packets" aria-pressed="false">Packets</button><button class="chip" data-win="channels" aria-pressed="false">Channels</button><span class="sep"></span><button class="chip" data-act="servers" aria-pressed="false" title="Servers the view reads, and the model-versus-measured check">Servers</button><button class="chip" data-act="coverage" title="Coverage of the real fixed nodes, with the simulator's radio model">Coverage</button></div>
+    <div id="ov-wins" class="hidden"><button class="chip" data-win="packets" aria-pressed="false">Packets</button><button class="chip" data-win="channels" aria-pressed="false">Channels</button><span class="sep"></span><button class="chip" data-act="servers" aria-pressed="false" title="Servers the view reads, and the model-versus-measured check">Servers</button><button class="chip" data-act="coverage" title="Coverage of the real fixed nodes, with the simulator's radio model">Coverage</button><button class="chip" data-act="wardriving" aria-pressed="false" title="Where radios on the road have heard the network">War driving</button></div>
     <div class="acts hidden" id="ov-acts"><button class="chip" id="ov-snd" aria-pressed="false">Sound: off</button>
       <section id="ov-sound" class="ovx hidden" style="position:absolute"><label><input type="checkbox" id="ov-snd-on"> <b>Sound alerts</b></label>
       <label>Volume <input type="range" id="ov-vol" min="0" max="1" step="0.05" style="flex:1"></label>
@@ -633,6 +634,7 @@
     if (real) { startPanels(); window.DKRealWorld && DKRealWorld.start(); }
     else { stopPanels(); window.DKRealWorld && DKRealWorld.stop(); }
     drawReal(); applyLayers();
+    window.DKWarDriving?.setReal(real);
     setTimeout(() => { map.invalidateSize(); render(); }, 60);
   }
   const open = () => setMode("real"), close = () => setMode("sim");
@@ -644,11 +646,12 @@
     const a = e.target.closest("[data-act]");
     if (a && window.DKRealWorld) {
       $("ov-sound").classList.add("hidden");
-      if (a.dataset.act === "servers") { $("cv-card")?.classList.add("hidden"); DKRealWorld.toggleCard(); }
+      if (a.dataset.act === "wardriving") { DKRealWorld.hideCard(); $("cv-card")?.classList.add("hidden"); window.DKWarDriving?.toggleCard(); }
+      else if (a.dataset.act === "servers") { $("cv-card")?.classList.add("hidden"); DKRealWorld.toggleCard(); }
       else { DKRealWorld.hideCard(); coverageCardTo(true); DKRealWorld.start(); DKRealWorld.coverage(); }
       return;
     }
-    if (e.target.id === "ov-snd") { $("ov-sound").classList.toggle("hidden"); if (!$("ov-sound").classList.contains("hidden") && window.DKRealWorld) { DKRealWorld.hideCard(); $("cv-card")?.classList.add("hidden"); } }
+    if (e.target.id === "ov-snd") { $("ov-sound").classList.toggle("hidden"); if (!$("ov-sound").classList.contains("hidden") && window.DKRealWorld) { DKRealWorld.hideCard(); $("cv-card")?.classList.add("hidden"); $("wd-card")?.classList.add("hidden"); } }
     if (e.target.id === "ov-snd-test") beep("public", true);
   });
   row.addEventListener("change", (e) => {
@@ -692,9 +695,9 @@
     else if (e.key === "ArrowRight" && S.view != null) setView(S.view + 10 * MIN);
   });
 
-  // One pop-up at a time: when the Servers card, the Coverage card or the Sound menu opens, the others close.
+  // One pop-up at a time: when the Servers, Coverage or War driving card or the Sound menu opens, the others close.
   // One observer sees every change in order, so when two open at once the one opened last stays.
-  const popovers = () => [$("rw-card"), $("cv-card"), $("ov-sound")].filter(Boolean);
+  const popovers = () => [$("rw-card"), $("cv-card"), $("wd-card"), $("ov-sound")].filter(Boolean);
   const oneAtATime = new MutationObserver((records) => {
     if (S.mode !== "real") return;
     let winner = null;
@@ -705,7 +708,12 @@
 
   window.DKOverview = { open, close, setMode, toggle: () => (S.mode === "sim" ? open() : close()), useHistory: (j) => { useHistory(j); render(); }, setView, state: S, history: H };
   // Opened with ?view=network: wait until every script has run, so the simulation shell has finished moving its cards.
-  if (location.hash === "#network" || new URLSearchParams(location.search).get("view") === "network") {
-    if (document.readyState === "complete") setMode("real"); else window.addEventListener("load", () => setMode("real"));
+  // #wardriving also switches the war driving layer on and opens its card.
+  const wanted = new URLSearchParams(location.search).get("view");
+  // Read now: the simulation replaces the address with its preset's name while it starts.
+  const driving = location.hash === "#wardriving" || wanted === "wardriving";
+  if (driving || location.hash === "#network" || wanted === "network") {
+    const go = () => { setMode("real"); if (driving) setTimeout(() => window.DKWarDriving?.show(), 100); };
+    if (document.readyState === "complete") go(); else window.addEventListener("load", go);
   }
 })();

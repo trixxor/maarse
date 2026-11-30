@@ -1106,6 +1106,10 @@
   .xp { padding: 4px 2px 40px; max-width: 1000px; }
   .xp h3 { margin: 22px 0 6px; font-size: 16px; }
   .xp canvas { width: 100%; height: auto; display: block; background: #0a1220; border-radius: 6px; margin-top: 6px; }
+  #wd-page .wd-problem { color: var(--signal); }
+  #wd-page a { color: var(--accent); }
+  #wd-page input:not([type=checkbox]), #wd-page select { width: 100%; box-sizing: border-box; }
+  button.sc { cursor: pointer; }
   .xp-tabs { display: flex; gap: 6px; margin: 8px 0; }
   .xp-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .xp-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
@@ -1199,6 +1203,7 @@
   <h3>Connection</h3>
   <p class="hint" id="conn-line" style="margin:0">Not connected.</p>
   <div class="chips" id="strip-chips">
+    <button type="button" class="sc" id="st-wd" hidden title="War driving is running"><svg class="i s"><use href="#i-pin"/></svg><b></b></button>
     <span class="sc" id="st-bat" hidden title="Battery"><svg class="i s"><use href="#i-batt"/></svg><b></b></span>
     <span class="sc" id="st-sf" hidden title="Radio"><svg class="i s"><use href="#i-radio"/></svg><b></b></span>
     <span class="sc" id="st-air" hidden title="Airtime used in the last hour (legal limit 10 %)"><svg class="i s"><use href="#i-clock"/></svg><b></b></span>
@@ -1271,6 +1276,7 @@
         <button class="si" id="btn-firmware" data-view="firmware" disabled><svg class="i"><use href="#i-chip"/></svg><span>Firmware</span></button>
         <button class="si" id="btn-range" data-view="range" disabled title="Field measurement of range, loss and power use"><svg class="i"><use href="#i-range"/></svg><span>Range test</span></button>
         <button class="si" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
+        <button class="si" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
         <h3 class="grp mc">MeshCore</h3>
         <button class="si" id="btn-meshcore" data-view="meshcore-setup" disabled><svg class="i"><use href="#i-globe"/></svg><span>MeshCore setup</span></button>
         <h3 class="grp">This computer</h3>
@@ -1522,6 +1528,7 @@ function decodeEvent(f) {
     case 0x93: return { type: "remoteReply", from: a(1), inner: decodeEvent(f.slice(17)) };
     case 0x94: { const l = []; for (let o = 1; o + 16 <= f.length; o += 16) l.push(a(o)); return { type: "admins", list: l }; }
     case 0x95: return { type: "regions", strict: !!f[1], names: txt(2) };
+    case 0x9b: return { type: "board", board: f[1] | f[2] << 8 };
     case 0x9a: return { type: "ota", req: f[1] | f[2] << 8, state: f[3], next: rd32(f, 4), size: rd32(f, 8),
                         version: rd32(f, 12), current: rd32(f, 16), text: txt(20) };
     case 0x96: return { type: "fileLimit", dest: a(1), max: rd32(f, 17), viaLora: !!(f[21] & 1), mailbox: !!(f[21] & 2), air: rd32(f, 22) };
@@ -1722,9 +1729,13 @@ class BleTransport {
     tx.addEventListener("characteristicvaluechanged", e => onBytes(new Uint8Array(e.target.value.buffer)));
     this.name = "Bluetooth: " + (this.device.name || "unknown");
   }
-  async send(b) {
-    // Small chunks, so it works with the default MTU.
-    for (let i = 0; i < b.length; i += 20) await this.rx.writeValue(b.slice(i, i + 20));
+  send(b) {
+    // Small chunks, so it works with the default MTU. One frame after the other: Bluetooth takes one write at a time,
+    // and the chunks of two frames must not mix.
+    const next = (this.writing || Promise.resolve()).catch(() => {}).then(async () => {
+      for (let i = 0; i < b.length; i += 20) await this.rx.writeValue(b.slice(i, i + 20));
+    });
+    return this.writing = next;
   }
   async close() { try { this.device.gatt.disconnect(); } catch {} }
 }
@@ -1779,7 +1790,7 @@ function restoreHeard() {
 
 const $ = id => document.getElementById(id);
 // ---------- in-page dialogs (no browser dialogs) ----------
-function uiDialog({ title, text, ok = "OK", cancel = "Cancel", input, danger, value = "" }) {
+function uiDialog({ title, text, more, safe, ok = "OK", cancel = "Cancel", input, danger, value = "" }) {
   return new Promise(res => {
     const sc = el("div", { className: "scrim", style: "z-index:95", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
     const done = v => { sc.remove(); document.removeEventListener("keydown", key, true); res(v); };
@@ -1790,8 +1801,8 @@ function uiDialog({ title, text, ok = "OK", cancel = "Cancel", input, danger, va
     if (cb) cb.onclick = () => done(input ? null : false);
     const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(input ? null : false); } else if (e.key === "Enter" && e.target !== cb) { e.preventDefault(); okb.click(); } };
     document.addEventListener("keydown", key, true);
-    d.append(...(title ? [el("h3", { textContent: title })] : []), el("p", { style: "margin:0;white-space:pre-line", textContent: text || "" }), ...(inp ? [inp] : []), el("div", { className: "foot", style: "gap:8px" }, ...(cb ? [cb] : []), okb));
-    sc.append(d); document.body.append(sc); (inp || okb).focus();
+    d.append(...(title ? [el("h3", { textContent: title })] : []), el("p", { style: "margin:0;white-space:pre-line", textContent: text || "" }), ...(more ? [el("p", { style: "margin:0", textContent: more })] : []), ...(inp ? [inp] : []), el("div", { className: "foot", style: "gap:8px" }, ...(cb ? [cb] : []), okb));
+    sc.append(d); document.body.append(sc); (inp || (safe && cb) || okb).focus();
   });
 }
 const askConfirm = (text, ok = "Continue", danger = false) => uiDialog({ text, ok, danger });
@@ -2043,6 +2054,8 @@ function renderSide() {
 }
 
 function renderChat() {
+  // The War driving page keeps its fields while news arrives: once built it is only refreshed.
+  if (state.view === "wardriving" && $("wd-page")) return wdRefresh();
   restoreLegacy();
   $("chat-tools").replaceChildren();
   $("messages").classList.remove("flush");
@@ -2235,6 +2248,7 @@ function setConnected(on, name) {
   $("btn-disconnect").hidden = !on;
   for (const id of ["btn-ws", "btn-serial", "btn-ble"]) $(id).disabled = on;
   updateComposer();
+  wdConnected(on);
 }
 
 // ---------- events from the node ----------
@@ -2298,7 +2312,9 @@ function onEvent(ev) {
       if (mentionsMe(ev.text, state.myName)) notifyMention("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text);
       else { playIncoming("channel", "ch:" + ev.channel); pwaIncoming("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text); }
       break;
+    case "board": wd.board = ev.board; wdRefresh(); break;
     case "stats": {
+      wdOnStats(ev.items);
       // The firmware sends two frames (the first is full): merge by key.
       const fresh = ev.items.some(([k]) => k === 1);
       const m = new Map(fresh ? [] : (state.stats || []).map(([k, v]) => [k, v]));
@@ -2308,7 +2324,7 @@ function onEvent(ev) {
       state.stats = [...m.entries()].sort((a, b) => a[0] - b[0]);
     }
     noteStats(); updateStrip(); if (["status", "radio", "diag", "network"].includes(state.view) || (state.view === "experimental" && xp.tab === "battery")) renderChat(); break;
-    case "radio": state.radio = ev.cfg; if (state.view === "radio") renderChat(); break;
+    case "radio": state.radio = wd.radio = ev.cfg; if (state.view === "radio") renderChat(); else wdRefresh(); break;
     case "admins": state.admins = ev.list; if (state.view === "radio") renderChat(); break;
     case "blePin":
       state.ble = ev;
@@ -2476,6 +2492,7 @@ function onEvent(ev) {
       break;
     }
     case "trace": {
+      if (wd.pingReqs.delete(ev.req)) break;   // a war driving ping: only the answer on the air matters
       if (pingOnTrace(ev)) { state.traceReq.delete(ev.req); break; }
       const dest = state.traceReq.get(ev.req) || ev.dest; state.traceReq.delete(ev.req);
       if (state.traceAt?.[dest]) { (state.bbRtt ||= {})[dest] = Date.now() - state.traceAt[dest]; delete state.traceAt[dest]; if (state.view === "network") renderChat(); }
@@ -2486,9 +2503,10 @@ function onEvent(ev) {
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
-      if (ev.last) { state.neighbors = state.neighborsNext; if (state.view === "diag" || state.view === "network") renderChat(); }
+      if (ev.last) { state.neighbors = state.neighborsNext; wdOnNeighbours(state.neighbors); if (state.view === "diag" || state.view === "network") renderChat(); }
       break;
-    case "sharing": state.sharing = ev; if (state.view === "diag") renderChat(); break;
+    // A device that does not move reports its position once: share it as soon as the node's choice is known.
+    case "sharing": state.sharing = ev; devGpsShare(); if (state.view === "diag") renderChat(); break;
     case "call": onCallData(ev.from, ev.data); break;
     case "name": state.myName = ev.name; updateMe(); if (state.view === "diag") renderChat(); break;
     case "site": state.site = ev; if (state.view === "diag") renderChat(); break;
@@ -2514,6 +2532,614 @@ function onEvent(ev) {
     case "rangeState": case "rangeRx": case "rangeTx": case "power": rtOnEvent(ev); break;
     default: log("Unknown frame 0x" + ev.kind?.toString(16));
   }
+}
+
+// ---------- war driving: where the radio hears the network, shared as open data ----------
+// <war-driving>
+// The rules, without the page and the radio, so that tools/war_driving_test.mjs can check them. They are the ones of
+// the Android app (WarDrive.kt, Drive.kt, CarMap.kt); the wire format is in docs/reference/war-driving-api.md.
+const WD = {
+  SERVER: "https://nj01.dk.eu.maarse.dk",
+  FRESH_S: 15,                // a signal heard longer ago was heard somewhere else
+  FRESH_POSITION_MS: 10000,   // and an older position is not where it was heard
+  PING_MOVE_M: 200, PING_EVERY_MS: 30000, ASK_EVERY_MS: 5000, UPLOAD_EVERY_MS: 60000,
+  FIELD_M: 577.35, FIELD_POINTS: 10, APART_M: 100,
+  BATCH: 200, BODY_BYTES: 128 * 1024, NOTE_MAX: 60,
+  FIXED_ROLES: [1, 3],        // repeater and anchor: radios that stay put
+  ANTENNAS: [["builtin", "Built-in"], ["stick", "Stick antenna"], ["magnetic", "Magnetic mount"], ["outdoor", "Outdoor antenna"], ["other", "Other antenna"]],
+  PLACEMENTS: [["inside", "Inside the car"], ["roof", "On the roof"], ["outside", "Outside, elsewhere"], ["on_foot", "On foot or bicycle"]],
+  WARNING: "Everything measured from here on, including this starting point, is published for everyone to see, together with your radio and antenna. Anyone may use it for anything (CC0). Move away first if you do not want to start here.",
+  DELAY: "Others see it one hour after it is uploaded.",
+};
+
+// 32 hex characters, for a point or a trip.
+const wdNewId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
+function wdMetres(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+// The hexagon (pointed top, corner radius in metres) that holds a place: the arithmetic of CarMap.cells and hexAt,
+// so a place falls in the same cell on every platform. Each degree of latitude has its own grid.
+function wdCell(lat, lon, radius) {
+  const band = Math.floor(lat);
+  const x = lon * (111320 * Math.cos((band + 0.5) * Math.PI / 180)), y = lat * 110570;
+  const q = (Math.sqrt(3) / 3 * x - y / 3) / radius, r = 2 / 3 * y / radius;
+  let rq = Math.round(q), rr = Math.round(r);
+  const rs = Math.round(-q - r), dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - (-q - r));
+  if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+  return { band, q: rq + 0, r: rr + 0 };
+}
+
+// Thinning. [fields] holds what a trip has kept so far. True, and remembered, when a point here is to be kept: fewer
+// than 10 in the same 1 km field, and at least 100 m from each of them. The first measurements stay, not the best.
+function wdKeep(fields, lat, lon) {
+  const c = wdCell(lat, lon, WD.FIELD_M), key = c.band + ":" + c.q + ":" + c.r, kept = fields.get(key) || [];
+  if (kept.length >= WD.FIELD_POINTS || kept.some(p => wdMetres(p, { lat, lon }) < WD.APART_M)) return false;
+  kept.push({ lat, lon }); fields.set(key, kept);
+  return true;
+}
+
+// A node that stays put: a repeater or anchor that is not a person. A role that is not known does not count.
+const wdFixed = n => !!n && !n.person && WD.FIXED_ROLES.includes(n.role);
+
+// Those of the neighbours that are repeaters or anchors, with their full address. A person's radio is left out (it
+// would publish where that person is), and so is a prefix that more than one known address starts with.
+function wdFixedNeighbours(list, nodes, others = []) {
+  const known = new Set([...nodes.keys(), ...others]), found = [];
+  for (const n of list) {
+    if (!n.prefix || /^0+$/.test(n.prefix)) continue;
+    const match = [...known].filter(a => a.startsWith(n.prefix));
+    if (match.length === 1 && wdFixed(nodes.get(match[0]))) found.push({ ...n, addr: match[0] });
+  }
+  return found;
+}
+
+// What is recorded now: the strongest of those with a radio measurement from the last 15 s that is new since the last
+// call. [seen] remembers how many packets each had been heard with.
+function wdRecord(list, seen) {
+  const fresh = list.filter(n => n.rssi !== 0 && n.age <= WD.FRESH_S && seen.get(n.prefix) !== n.count);
+  for (const n of fresh) seen.set(n.prefix, n.count);
+  return fresh.reduce((best, n) => !best || n.snr > best.snr ? n : best, null);
+}
+
+// Where we are: the radio's GPS, otherwise the device's position if it may stand in. Nothing older than 10 s.
+function wdPosition(radio, device, useDevice, now) {
+  const fresh = p => !!p && now - p.at <= WD.FRESH_POSITION_MS && !!(p.lat || p.lon);
+  if (fresh(radio)) return { lat: radio.lat, lon: radio.lon, from: "radio", acc: null };
+  if (useDevice && fresh(device)) return { lat: device.lat, lon: device.lon, from: "device", acc: Number.isFinite(device.acc) && device.acc >= 0 ? device.acc : null };
+  return null;
+}
+
+const wdPingDue = (last, here) => !last || wdMetres(last, here) >= WD.PING_MOVE_M;
+
+// The nearest known repeater or anchor with a position, or null.
+function wdNearest(nodes, here) {
+  let best = null, far = Infinity;
+  for (const [addr, n] of nodes) {
+    if (!wdFixed(n) || !n.position || !(n.position.lat || n.position.lon)) continue;
+    const d = wdMetres(here, n.position);
+    if (d < far) { far = d; best = addr; }
+  }
+  return best;
+}
+
+// The equipment as entered: { equipment } or { error }.
+function wdEquipment(form) {
+  const known = (list, v) => list.some(([k]) => k === v);
+  if (!known(WD.ANTENNAS, form.antenna) || !known(WD.PLACEMENTS, form.placement)) return { error: "Choose an antenna and where it sits." };
+  const text = String(form.gain ?? "").trim().replace(",", "."), gain = text === "" ? null : Number(text);
+  if (gain !== null && !(/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(text) && gain >= -10 && gain <= 30)) return { error: "The gain must be a number from -10 to 30, or empty." };
+  return { equipment: { antenna: form.antenna, gain_dbi: gain, placement: form.placement, note: Array.from(String(form.note || "").trim()).slice(0, WD.NOTE_MAX).join("") } };
+}
+
+// One point as the server receives it, or null: without the radio's settings or the equipment nothing is made up.
+function wdPoint({ id, trip, t, at, node, snr, rssi, radio, equipment, board }) {
+  if (!at || !radio || !equipment || !/^[0-9a-f]{32}$/.test(node || "")) return null;
+  return { id, trip, t, lat: at.lat, lon: at.lon, pos: at.from, acc_m: at.acc, kind: "heard", node, snr, rssi,
+    radio: { freq_khz: Math.floor(radio.freq / 1000), bw_hz: radio.bw, sf: radio.sf, cr: radio.cr, tx_dbm: radio.power },
+    equipment: { board: board ?? null, antenna: equipment.antenna, gain_dbi: equipment.gain_dbi ?? null, placement: equipment.placement, note: equipment.note || "" },
+    app: "web" };
+}
+
+// The server address as entered, without a trailing slash; empty is the usual server. Null if it cannot be used.
+// Plain http only to this computer or a private network: on the internet the key could be read on the way.
+function wdServer(text) {
+  let s = String(text || "").trim();
+  if (!s) return WD.SERVER;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = "https://" + s;
+  let u; try { u = new URL(s); } catch { return null; }
+  if (u.username || u.password || u.search || u.hash) return null;
+  const local = /^(localhost|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\])$/.test(u.hostname);
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return null;
+  return (u.origin + u.pathname).replace(/\/+$/, "");
+}
+
+const wdNickOk = s => /^[\p{L}0-9 ._-]{3,20}$/u.test(s) && s === s.trim();
+
+// The first points that fit in one request: at most 200, and a body of at most 128 KB.
+function wdBatch(points, most = WD.BATCH) {
+  const size = s => new TextEncoder().encode(s).length, batch = [];
+  let bytes = size('{"points":[]}');
+  for (const p of points) {
+    bytes += size(JSON.stringify(p)) + (batch.length ? 1 : 0);
+    if (batch.length >= most || (batch.length && bytes > WD.BODY_BYTES)) break;
+    batch.push(p);
+  }
+  return batch;
+}
+
+async function wdRequest(fetcher, server, method, path, key, body) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (key) headers.Authorization = "Bearer " + key;
+  const signal = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+  const res = await fetcher(server + "/api/public/wardriving/" + path, { method, headers, credentials: "omit", redirect: "error", cache: "no-store", signal,
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  let json = null; try { json = await res.json(); } catch { /* not JSON */ }
+  return { status: res.status, json };
+}
+
+const wdFailure = (status, nick) => status === 409 ? "nickTaken" : status === 400 && nick ? "nickBad" : status === 401 ? "badKey" : status === 403 ? "blocked"
+  : status === 404 ? "off" : status === 429 ? "wait" : status === 507 ? "full" : "error";
+
+// Sends what is waiting. [queue] has all() and remove(ids); [account] is this server's { id, key, nick } or null.
+// A point leaves the queue only when the server lists it as accepted or refused.
+// Returns { state, status? } with state idle, done, offline, nickTaken, nickBad, badKey, blocked, off, wait, full or
+// error. [sent] is told how many points the server took.
+async function wdSync({ fetcher, server, queue, account, nick, saveAccount, refused, sent: taken = () => {} }) {
+  nick = nick || null;
+  let points = await queue.all();
+  if (!account && !points.length) return { state: "idle" };
+  try {
+    if (!account) {
+      if (nick && !wdNickOk(nick)) return { state: "nickBad" };
+      const r = await wdRequest(fetcher, server, "POST", "contributor", null, { nickname: nick });
+      if (r.status !== 200) return { state: wdFailure(r.status, nick), status: r.status };
+      if (!/^[0-9a-f]{64}$/i.test(r.json?.key || "")) return { state: "error", status: r.status };
+      account = { id: r.json.id, key: r.json.key, nick };
+      await saveAccount(account);
+    } else if ((account.nick || null) !== nick) {
+      if (nick && !wdNickOk(nick)) return { state: "nickBad" };
+      const r = await wdRequest(fetcher, server, "PATCH", "contributor", account.key, { nickname: nick });
+      if (r.status !== 200) return { state: wdFailure(r.status, nick), status: r.status };
+      account = { ...account, nick };
+      await saveAccount(account);
+    }
+    let most = WD.BATCH;
+    while (points.length) {
+      const batch = wdBatch(points, most);
+      const r = await wdRequest(fetcher, server, "POST", "points", account.key, { points: batch });
+      if (r.status === 413 && batch.length > 1) { most = Math.floor(batch.length / 2); continue; }
+      if (r.status !== 200) return { state: wdFailure(r.status), status: r.status };
+      if (!Array.isArray(r.json?.accepted) || !Array.isArray(r.json?.refused)) return { state: "error", status: r.status };
+      const sent = new Set(batch.map(p => p.id));
+      const bad = r.json.refused.filter(x => sent.has(x?.id));
+      const done = new Set([...r.json.accepted.filter(id => sent.has(id)), ...bad.map(x => x.id)]);
+      if (!done.size) return { state: "error", status: r.status };   // an answer that settles nothing
+      await queue.remove([...done]);
+      taken(done.size - bad.length);
+      if (bad.length) await refused(bad.map(x => String(x.reason || "")));
+      points = points.filter(p => !done.has(p.id));
+    }
+    return { state: "done" };
+  } catch (e) {
+    return { state: "offline", error: String(e?.message || e) };
+  }
+}
+
+// Deletes one trip, or everything when [trip] is null: first what is waiting here, then what the server has.
+async function wdDelete({ fetcher, server, queue, account, trip }) {
+  await queue.remove((await queue.all()).filter(p => !trip || p.trip === trip).map(p => p.id));
+  if (!account) return { state: "local" };
+  try {
+    const r = await wdRequest(fetcher, server, "DELETE", "mine" + (trip ? "?trip=" + encodeURIComponent(trip) : ""), account.key);
+    // A key the server does not know has nothing there to delete: it is to be forgotten.
+    if (r.status === 401) return { state: "done", forget: true, deleted: 0 };
+    if (r.status !== 200) return { state: wdFailure(r.status), status: r.status };
+    return { state: "done", deleted: +r.json?.deleted || 0 };
+  } catch (e) {
+    return { state: "offline", error: String(e?.message || e) };
+  }
+}
+// </war-driving>
+
+// The points waiting to be uploaded, in the browser's database so that they survive a reload. Without one (some
+// private windows) they are only held in memory, and the page says so.
+const wdQueue = (() => {
+  const mem = new Map();
+  let db = null, lost = false;
+  const open = () => db ||= new Promise(ok => {
+    const none = () => { lost = true; ok(null); };
+    try {
+      const q = indexedDB.open("maarse-wardriving", 1);
+      q.onupgradeneeded = () => q.result.createObjectStore("queue", { keyPath: "id" });
+      q.onsuccess = () => ok(q.result);
+      q.onerror = none;
+    } catch { none(); }
+  });
+  // [work] gets the object store; the result comes once the change is on disk.
+  const run = async (mode, work) => {
+    const d = await open();
+    return new Promise((ok, fail) => {
+      const tx = d.transaction("queue", mode), out = work(tx.objectStore("queue"));
+      tx.oncomplete = () => ok(out?.result);
+      tx.onerror = tx.onabort = () => fail(tx.error || new Error("the browser's database failed"));
+    });
+  };
+  return {
+    temporary: () => lost,
+    async add(p) { if (await open()) await run("readwrite", s => s.put(p)); else mem.set(p.id, p); },
+    async all() { return ((await open()) ? await run("readonly", s => s.getAll()) : [...mem.values()]).sort((a, b) => a.t - b.t); },
+    async count() { return (await open()) ? run("readonly", s => s.count()) : mem.size; },
+    async remove(ids) { if (await open()) await run("readwrite", s => { for (const id of ids) s.delete(id); }); else for (const id of ids) mem.delete(id); },
+  };
+})();
+
+const wd = {
+  active: false, trip: "", saved: 0, waiting: 0, seen: new Map(), fields: new Map(),
+  radio: null, board: null, boardAsked: 0, gps: null,   // what the radio said on this connection
+  ping: null, pinged: 0, pingReqs: new Set(), timer: null, uploader: null, wake: null, chain: Promise.resolve(),
+  upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
+};
+const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
+const wdServerNow = () => wdServer(store.get("wd-server", "")) || WD.SERVER;
+const wdAccounts = {};   // also in memory: a key the browser cannot keep must not make a new contributor each minute
+const wdAccount = server => store.get("wd-keys", {})[server] || wdAccounts[server] || null;
+function wdSaveAccount(server, account) {
+  const all = store.get("wd-keys", {});
+  if (account) { all[server] = account; wdAccounts[server] = account; } else { delete all[server]; delete wdAccounts[server]; }
+  store.set("wd-keys", all);
+}
+const wdHere = () => wdPosition(wd.gps, devGps.pos, devGpsOn(), Date.now());
+const wdFetch = (url, options) => fetch(url, options);
+// Uploading and deleting take turns, also between two tabs: a batch on its way must not bring deleted points back.
+function wdLocked(work) {
+  const run = () => navigator.locks ? navigator.locks.request("maarse-wardriving", work) : work();
+  const next = wd.chain.then(run);
+  wd.chain = next.catch(e => log("War driving: " + e.message));
+  return wd.chain;
+}
+async function wdCount() { try { wd.waiting = await wdQueue.count(); } catch (e) { log("War driving: " + e.message); } wdRefresh(); }
+
+// The texts of the Android app, where they fit.
+const WD_UPLOAD = {
+  offline: "No connection to the war driving server. The points are sent later.",
+  nickTaken: "That nickname is taken. Choose another, or leave it empty.",
+  nickBad: "A nickname is 3 to 20 letters, digits, spaces, - _ or .",
+  badKey: "The server no longer knows your key. \"Delete my data\" starts afresh.",
+  blocked: "The server has blocked this contributor.",
+  off: "This server does not receive war driving.",
+  wait: "The server asks to wait a little. The points are sent later.",
+  full: "The server's war driving storage is full.",
+  error: "The server did not answer as expected. The points are sent later.",
+};
+const WD_REFUSED = {
+  outside: "{0} points refused: outside Denmark",
+  signal: "{0} points refused: signal out of range",
+  time: "{0} points refused: too old, or the clock is wrong",
+  speed: "{0} points refused: moved faster than 250 km/h",
+  format: "{0} points refused: wrong format",
+};
+
+function wdUpload() {
+  return wdLocked(async () => {
+    const server = wdServerNow(), account = wdAccount(server);
+    if (!account && !(await wdQueue.count())) return wdCount();
+    wd.busy = true; wdRefresh();
+    try {
+      const r = await wdSync({ fetcher: wdFetch, server, queue: wdQueue, account, nick: store.get("wd-nick", ""),
+        saveAccount: a => wdSaveAccount(server, a),
+        sent: n => wd.sent += n,
+        refused: reasons => {
+          const all = store.get("wd-refused", {});
+          for (const x of reasons) { const k = Object.hasOwn(WD_REFUSED, x) ? x : "other"; all[k] = (all[k] || 0) + 1; }
+          store.set("wd-refused", all);
+        } });
+      wd.upload = WD_UPLOAD[r.state] || "";
+    } finally { wd.busy = false; await wdCount(); }
+  });
+}
+function wdUploadEveryMinute() {
+  clearInterval(wd.uploader);
+  wd.uploader = setInterval(wdUpload, WD.UPLOAD_EVERY_MS);
+}
+
+async function wdWake() {
+  if (!wd.active || !navigator.wakeLock || document.visibilityState !== "visible" || (wd.wake && !wd.wake.released)) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (wd.active) wd.wake = lock; else lock.release();
+  } catch { /* refused, for example on low battery */ }
+  wdRefresh();
+}
+document.addEventListener("visibilitychange", wdWake);
+
+// The radio boards by their number (maarse_crypto::ota::board), named as in the Android app.
+const WD_BOARDS = { 1: "XIAO nRF52840", 2: "WisMesh Tag", 3: "Heltec V4", 4: "XIAO ESP32-S3" };
+
+// Every 5 s while a trip runs. The status comes before the neighbours, so the radio's position is new when they arrive.
+async function wdTick() {
+  if (!wd.active || !wdRadioNode()) return;
+  try {
+    await transport.send(Cmd.getStats());
+    // The settings are asked again so that a change during the trip is seen; not while they are being edited.
+    if (!wd.radio || state.view !== "radio") await transport?.send(Cmd.getRadio());
+    if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
+    await transport?.send(Cmd.getNeighbors());
+    if (devGpsOn() && navigator.geolocation && !(devGps.pos && Date.now() - devGps.pos.at < WD.ASK_EVERY_MS))
+      navigator.geolocation.getCurrentPosition(devGpsFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 });
+  } catch (e) { log("War driving: " + e.message); }
+  wdRefresh();
+}
+
+// With ping on, ask the nearest repeater to answer once we have moved on: at most every 30 s and after 200 m.
+async function wdPing(here) {
+  const now = Date.now();
+  if (!store.get("wd-ping", false) || now - wd.pinged < WD.PING_EVERY_MS || !wdPingDue(wd.ping, here)) return;
+  const to = wdNearest(state.nodeInfo, here);
+  if (!to) return;
+  const req = state.nextReq++ & 0xffff;
+  wd.pinged = now; wd.ping = { lat: here.lat, lon: here.lon }; wd.pingReqs.add(req);
+  try { await transport.send(Cmd.traceRoute(req, to)); } catch (e) { log("War driving: " + e.message); }
+}
+
+// Called with every complete neighbour list from our own radio.
+async function wdOnNeighbours(list) {
+  if (!wd.active || !wdRadioNode()) return;
+  const at = wdHere();
+  if (!at) return;
+  wdPing(at);
+  const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()), wd.seen);
+  if (!best) return;
+  const point = wdPoint({ id: wdNewId(), trip: wd.trip, t: Date.now(), at, node: best.addr, snr: best.snr, rssi: best.rssi,
+    radio: wd.radio, equipment: store.get("wd-equipment", null), board: wd.board });
+  if (!point || !wdKeep(wd.fields, point.lat, point.lon)) return;
+  try { await wdQueue.add(point); }
+  catch (e) { log("War driving: " + e.message); return wdStop("The trip stopped: this browser could not save a point."); }
+  wd.saved++;
+  await wdCount();
+}
+
+// What the radio says about itself; only this connection's answers are used.
+function wdOnStats(items) {
+  const m = new Map(items);
+  if (m.has(1)) wd.gps = null;   // a new status: the position follows in a later part, only while there is a fix
+  const lat = m.get(116), lon = m.get(117);
+  if (lat !== undefined && lon !== undefined) wd.gps = lat || lon ? { lat: lat / 1e7, lon: lon / 1e7, at: Date.now() } : null;
+}
+function wdConnected(on) {
+  wd.radio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.pingReqs.clear();
+  if (wd.active && (!on || !wdRadioNode())) wdStop("The trip stopped: the connection to the radio ended.");
+  // A little later: the connection's own first questions go first (Bluetooth takes one write at a time).
+  if (on && state.view === "wardriving") setTimeout(wdAsk, 1500);
+  wdRefresh();
+}
+// What the page shows while no trip runs; none of this uses airtime.
+async function wdAsk() {
+  if (wd.active || state.view !== "wardriving" || !wdRadioNode()) return;
+  try {
+    await transport.send(Cmd.getStats());
+    await transport?.send(Cmd.getRadio());
+    if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
+  } catch (e) { log("War driving: " + e.message); }
+}
+setInterval(() => { if (state.view === "wardriving") { wdAsk(); wdRefresh(); } }, 10000);
+
+// Why a trip cannot start now, or "".
+function wdNotReady() {
+  if (!wdRadioNode()) return "War driving needs the radio as the node";
+  if (!store.get("wd-equipment", null)) return "Fill in your equipment before the first trip.";
+  return "";
+}
+async function wdStartPressed() {
+  if (wd.active) return wdStop("");
+  wd.problem = wdNotReady();
+  if (!wd.problem && devGpsOn() && !radioHasFix()) {
+    let denied = !navigator.geolocation;
+    try { denied ||= (await navigator.permissions.query({ name: "geolocation" })).state === "denied"; } catch { /* cannot ask */ }
+    if (denied) wd.problem = "War driving needs a position: allow location, or use a radio with GPS.";
+  }
+  wdRefresh();
+  // Every start shows the warning; only its Start button starts a trip.
+  if (wd.problem || !await uiDialog({ title: "War driving", text: WD.WARNING, more: WD.DELAY, ok: "Start", safe: true })) return;
+  if (wd.active) return;
+  if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
+  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), ping: null, pinged: 0, shareMessage: "" });
+  store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
+  devGpsApply();
+  wdWake();
+  wdUploadEveryMinute();
+  wd.timer = setInterval(wdTick, WD.ASK_EVERY_MS);
+  wdRefresh();
+  wdTick();
+}
+function wdHalt() {
+  wd.active = false;
+  clearInterval(wd.timer);
+  wd.wake?.release().catch(() => {}); wd.wake = null;
+}
+function wdStop(why) {
+  if (!wd.active) return;
+  wdHalt();
+  wd.problem = why;
+  if (why) log(why);
+  wdRefresh();
+  wdUploadEveryMinute();
+  wdUpload();
+}
+
+// Latest trip, everything, or nothing: "trip", "all" or null. Cancel has the focus.
+function wdAskDelete(hasTrip, running) {
+  return new Promise(res => {
+    const sc = el("div", { className: "scrim", style: "z-index:95", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
+    const done = v => { sc.remove(); document.removeEventListener("keydown", key, true); res(v); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
+    const choice = (label, v, className = "") => el("button", { type: "button", textContent: label, className, onclick: () => done(v) });
+    const cancel = choice("Cancel", null), latest = choice("Latest trip", "trip", "danger");
+    latest.disabled = !hasTrip;
+    d.append(el("h3", { textContent: "Delete my data" }),
+      el("p", { style: "margin:0", textContent: "Removes the points from this browser and from the server. Copies that others have downloaded remain." }),
+      el("p", { style: "margin:0", textContent: "Everything also removes your nickname." }),
+      ...(running ? [el("p", { style: "margin:0", textContent: "The running trip is stopped first." })] : []),
+      el("div", { className: "foot", style: "gap:8px;flex-wrap:wrap" }, cancel, latest, choice("Everything", "all", "danger")));
+    document.addEventListener("keydown", key, true);
+    sc.append(d); document.body.append(sc); cancel.focus();
+  });
+}
+async function wdDeletePressed() {
+  const last = store.get("wd-last-trip", ""), server = wdServerNow();
+  const what = await wdAskDelete(!!last, wd.active);
+  if (!what) return;
+  const trip = what === "all" ? null : last;
+  if (wd.active) wdHalt();
+  wd.shareMessage = "Deleting…"; wdRefresh();
+  await wdLocked(async () => {
+    const account = wdAccount(server);
+    const r = await wdDelete({ fetcher: wdFetch, server, queue: wdQueue, account, trip });
+    if (r.state === "done" || r.state === "local") {
+      if (!trip || store.get("wd-last-trip", "") === trip) store.set("wd-last-trip", "");
+      if (r.forget) wdSaveAccount(server, null);
+      if (!trip) {
+        // The server drops the nickname with the points; forget it here too, so it does not come back by itself.
+        store.set("wd-nick", ""); store.set("wd-refused", {});
+        if (account && !r.forget) wdSaveAccount(server, { ...account, nick: null });
+        const field = $("wd-nick"); if (field) field.value = "";
+      }
+      wd.shareMessage = "Deleted"; wd.upload = "";
+    } else wd.shareMessage = "The points waiting here are deleted, but the server did not delete its own. Try again later.";
+    await wdCount();
+  });
+}
+
+async function wdShowTop() {
+  try {
+    const r = await wdRequest(wdFetch, wdServerNow(), "GET", "top", null);
+    if (r.status !== 200 || !Array.isArray(r.json?.all)) throw new Error(String(r.status));
+    wd.top = r.json.all.slice(0, 20);
+    const box = $("wd-top-list");
+    box?.replaceChildren(...(wd.top.length ? wd.top.map((x, i) => el("p", { className: "cardnote", style: "margin:0", textContent: t("{0}. {1}: {2} cells").replace(/\{([012])\}/g, (_, k) => String([i + 1, x.nickname, +x.cells || 0][k])), translate: false }))
+      : [el("p", { className: "cardnote", style: "margin:0", textContent: "Nobody is on the top list yet." })]));
+  } catch {
+    $("wd-top-list")?.replaceChildren(el("p", { className: "cardnote", style: "margin:0", textContent: "The top list could not be read." }));
+  }
+}
+
+// Points left from an earlier visit are sent too.
+setTimeout(() => { wdCount(); wdUpload(); wdUploadEveryMinute(); }, 3000);
+
+// ---------- the War driving page ----------
+// Built once per visit and then only refreshed, so that a field being typed in stays as it is.
+function renderWarDriving(box) {
+  const note = (id, cls = "cardnote") => el("p", { id, className: cls, style: "margin:0" });
+  const text = s => el("p", { className: "cardnote", style: "margin:0", textContent: s });
+  const field = (label, input) => el("label", { style: "display:grid;gap:4px" }, el("span", { textContent: label }), input);
+  const check = (id, label, on, change) => {
+    const c = el("input", { type: "checkbox", id }); c.checked = on; c.onchange = () => change(c.checked);
+    return el("label", { style: "display:flex;gap:8px;align-items:center" }, c, el("span", { textContent: label }));
+  };
+  const card = (title, ...kids) => el("div", { className: "card" }, el("h4", { textContent: title }), ...kids);
+  const row = (...kids) => el("div", { className: "row" }, ...kids);
+  const button = (id, label, onclick, className = "") => el("button", { id, type: "button", textContent: label, onclick, className });
+
+  const trip = card("Trip", note("wd-away", "warn"),
+    row(button("wd-start", "Start war driving", () => wdStartPressed(), "primary")),
+    note("wd-problem", "cardnote wd-problem"), note("wd-counts", ""), note("wd-position"),
+    check("wd-ping", "Ping while war driving", store.get("wd-ping", false), on => store.set("wd-ping", on)),
+    text("Asks the nearest repeater to answer when you have moved on; uses airtime"),
+    check("wd-device", "Use this device's position when the radio has none", devGpsOn(), on => { store.set("device-gps", on); devGps.sent = 0; devGpsApply(); wdRefresh(); }),
+    note("wd-screen"));
+
+  const saved = store.get("wd-equipment", null) || {};
+  const select = (id, list, value) => {
+    const s = el("select", { id }, el("option", { value: "", textContent: "Choose…" }), ...list.map(([v, label]) => el("option", { value: v, textContent: label })));
+    s.value = value || ""; return s;
+  };
+  const antenna = select("wd-antenna", WD.ANTENNAS, saved.antenna), placement = select("wd-placement", WD.PLACEMENTS, saved.placement);
+  const gain = el("input", { id: "wd-gain", inputMode: "decimal", value: saved.gain_dbi ?? "" });
+  const about = el("input", { id: "wd-note", maxLength: WD.NOTE_MAX, value: saved.note || "" });
+  const equipment = card("Your equipment", field("Antenna", antenna), field("Where it sits", placement),
+    field("Antenna gain in dBi (empty if you don't know)", gain), field("Anything else about it (published)", about),
+    row(button("wd-save", "Save", () => {
+      const r = wdEquipment({ antenna: antenna.value, placement: placement.value, gain: gain.value, note: about.value });
+      if (r.equipment) { store.set("wd-equipment", r.equipment); wd.problem = ""; }
+      wd.message = r.error || "Saved"; wdRefresh();
+    })), note("wd-message"));
+
+  const radio = card("What the radio reports", note("wd-board", ""), note("wd-radio", ""), note("wd-repeaters"));
+
+  const server = el("input", { id: "wd-server", type: "url", value: wdServerNow(), spellcheck: false });
+  const nick = el("input", { id: "wd-nick", maxLength: 20, value: store.get("wd-nick", ""), autocomplete: "off" });
+  const sharing = card("Sharing", text("Others see your points one hour after they are uploaded."),
+    note("wd-waiting", ""), note("wd-upload", "cardnote wd-problem"), el("div", { id: "wd-refused" }),
+    row(button("wd-upload-now", "Upload now", () => { wdUpload(); })),
+    field("Nickname for the top list (empty: anonymous)", nick), field("War driving server", server),
+    row(button("wd-share-save", "Save", () => {
+      const url = wdServer(server.value), name = nick.value.trim();
+      if (!url) wd.shareMessage = "The server address must start with https://";
+      else if (name && !wdNickOk(name)) wd.shareMessage = WD_UPLOAD.nickBad;
+      else {
+        store.set("wd-server", url === WD.SERVER ? "" : url); store.set("wd-nick", name);
+        server.value = url; nick.value = name; wd.shareMessage = "Saved"; wd.upload = "";
+        $("wd-top-list").replaceChildren();
+        wdUpload();
+      }
+      wdRefresh();
+    })),
+    row(button("wd-copy", "Copy my war driving key", async () => {
+      const a = wdAccount(wdServerNow());
+      if (!a) wd.shareMessage = "There is no key yet. It is made at the first upload.";
+      else try { await navigator.clipboard.writeText(a.key); wd.shareMessage = "Copied"; }
+      catch { wd.shareMessage = "The key could not be copied."; }
+      wdRefresh();
+    })),
+    text("Paste it into the Denmark simulator to see your own points at once. Whoever has the key sees them too."),
+    text("They can also delete your points."),
+    row(button("wd-top", "Show the top list", () => { wdShowTop(); })), el("div", { id: "wd-top-list" }),
+    el("a", { id: "wd-map", href: "https://trixxor.github.io/maarse/denmark/#wardriving", target: "_blank", rel: "noopener", textContent: "Map and top list in the Denmark simulator" }),
+    row(button("wd-delete", "Delete my data", () => { wdDeletePressed(); }, "danger")),
+    note("wd-share-message"));
+
+  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", trip, equipment, radio, sharing);
+  page.id = "wd-page";
+  if (devGpsOn()) devGpsApply();
+  wdRefresh();
+  wdCount();
+  wdAsk();
+}
+
+function wdRefresh() {
+  chip("st-wd", wd.active ? `War driving · ${wd.saved} points` : null);
+  if (!$("wd-page")) return;
+  const set = (id, s) => { const e = $(id); if (e.textContent !== s && I18N.t(s) !== e.textContent) e.textContent = s; e.hidden = !s; };
+  const radioNode = wdRadioNode(), here = wdHere(), r = radioNode ? wd.radio : null;
+  set("wd-away", radioNode ? "" : transport ? "War driving is not available when connected to a maarse-host. Connect the radio to this computer over USB or Bluetooth."
+    : "War driving works only when the radio is connected to this computer over USB or Bluetooth.");
+  set("wd-start", wd.active ? "Stop war driving" : "Start war driving");
+  $("wd-start").disabled = !wd.active && !radioNode;
+  set("wd-problem", wd.problem);
+  set("wd-counts", wd.active || wd.saved ? `${wd.saved} points saved` : "");
+  set("wd-waiting", `${wd.waiting} points waiting to be uploaded, ${wd.sent} uploaded since the page was opened`);
+  $("wd-upload-now").disabled = wd.busy || !wd.waiting;
+  set("wd-position", !wd.active ? "" : !here ? "No position right now. A point needs a position at most 10 seconds old."
+    : here.from === "radio" ? "Position: the radio's GPS" : "Position: this device");
+  set("wd-upload", [wd.busy ? "Uploading…" : wd.upload, wdQueue.temporary() ? "This browser cannot keep waiting points: they are lost if the page is closed." : ""].filter(Boolean).join(" "));
+  const refused = Object.entries(store.get("wd-refused", {}));
+  const lines = refused.map(([k, n]) => (WD_REFUSED[k] || "{0} points refused by the server").replace("{0}", n));
+  if ($("wd-refused").dataset.lines !== lines.join("\n")) {
+    $("wd-refused").dataset.lines = lines.join("\n");
+    $("wd-refused").replaceChildren(...lines.map(s => el("p", { className: "cardnote", style: "margin:0", textContent: s })));
+  }
+  $("wd-refused").hidden = !lines.length;
+  set("wd-screen", !wd.active ? "" : wd.wake && !wd.wake.released ? "Keep this page open and in front: browsers pause pages in the background. The screen is kept on during the trip."
+    : "Keep this page open and in front: browsers pause pages in the background. This browser does not keep the screen on.");
+  set("wd-message", wd.message);
+  set("wd-board", !r ? "Nothing yet. Connect the radio to this computer." : wd.board === null ? "Board not reported" : WD_BOARDS[wd.board] || "Unknown board");
+  set("wd-radio", r ? `${(r.freq / 1e6).toFixed(3)} MHz · SF${r.sf} · ${(r.bw / 1e3).toFixed(1)} kHz · ${r.power} dBm` : "");
+  set("wd-repeaters", `${[...state.nodeInfo.values()].filter(wdFixed).length} repeaters and anchors known. Only they are counted.`);
+  set("wd-share-message", wd.shareMessage);
 }
 
 // ---------- connection ----------
@@ -2567,6 +3193,9 @@ async function connect(kind, quiet = false) {
     await transport.send(Cmd.getInfo());
     transport.send(Cmd.getName());
     await transport.send(Cmd.setTime());
+    // Where this device's position may stand in, watch from the start, not only once the map is opened. The status
+    // comes first: it says whether the radio has a position of its own.
+    if (devGpsOn()) { devGpsApply(); transport.send(Cmd.getStats()); transport.send(Cmd.getSite()); transport.send(Cmd.getSharing()); }
     // A node attached directly says whether it still has the factory Bluetooth code.
     if (kind !== "ws") await transport.send(Cmd.getBlePin());
   } catch (e) {
@@ -9017,6 +9646,8 @@ $("btn-radio").onclick = () => setView("radio");
 $("btn-range").onclick = () => { state.target = null; setView("range"); };
 $("btn-experimental").onclick = () => { state.target = null; setView("experimental"); };
 $("btn-firmware").onclick = () => setView("firmware");
+$("btn-wardriving").onclick = () => { state.target = null; setView("wardriving"); };
+$("st-wd").onclick = () => { state.target = null; openSettings("wardriving"); };
 $("btn-file").onclick = () => $("file").click();
 $("btn-voice").onclick = () => rec.on ? voiceStop() : voiceStart();
 $("file").onchange = async () => {
@@ -9293,7 +9924,7 @@ var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "cha
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
   range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
-  notifs: "settings", appearance: "settings", shortcuts: "settings" };
+  notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];
 const narrowScreen = () => window.matchMedia("(max-width: 760px)").matches;
 
@@ -10001,14 +10632,21 @@ const radioHasFix = () => { const a = statValue(116), b = statValue(117); return
 // Starts or stops watching, as chosen. While watching, our shared position follows (at most every 10 minutes).
 function devGpsApply() {
   if (devGpsOn() && devGps.watch === null && navigator.geolocation) {
-    devGps.watch = navigator.geolocation.watchPosition(
-      p => { devGps.pos = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() }; devGpsShare(); if (state.view === "map") paintMap(); },
+    devGps.watch = navigator.geolocation.watchPosition(devGpsFix,
       e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 10000 });
   } else if (!devGpsOn() && devGps.watch !== null) {
     navigator.geolocation.clearWatch(devGps.watch);
     devGps.watch = null; devGps.pos = null;
     if (state.view === "map") paintMap();
   }
+}
+// A fix counts from when it was made, not from when the browser handed it over: it may be an older one.
+function devGpsFix(p) {
+  if (!devGpsOn()) return;
+  const now = Date.now(), made = p.timestamp > 1e12 && p.timestamp < now ? p.timestamp : now;
+  devGps.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: made };
+  devGpsShare();
+  if (state.view === "map") paintMap();
 }
 function devGpsShare() {
   const sh = state.sharing, p = devGps.pos;
@@ -10031,7 +10669,7 @@ function mapPoints() {
   const glat = statValue(116), glon = statValue(117);
   // A GPS fix from the radio is exact: it wins over the rounded shared position.
   if (glat !== undefined && glon !== undefined && (glat || glon)) pts.push({ id: "me", name: "You (GPS)", kind: "Me", lat: glat / 1e7, lon: glon / 1e7, prec: 3 });
-  else if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) pts.push({ id: "me", name: "You (this device)", kind: "Me", lat: devGps.pos.lat, lon: devGps.pos.lon, prec: 3 });
+  else if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) pts.push({ id: "me", name: "You (this device)", kind: "Me", device: true, lat: devGps.pos.lat, lon: devGps.pos.lon, prec: 3 });
   else if (sh && sh.prec > 0 && (sh.lat || sh.lon)) pts.push({ id: "me", name: "You", kind: "Me", lat: sh.lat, lon: sh.lon, prec: sh.prec });
   for (const k of state.nodeInfo.values()) {
     if (!k.position) continue;
@@ -10129,7 +10767,7 @@ function paintMap() {
     else if (p.kind === "Backbone" || p.kind === "Repeater") shape = `<rect x="${X - r}" y="${Y - r}" width="${2 * r}" height="${2 * r}" rx="2" fill="var(--accent)"/>`;
     else if (p.kind === "Node") shape = `<circle cx="${X}" cy="${Y}" r="${r}" fill="var(--muted)"/>`;
     else shape = `<circle cx="${X}" cy="${Y}" r="${r}" fill="${personColour(p.id)}"/>`;
-    const lab = esc(p.name.replace(/^~/, "").slice(0, 16));
+    const lab = esc(p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16));
     s += `<g data-pt="${p.id}" style="cursor:pointer">${shape}${sel ? `<circle cx="${X}" cy="${Y}" r="13" class="ring"/>` : ""}<text x="${X + 10}" y="${Y + 4}" class="lb">${lab}</text></g>`;
   }
   c.innerHTML = s + "</svg>";
@@ -10144,7 +10782,7 @@ function paintMapList() {
   const q = state.mapQuery.trim().toLowerCase(), pts = mapPoints().filter(mapShown);
   paintMapChips();
   for (const p of pts) {
-    box.append(listRow({ glyph: initialOf(p.name), title: p.name, sub: p.kind === "Me" ? "Your shared position" : t(p.kind) + " · " + (p.hops == null ? "" : p.hops === 0 ? t("direct") : t(plural(p.hops, "hop"))),
+    box.append(listRow({ glyph: initialOf(p.kind === "Me" ? t("You") : p.name), title: p.kind === "Me" ? t(p.name) : p.name, sub: p.kind === "Me" ? t(p.device ? "This device's position" : "Your shared position") : t(p.kind) + " · " + (p.hops == null ? "" : p.hops === 0 ? t("direct") : t(plural(p.hops, "hop"))),
       active: state.mapSel === p.id, onClick: () => { state.mapSel = p.id; mapFocus(p); paintMap(); paintMapList(); paintMapCard(); } }));
   }
   const total = state.nodeInfo.size, drawn = mapPoints().filter(p => p.kind !== "Me").length;
@@ -10155,8 +10793,8 @@ function paintMapCard() {
   slot.replaceChildren();
   const p = state.mapSel && mapPoints().find(x => x.id === state.mapSel);
   if (!p) return;
-  const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.name) }),
-    el("div", { className: "grow" }, el("b", { textContent: p.name, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: p.kind === "Me" ? "Your shared position (" + PRECISION[p.prec] + ")" : p.kind + " · " + reachText(p.id) })),
+  const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.kind === "Me" ? t("You") : p.name) }),
+    el("div", { className: "grow" }, el("b", { textContent: p.kind === "Me" ? t(p.name) : p.name, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: p.device ? t("This device's position") : p.kind === "Me" ? "Your shared position (" + PRECISION[p.prec] + ")" : p.kind + " · " + reachText(p.id) })),
     (() => { const x = el("button", { className: "ghost icon", title: "Close", type: "button" }); x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>'; x.onclick = () => { state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); }; return x; })()));
   if (p.kind !== "Me") card.append(el("div", { className: "btnrow" }, dbtn("Message", () => messageNode({ net: "m", id: p.id, name: p.name }), "primary"), dbtn("Open", () => { openNode(p.id); })));
   card.append(el("div", { className: "muted", style: "font-size:12px", textContent: PRECISION[p.prec] + " · " + p.lat.toFixed(p.prec === 3 ? 4 : 2) + ", " + p.lon.toFixed(p.prec === 3 ? 4 : 2) }));
@@ -10294,7 +10932,7 @@ function mapFeatures() {
     let h = 0; for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const rad = p.prec === 1 ? 10000 : p.prec === 2 ? 1000 : 0;
     feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: {
-      id: p.id, lab: p.name.replace(/^~/, "").slice(0, 16), cat, sel: state.mapSel === p.id ? 1 : 0,
+      id: p.id, lab: p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16), cat, sel: state.mapSel === p.id ? 1 : 0,
       icon: cat === "sensor" ? "sq-sensor" : "sq-repeater", flag: sn ? (sn.alarm ? "ring-alarm" : snQuiet(sn) ? "ring-quiet" : "") : "",
       col: cat === "me" ? accent : cat === "unknown" ? muted : cat === "mc" ? mc : `hsl(${h % 360}, 45%, 48%)`,
       r0: rad ? rad / (78271.517 * Math.cos(p.lat * Math.PI / 180)) : 0 } });
@@ -10653,6 +11291,7 @@ function renderShellView(box) {
   if (v === "notifs") { renderNotifsPage(box); return true; }
   if (v === "appearance") { renderAppearancePage(box); return true; }
   if (v === "shortcuts") { renderShortcuts(box); return true; }
+  if (v === "wardriving") { renderWarDriving(box); return true; }
   return false;
 }
 

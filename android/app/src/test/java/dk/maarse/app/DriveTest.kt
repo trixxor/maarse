@@ -48,12 +48,19 @@ class DriveTest {
         assertEquals(-7, Drive.record(listOf(fresh.copy(snr = -7, count = 8)), seen, windowS = 15)?.snr)
     }
 
-    @Test fun theReportListsEverySpotWithItsQuality() {
-        val csv = Drive.report(listOf(History.Spot(0, 56_100000, 10_200000, 4), History.Spot(60_000, 56_200000, 10_300000, -14)), utc = java.util.TimeZone.getTimeZone("UTC"))
+    private fun point(t: Long, lat: Double, lon: Double, snr: Int) = WarDrive.Point(
+        "a".repeat(32), "b".repeat(32), t, lat, lon, PositionSource.From.RADIO, null, "c".repeat(32), snr, -90,
+        WarDrive.Radio(869_618, 62_500, 8, 5, 22),
+        WarDrive.Equipment(null, WarDrive.Antenna.STICK, null, WarDrive.Placement.ROOF, ""), "android test",
+    )
+
+    @Test fun theReportListsEveryPointWithItsQuality() {
+        val csv = Drive.report(listOf(point(0, 56.1, 10.2, 4), point(60_000, 56.2, 10.3, -14)), utc = java.util.TimeZone.getTimeZone("UTC"))
+        val node = "c".repeat(32)
         assertEquals(
-            "time,latitude,longitude,snr_db,quality\n" +
-                "1970-01-01 00:00:00,56.100000,10.200000,4,strong\n" +
-                "1970-01-01 00:01:00,56.200000,10.300000,-14,weak\n",
+            "time,latitude,longitude,snr_db,quality,rssi_dbm,node\n" +
+                "1970-01-01 00:00:00,56.100000,10.200000,4,strong,-90,$node\n" +
+                "1970-01-01 00:01:00,56.200000,10.300000,-14,weak,-90,$node\n",
             csv,
         )
     }

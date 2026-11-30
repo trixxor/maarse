@@ -1,0 +1,97 @@
+package dk.maarse.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The rules of war driving and the point as it is saved and, later, uploaded. */
+class WarDriveTest {
+    private fun neighbour(prefix: String) = Neighbor(1, prefix, snr = -3, rssi = -90, ageS = 2, count = 1)
+    private fun node(prefix: String, role: Int?, person: Boolean = false) =
+        NodeEntry(prefix + "0".repeat(32 - prefix.length), role = role, person = person)
+
+    @Test fun onlyRepeatersAndAnchorsThatAreNotPeopleCount() {
+        val nodes = listOf(
+            node("aaaaaaaa", 1), node("bbbbbbbb", 3), node("cccccccc", 2), node("dddddddd", 0),
+            node("eeeeeeee", null), node("ffffffff", 1, person = true),
+        )
+        val heard = listOf("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd", "eeeeeeee", "ffffffff", "99999999").map(::neighbour)
+        val counted = WarDrive.fixedNodes(heard, nodes)
+        assertEquals(listOf("aaaaaaaa", "bbbbbbbb"), counted.keys.map { it.prefix })
+        assertEquals(nodes[0].addr, counted.getValue(heard[0]))
+    }
+
+    @Test fun aPrefixThatTwoNodesShareCountsForNeither() {
+        // The neighbour list names a node only by the start of its address: with two of them it is a guess.
+        val nodes = listOf(node("aaaaaaaa", 1), NodeEntry("aaaaaaaa" + "1".repeat(24), role = 0, person = true))
+        assertTrue(WarDrive.fixedNodes(listOf(neighbour("aaaaaaaa")), nodes).isEmpty())
+    }
+
+    @Test fun pingOnlyAfterMoving200Metres() {
+        val here = CarMap.Geo(56.0, 10.0)
+        assertTrue(WarDrive.pingDue(null, here))
+        assertFalse(WarDrive.pingDue(here, CarMap.Geo(56.0 + 0.150 / 111.2, 10.0)))
+        assertTrue(WarDrive.pingDue(here, CarMap.Geo(56.0 + 0.210 / 111.2, 10.0)))
+    }
+
+    private val point = WarDrive.Point(
+        id = "a".repeat(32), trip = "b".repeat(32), t = 1_795_000_000_000, lat = 56.123456, lon = 10.654321,
+        from = PositionSource.From.PHONE, accM = 8.0, node = "c".repeat(32), snr = -4, rssi = -97,
+        radio = WarDrive.Radio(869_618, 62_500, 8, 5, 22),
+        equipment = WarDrive.Equipment(3, WarDrive.Antenna.MAGNETIC, 3.0, WarDrive.Placement.ROOF, "on the Berlingo"),
+        app = "android 0.5.0",
+    )
+
+    @Test fun aPointHasTheWireFormatAndSurvivesIt() {
+        val o = WarDrive.json(point)
+        assertEquals("device", o.getString("pos"))
+        assertEquals("heard", o.getString("kind"))
+        assertEquals(869_618L, o.getJSONObject("radio").getLong("freq_khz"))
+        assertEquals(22, o.getJSONObject("radio").getInt("tx_dbm"))
+        assertEquals("magnetic", o.getJSONObject("equipment").getString("antenna"))
+        assertEquals("roof", o.getJSONObject("equipment").getString("placement"))
+        assertEquals(3.0, o.getJSONObject("equipment").getDouble("gain_dbi"), 0.0)
+        assertEquals(point, WarDrive.parse(org.json.JSONObject(o.toString())))
+        // What is not known is null, not left out and not zero.
+        val bare = point.copy(accM = null, from = PositionSource.From.RADIO, equipment = point.equipment.copy(board = null, gainDbi = null, note = ""))
+        val b = WarDrive.json(bare)
+        assertTrue(b.isNull("acc_m"))
+        assertTrue(b.getJSONObject("equipment").isNull("board"))
+        assertTrue(b.getJSONObject("equipment").isNull("gain_dbi"))
+        assertEquals("radio", b.getString("pos"))
+        assertEquals(bare, WarDrive.parse(org.json.JSONObject(b.toString())))
+        assertNull(WarDrive.parse(org.json.JSONObject("{\"id\":\"x\"}")))
+    }
+
+    @Test fun theRadiosBoardAnswerIsRead() {
+        // 0x9b | board (u16, little endian): 3 = Heltec V4; the command is 0x1b with no body.
+        assertEquals(Ev.Board(3), decodeEvent(byteArrayOf(0x9b.toByte(), 3, 0)))
+        org.junit.Assert.assertArrayEquals(byteArrayOf(1, 0, 0x1b), Cmd.otaStatus())
+    }
+
+    @Test fun atMostTenPointsInAFieldOf1KmAndAHundredMetresApart() {
+        // The middle of a 1 km field, so that the points below stay inside it.
+        val middle = CarMap.cells(listOf(History.Spot(0, 56_100000, 10_200000, 0)), WarDrive.FIELD_RADIUS_M).single().centre
+        fun north(metres: Double) = CarMap.Geo(middle.lat + metres / 110_570.0, middle.lon)
+        fun east(metres: Double) = CarMap.Geo(middle.lat, middle.lon + metres / (111_320.0 * Math.cos(Math.toRadians(middle.lat))))
+        assertTrue(WarDrive.keep(middle, emptyList()))
+        assertFalse(WarDrive.keep(north(90.0), listOf(middle)))
+        assertTrue(WarDrive.keep(north(110.0), listOf(middle)))
+        // Ten spread over the field, 110 m apart: the eleventh is left out, wherever in the field it is.
+        val ten = (-2..2).flatMap { listOf(east(it * 110.0), CarMap.Geo(north(220.0).lat, east(it * 110.0).lon)) }
+        assertEquals(10, ten.size)
+        ten.forEachIndexed { i, p -> assertTrue("point $i", WarDrive.keep(p, ten.take(i))) }
+        assertFalse(WarDrive.keep(north(-220.0), ten))
+        // The next field has its own ten.
+        assertTrue(WarDrive.keep(north(1500.0), ten))
+    }
+
+    @Test fun idsAre32HexAndDiffer() {
+        val a = WarDrive.newId()
+        assertTrue(a.matches(Regex("[0-9a-f]{32}")))
+        assertNotEquals(a, WarDrive.newId())
+    }
+}

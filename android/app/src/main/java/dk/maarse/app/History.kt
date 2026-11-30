@@ -35,6 +35,8 @@ object History {
     private var lastPower = 0L
     private var lastLinks = 0L
     private var lastTrim = 0L
+    /** Packet counts already used for a coverage spot, so one packet gives one spot. */
+    private val spotSeen = HashMap<String, Int>()
 
     /** Keep history at all (Experimental > Keep history). On by default. */
     var keep: Boolean
@@ -59,7 +61,7 @@ object History {
             if (f.size < 6) null else Power(f[0].toLong(), f[1].toIntOrNull(), f[2].toIntOrNull(), f[3].toIntOrNull(), f[4].toIntOrNull(), f[5] == "1")
         }.filter { it.t >= cut }
         links.value = read("history-links.txt") { f -> if (f.size < 4) null else Link(f[0].toLong(), f[1], f[2].toInt(), f[3].toInt()) }.filter { it.t >= cut }
-        spots.value = read("history-spots.txt") { f -> if (f.size < 4) null else Spot(f[0].toLong(), f[1].toInt(), f[2].toInt(), f[3].toInt()) }.filter { it.t >= cut }
+        spots.value = read("history-spots-v2.txt") { f -> if (f.size < 4) null else Spot(f[0].toLong(), f[1].toInt(), f[2].toInt(), f[3].toInt()) }.filter { it.t >= cut }
         rewrite()
     }
 
@@ -70,7 +72,7 @@ object History {
         runCatching {
             file("history-power.txt").writeText(power.value.joinToString("") { "${it.t},${it.pct ?: ""},${it.mv ?: ""},${it.tempDc ?: ""},${it.noise ?: ""},${if (it.ext) 1 else 0}\n" })
             file("history-links.txt").writeText(links.value.joinToString("") { "${it.t},${it.prefix},${it.snr},${it.rssi}\n" })
-            file("history-spots.txt").writeText(spots.value.joinToString("") { "${it.t},${it.latE6},${it.lonE6},${it.snr}\n" })
+            file("history-spots-v2.txt").writeText(spots.value.joinToString("") { "${it.t},${it.latE6},${it.lonE6},${it.snr}\n" })
         }
     }
 
@@ -111,15 +113,18 @@ object History {
         val add = list.map { Link(now, it.prefix, it.snr, it.rssi) }
         links.value = links.value + add
         runCatching { file("history-links.txt").appendText(add.joinToString("") { "${it.t},${it.prefix},${it.snr},${it.rssi}\n" }) }
-        // The coverage layer: where we are, and the best signal heard here.
+        // The war driving layer: where we are, and the best signal the radio heard just now from a repeater or
+        // anchor. The rest of the list was heard earlier, perhaps far from here, over the internet, or is a person.
+        if (!CarMap.coverageTrusted(Node.prefs.mode)) return
         location()?.let { (lat, lon) ->
-            val best = list.maxOf { it.snr }
-            val s = Spot(now, (lat * 1e6).toInt(), (lon * 1e6).toInt(), best)
+            val fixed = WarDrive.fixedNodes(list, Node.nodes.value.values).keys.toList()
+            val best = Drive.record(fixed, spotSeen, Drive.FRESH_S) ?: return@let
+            val s = Spot(now, (lat * 1e6).toInt(), (lon * 1e6).toInt(), best.snr)
             val last = spots.value.lastOrNull()
             // One spot per ~25 m at most, or when nothing was saved for 10 minutes.
             if (last == null || now - last.t > 600_000 || distanceM(last.latE6 / 1e6, last.lonE6 / 1e6, lat, lon) > 25) {
                 spots.value = spots.value + s
-                runCatching { file("history-spots.txt").appendText("${s.t},${s.latE6},${s.lonE6},${s.snr}\n") }
+                runCatching { file("history-spots-v2.txt").appendText("${s.t},${s.latE6},${s.lonE6},${s.snr}\n") }
             }
         }
     }
@@ -128,13 +133,13 @@ object History {
     fun add(s: Spot) {
         if (!::app.isInitialized) return
         spots.value = spots.value + s
-        runCatching { file("history-spots.txt").appendText("${s.t},${s.latE6},${s.lonE6},${s.snr}\n") }
+        runCatching { file("history-spots-v2.txt").appendText("${s.t},${s.latE6},${s.lonE6},${s.snr}\n") }
         trimIfDue(s.t)
     }
 
     /**
-     * Where we are: the radio's GPS, otherwise the phone's (if the person allows it) when a fix is known and recent
-     * (2 minutes). Null without either.
+     * Where we are: the radio's GPS, otherwise the phone's (if the person allows it) when a fix is known and fresh
+     * (see [Drive.FRESH_POSITION_S]). Null without either.
      */
     private fun location(): Pair<Double, Double>? {
         PositionSource.radio(Node.stats.value)?.let { return it.lat to it.lon }
@@ -143,7 +148,7 @@ object History {
             app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
         val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val l = lm.getProviders(true).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time } ?: return null
-        if (System.currentTimeMillis() - l.time > 120_000) return null
+        if (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos > Drive.FRESH_POSITION_S * 1_000_000_000) return null
         return l.latitude to l.longitude
     }
 

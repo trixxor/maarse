@@ -64,6 +64,8 @@ object Node : LinkListener {
 
     fun clearSweeps() = synchronized(sweeps) { sweepDropped = 0; sweeps.value = emptyList() }
     val radio = MutableStateFlow<RadioCfg?>(null)
+    /** The attached radio's board, if it has said so. */
+    val board = MutableStateFlow<Int?>(null)
     val regions = MutableStateFlow<Ev.Regions?>(null)
     /** The connected node's administrators; null until it has answered, so another node's list is never saved to it. */
     val admins = MutableStateFlow<List<String>?>(null)
@@ -115,6 +117,7 @@ object Node : LinkListener {
         db = Db(app)
         prefs = Prefs(app)
         History.init(app)
+        main.post { WarSync.due(app) }
         OfflineMap.init(app)
         SweepStore.init(app)
         nicknames.value = prefs.nicknames
@@ -190,6 +193,8 @@ object Node : LinkListener {
         link?.let { link = null; it.close() }
         stats.update { PositionSource.forget(it) }
         gps.value = null
+        radio.value = null
+        board.value = null
         me.value = null
         admins.value = null
         blePin.value = null
@@ -282,6 +287,7 @@ object Node : LinkListener {
         link.send(Cmd.getSite())
         // Only a radio has radio settings (a host answers with an error).
         if (prefs.mode == Mode.BLE) link.send(Cmd.getRadio())
+        if (prefs.mode == Mode.BLE) link.send(Cmd.otaStatus())
         // A radio says whether it still has the factory Bluetooth code.
         if (prefs.mode == Mode.BLE) link.send(Cmd.getBlePin())
         person.value = null
@@ -301,6 +307,8 @@ object Node : LinkListener {
         this.link = null
         stats.update { PositionSource.forget(it) }
         gps.value = null
+        radio.value = null
+        board.value = null
         me.value = null
         admins.value = null
         blePin.value = null
@@ -319,6 +327,7 @@ object Node : LinkListener {
             send(Cmd.getStats())
             if (fastPoll || History.wantsNeighbours()) send(Cmd.getNeighbors())
             updateOffline()
+            WarSync.due(app)
             if (System.currentTimeMillis() - lastPosition > 10 * 60_000) updatePosition()
             main.postDelayed(this, if (fastPoll) 5000 else 15_000)
         }
@@ -1198,6 +1207,7 @@ object Node : LinkListener {
             is Ev.DhtLine -> DhtCheck.onLine(ev)
             is Ev.RemoteReply -> (ev.inner as? Ev.SweepRecState)?.let { RadioRec.onState(ev.from, it) } ?: run { if (!Crawl.onReply(ev.from, ev.inner)) RemoteAdmin.onReply(ev.from, ev.inner) }
             is Ev.Radio -> radio.value = ev.cfg
+            is Ev.Board -> board.value = ev.board
             is Ev.Regions -> regions.value = ev
             is Ev.Admins -> admins.value = ev.list
             is Ev.BlePin -> {

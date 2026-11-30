@@ -63,7 +63,7 @@ await cdp("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage
 // ---- what is measured, in the page ----
 const AUDIT = `(() => {
   const nm = (e) => e.id ? "#" + e.id : (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\\s+/)[0] : e.tagName.toLowerCase());
-  const POPOVER = ["#rw-card", "#cv-card"], DROPDOWN = ["#ov-sound"], WINDOW = ["#ov-pkt", "#ov-chan"], CONTROL = [".leaflet-control-attribution", ".leaflet-control-zoom"], MENU = [".pop"], BAR = ["#tl", "#ov-tl"];
+  const POPOVER = ["#rw-card", "#cv-card", "#wd-card"], DROPDOWN = ["#ov-sound"], WINDOW = ["#ov-pkt", "#ov-chan"], CONTROL = [".leaflet-control-attribution", ".leaflet-control-zoom"], MENU = [".pop"], BAR = ["#tl", "#ov-tl"];
   // A panel is something floating that has a face: a background, a border or a shadow. Empty,
   // transparent layers (the phone layer, the dock, the toast area) are not panels; what is in them is.
   const hasFace = (cs) => {
@@ -99,7 +99,7 @@ const AUDIT = `(() => {
     if (r.left < -2 || r.top < -2 || r.right > innerWidth + 2 || r.bottom > innerHeight + 2) issues.push(nm(e) + " reaches outside the window");
     const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 8, r.top + 8], [r.right - 8, r.top + 8], [r.left + 8, r.bottom - 8], [r.right - 8, r.bottom - 8]];
     const covered = new Set();
-    for (const [x, y] of pts) { if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue; const t = document.elementFromPoint(x, y); if (t && !e.contains(t) && !t.contains(e) && !t.closest(".pop, #ov-sound") && !(is(e, WINDOW) && t.closest("#rw-card, #cv-card"))) covered.add(nm(t)); }
+    for (const [x, y] of pts) { if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue; const t = document.elementFromPoint(x, y); if (t && !e.contains(t) && !t.contains(e) && !t.closest(".pop, #ov-sound") && !(is(e, WINDOW) && t.closest("#rw-card, #cv-card, #wd-card"))) covered.add(nm(t)); }
     if (covered.size) issues.push(nm(e) + " is partly covered by " + [...covered].join(", "));
   }
   return { visible: top.map(nm), issues };
@@ -142,6 +142,7 @@ const REAL_STATES = [
   ["Real network: Servers card", click('#ov-wins [data-act="servers"]'), "#rw-card"],
   ["Real network: Coverage without data (the Servers card explains)", click('#ov-wins [data-act="coverage"]'), "#rw-card"],
   ["Real network: Coverage card", `(() => { document.querySelector('#ov-wins [data-act="coverage"]').click(); DKCoverage.setSites([{ lat: 56.2, lon: 10.2, h: 15, gain: 6, name: "test" }]); return true; })()`, "#cv-card"],
+  ["Real network: War driving card", click('#ov-wins [data-act="wardriving"]'), "#wd-card"],
   ["Real network: sound panel", click("#ov-snd"), "#ov-sound"],
   ["Real network: 3 h back", `DKOverview.setView(Date.now() - 3 * 3600000)`],
   ["Real network: 3 h back, Packets", click('#ov-wins [data-win="packets"]')],

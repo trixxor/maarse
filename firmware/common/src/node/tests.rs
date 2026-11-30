@@ -283,6 +283,11 @@ fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     assert!(air.acked(air.sent(5).unwrap()));
 
     restart_scenario(&mut air);
+    #[cfg(feature = "sensor")]
+    {
+        a_modem_keeps_reading_its_sensor();
+        a_sleeping_sensor_node_wakes_its_radio_in_modem_mode();
+    }
 }
 
 /// The second node restarts (it keeps its identity and contacts, not its
@@ -310,4 +315,45 @@ fn restart_scenario(air: &mut Air) {
         arrived += usize::from(air.shown(1, words.as_bytes()) > 0);
     }
     assert!(arrived >= 3, "only {arrived} of 4 arrived after the restart");
+}
+
+#[cfg(feature = "sensor")]
+fn a_modem_keeps_reading_its_sensor() {
+    let n = node();
+    n.test_sleep();
+    n.on_frame(heapless::Vec::from_slice(&[0x41]).unwrap());
+    crate::bus::SENSE_REQ.reset();
+    let mut read = false;
+    for _ in 0..120 {
+        MockDriver::get().advance(Duration::from_secs(1));
+        if Instant::now() >= n.next_deadline() {
+            n.on_timer();
+        }
+        read |= crate::bus::SENSE_REQ.try_take().is_some();
+    }
+    assert!(read, "the sensor was not read in modem mode");
+}
+
+#[cfg(feature = "sensor")]
+fn a_sleeping_sensor_node_wakes_its_radio_in_modem_mode() {
+    for modem in [false, true] {
+        let n = node();
+        n.test_sleep();
+        crate::bus::RADIO_SLEEP.reset();
+        if modem {
+            n.on_frame(heapless::Vec::from_slice(&[0x41]).unwrap());
+        }
+        let mut woke = None;
+        for s in 0..3600 {
+            MockDriver::get().advance(Duration::from_secs(1));
+            if Instant::now() >= n.next_deadline() {
+                n.on_timer();
+            }
+            if crate::bus::RADIO_SLEEP.try_take() == Some(false) {
+                woke = Some(s);
+                break;
+            }
+        }
+        assert!(woke.is_some(), "modem {modem}: the radio stays asleep");
+    }
 }

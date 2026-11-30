@@ -591,6 +591,48 @@ only choose a new one: no messages, settings or administrators. USB works as bef
   radio loop hangs on purpose. Not yet tested: the larger Bluetooth notifications, the Heltec display, the restart after a
   panic on nRF52840, an over-the-air update with the watchdog running, sensor sleep, and Wi-Fi.
 
+## Firmware: smaller nRF52840 image (2026-11-29, not released)
+
+Applies to the next firmware after 0.9.14, WisMesh Tag and XIAO nRF52840 only; the ESP32-S3 builds do not use the
+changed settings or code. **Built and measured on a PC; not yet tested on hardware.**
+
+- **Why:** the XIAO image had under 1 KB left of the 397,312 byte app area (396,544 to 396,800 bytes, depending on the
+  build folder), so further fixes did not fit.
+- **No change** to features, protocol, stored settings, Bluetooth pairings or over-the-air updates.
+- **Compiler:** inline threshold 10 instead of 5 (`firmware/nrf/.cargo/config.toml`). A build that sets the `RUSTFLAGS`
+  environment variable replaces these flags and gets a larger image.
+- **Bluetooth library** (`firmware/vendor/trouble-host`): the pairing code for the central role is no longer built in.
+  A radio only accepts connections, so it never takes that role. The pairing code's random generator is ChaCha20
+  instead of ChaCha12, still seeded from the Bluetooth controller at every start.
+- **To check on hardware:** pairing a new phone with the code, reconnecting with a stored pairing after a restart, a
+  wrong code, and an over-the-air update, on both nRF52840 boards.
+
+## Firmware: settings survive a power cut (2026-11-29, not released)
+
+Applies to the next firmware after 0.9.14, all boards. Tested with simulated flash on a PC; **not yet tested on hardware**.
+
+- **Before:** every save erased the only settings page and wrote it again. A power cut in between could leave the node
+  without its identity, and it then made a new one: a new address, no administrators, no mail keys.
+- **Now:** the settings are written first to a spare sector (nRF52840 `0xEF000`, ESP32-S3 `0x216000`) with a checksum and a
+  "pending" mark, then to the settings page, which is read back before the mark is cleared. After a power cut the node has the
+  old settings or the new ones, never a mix (`firmware/common/src/storage.rs`). The same covers identity, radio settings,
+  administrators, role, regions, name, Wi-Fi, Bluetooth pairing, mail keys and remote command counters. A save now erases two
+  sectors instead of one.
+- **Damaged settings page.** A page that holds radio settings, administrators, remote command counters or mail keys but no
+  identity (and no usable spare sector), or that cannot be read, is not overwritten: the node runs with a temporary identity
+  that changes at every restart and cannot save settings until the identity is set again from the web client (which replaces
+  the page; the Android app cannot do this, and the node logs nothing about it). A damaged page that holds only other
+  settings (such as name or Wi-Fi) is given a new identity.
+- **Update from older firmware.** Nothing is converted: the settings page keeps its format, and the spare sector is filled by
+  the first save. Identity and settings are kept.
+- **Downgrade.** Older firmware reads the same settings page and ignores the spare sector, so identity and settings are kept
+  (and the old risk returns). After upgrading again, what the older firmware saved applies. One exception: if power was cut in
+  the middle of a save, start the new firmware once before downgrading. The spare sector keeps a second copy of the identity
+  key and mail keys; older firmware does not update that copy, so it can hold older mail keys until the next save by the new
+  firmware. "Erase the whole flash" removes both.
+- **Not covered:** the sensor sector (recipe, owners, state, replay guard), the known contacts sector and the compaction of
+  the radio's mailbox are still erased and rewritten in place; a power cut during those writes can lose their contents.
+
 ## Plain status, node types and MeshCore in the node list (2026-11-27)
 
 - **Status in everyday words.** The web client's Status page and the Android Mesh page lead with the radio's battery and a card **In short**
@@ -1175,9 +1217,9 @@ feed is disabled.
 - **nRF52840:** compiled for both boards (about 270 KB flash, 95 KB RAM). Bluetooth (Nordic UART) is included.
   - WisMesh Tag: app at 0x26000 (S140 v6).
   - XIAO: app at 0x27000 (S140 v7).
-  - Flash placement: app at most up to 0x88000, staging area for updates 0x88000–0xE8FFF, OTA meta page 0xE9000, mailbox at 0xEA000–0xEBFFF, settings at 0xEC000 (see "Firmware updates").
+  - Flash placement: app at most up to 0x88000, staging area for updates 0x88000–0xE8FFF, OTA meta page 0xE9000, mailbox at 0xEA000–0xEBFFF, settings at 0xEC000 with their spare sector at 0xEF000 (see "Firmware updates").
 - **ESP32-S3:** built for both boards with Espressif's Xtensa toolchain (about 550 KB app on the Heltec V4, of which about 220 KB for Bluetooth; the app partition is 2 MB). `--features check-esp32c6` still type-checks the code against the ESP32-C6.
-  - Settings and mailbox are in the partition `maarse` at 0x210000 (see `firmware/esp/partitions.csv`). The app is in `ota_0`/`ota_1` (see "Firmware updates").
+  - Settings (with their spare sector at 0x216000) and mailbox are in the partition `maarse` at 0x210000 (see `firmware/esp/partitions.csv`). The app is in `ota_0`/`ota_1` (see "Firmware updates").
   - Heltec V4: the default transmit power is 10 dBm, because the PA adds about 7–10 dB on top. The PA control (GPIO7/2/46) follows Meshtastic for the GC1109 version. If your board has the KCT8103L (newer V4), the control may need adjusting.
   - Bluetooth (Nordic UART) is included: esp-radio's BLE controller with TrouBLE as host, the same GATT service, frames and name (`Maarse-xxxx`) as on nRF. The controller uses a 72 KB heap (esp-alloc). Not tried on hardware, especially not the interplay with LoRa and USB.
 - **Missing:** files over LoRa on firmware and segmented paths over 12 hops.
@@ -1244,6 +1286,7 @@ All four can be sent via `Remote` (0x0c) to a node you are an administrator of; 
 0x00000  MBR            0x26000/0x27000  app (at most to 0x87FFF)  0xE9000  OTA meta page
 0x01000  S140           0x88000          staging (388 KB)           0xEA000  mailbox
                                                                     0xEC000  settings
+                                                                    0xEF000  settings, spare sector
                                                                     0xF4000  bootloader (never touched)
 ```
 
@@ -1274,6 +1317,7 @@ Every extra hop repeats all of it. **Original recommendation:** update neighbour
 6. ~~Remote update over LoRa~~ (shelved).
 7. ESP32-S3: the first USB flash with the new partition table keeps the identity; OTA to `ota_1`, then `ota_0`; an invalid image in the other partition makes the bootloader start the old one.
 8. Bluetooth/LoRa keep running during flash writes (the staging area is written while the radio is active).
+9. Settings survive a power cut: update from 0.9.14 keeps identity and settings; cutting power during repeated saves never gives a new identity; a downgrade and upgrade keep it too.
 
 **Rescue if something goes wrong:** nRF52840: double press on reset → the USB drive appears → drag `dist/maarse-<board>.uf2` over (the bootloader is never touched). ESP32-S3: hold BOOT down, press RESET, and flash with `espflash flash --erase-parts otadata --partition-table firmware/esp/partitions.csv <elf>` (or `esptool.py write_flash 0x0 dist/maarse-<board>.bin`).
 

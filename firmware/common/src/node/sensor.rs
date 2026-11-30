@@ -811,6 +811,10 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
 
     /// Sends what is waiting to the owners, once per message in flight.
     fn sensor_send_all(&mut self) {
+        // As the host's modem the node sends nothing of its own; what waits is sent afterwards.
+        if self.host_routes() {
+            return;
+        }
         let now_s = mono_s();
         for slot in 0..4usize {
             if self.sensor.owners[slot].is_none() {
@@ -967,7 +971,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let wants_sleep = self.sensor.engine.as_ref().is_some_and(|e| e.recipe().flags & sensor::FLAG_SLEEP != 0);
         let on_usb = crate::power::EXT_POWER.load(Relaxed) == 1;
         let secs = self.sensor.next_cycle.saturating_duration_since(now).as_secs();
-        if wants_sleep && !on_usb && !self.client_present() && secs >= MIN_SLEEP_S && now >= self.sensor.grace_until {
+        if wants_sleep && !on_usb && !self.host_routes() && !self.client_present() && secs >= MIN_SLEEP_S && now >= self.sensor.grace_until {
             self.sensor_save();
             let pins = self.sensor.engine.as_ref().map(|e| e.recipe().wake_pins()).unwrap_or_default();
             bus::WAKE_PINS.lock(|w| *w.borrow_mut() = pins);
@@ -976,5 +980,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             bus::SLEEP_REQ.signal(secs as u32);
             log("Sensor: sleeping");
         }
+    }
+}
+
+#[cfg(all(test, feature = "sensor"))]
+impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
+    pub(super) fn test_sleep(&mut self) {
+        self.sensor.engine = Some(Engine::new(Default::default()));
+        self.sensor.sleeping = true;
+        self.sensor.next_cycle = Instant::now() + Duration::from_secs(60);
     }
 }

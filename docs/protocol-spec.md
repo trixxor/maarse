@@ -1826,6 +1826,25 @@ not receive packets.
 Modem mode frame `0x42` (host to radio, one byte, no content): a message arrived at the
 host; a board with a buzzer beeps. It does not end modem mode. Boards without a buzzer ignore it.
 
+While in modem mode (USB, Bluetooth or Wi-Fi) the radio sends only what the host gives it: no
+hellos, announces, path searches, resends or mail checks of its own. An announce already being
+prepared and packets already queued when modem mode begins still go out. A USB or Bluetooth modem
+with a sensor setup keeps reading it and running its rules, sends nothing for it and does not sleep.
+(Working copy after 0.9.14; before, only a Wi-Fi modem was quiet.)
+
+Sending and receiving (working copy after 0.9.14, in modem and node mode): the radio stays in
+receive mode while packets are queued for sending. A packet that is due waits while another one is
+being received, from its detected preamble for at most the airtime of a 255-byte packet plus
+100 ms, and never longer than twice that past its due time. A packet that waited for a reception
+then goes at a random moment within 400 ms after it, so that the received packet can call it off
+and waiting nodes do not all start at once. Before, queueing a packet could cut off the reception in
+progress. A channel check that fails now counts as busy (three times, then the
+packet is sent anyway), the wait between tries on a busy channel grows to at most 4 s, and a failed
+transmission is tried twice more.
+
+A remote command to a node whose key the radio does not have still fails, but the radio now asks
+the network for the key, so that a later try works (working copy after 0.9.14).
+
 Recording on the radio itself (2026-11-26 ). Command `0x3e` `SweepRecStart` (start kHz
 u32, step kHz u16, duration s u16 (1 to 600), interval u8 in tenths of a second with 0 = 1, threshold dB u8 with 0 = 6) makes
 the radio record 64 steps from the start frequency, one sweep after the other (10 a second with an interval of 1), and make

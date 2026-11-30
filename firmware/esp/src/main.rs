@@ -223,6 +223,9 @@ const OTA_META: u32 = MAARSE_PART + 0x3000;
 const KNOWN_ADDR: u32 = MAARSE_PART + 0x4000;
 /// Sensor recipe, owners and state (4 KB).
 const SENSOR_ADDR: u32 = MAARSE_PART + 0x5000;
+/// Spare sector of the settings page (4 KB, see the storage docs).
+const SPARE_ADDR: u32 = MAARSE_PART + 0x6000;
+const _: () = assert!(SPARE_ADDR >= SENSOR_ADDR + 0x1000 && SPARE_ADDR + 0x1000 <= MAARSE_PART + 0x10000);
 
 /// Restarts the board when the node asks (new Wi-Fi settings), after a
 /// short pause so the reply reaches the client.
@@ -362,7 +365,7 @@ async fn main(spawner: Spawner) {
     static MAIL_BUF: StaticCell<[u8; MAIL_AREA]> = StaticCell::new();
     let mut storage = FlashStorage::new(p.FLASH);
     let ota_cfg = ota::config(&mut storage, OTA_META);
-    let mut flash = FlashSettings::new(storage, CFG_ADDR, MAIL_START, MAIL_BUF.init([0xFF; MAIL_AREA])).with_known(KNOWN_ADDR).with_sensor(SENSOR_ADDR);
+    let mut flash = FlashSettings::new(storage, CFG_ADDR, SPARE_ADDR, MAIL_START, MAIL_BUF.init([0xFF; MAIL_AREA])).with_known(KNOWN_ADDR).with_sensor(SENSOR_ADDR);
     if let Some(c) = ota_cfg {
         flash = flash.with_ota(c);
     }

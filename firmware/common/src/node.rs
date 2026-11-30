@@ -801,9 +801,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     fn next_deadline(&self) -> Instant {
-        if self.acting_modem() {
-            // Only our own timers: the router is not used as the host's modem.
-            let mut d = self.next_mobile_check.min(self.next_net_stats).min(self.ext.next_power);
+        if self.host_routes() {
+            // Only our own timers: the router is not used as the host's modem, so its own would stay due.
+            let mut d = self.next_mobile_check.min(self.ext.next_power);
+            if self.acting_modem() {
+                d = d.min(self.next_net_stats);
+            } else if let Some(t) = self.sensor.deadline() {
+                d = d.min(t);
+            }
             if let Some(t) = self.ota.deadline() {
                 d = d.min(t);
             }
@@ -858,6 +863,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// Working as the host's Wi-Fi modem right now (not fallen back).
     fn acting_modem(&self) -> bool {
         self.wifi_modem() && !self.modem_fallback
+    }
+
+    /// This node is the host's modem, over USB, Bluetooth or Wi-Fi: the host routes, and nothing of
+    /// our own goes on the air.
+    fn host_routes(&self) -> bool {
+        self.modem || self.acting_modem()
     }
 
     /// A Wi-Fi modem whose link has been down a while works as an ordinary
@@ -952,9 +963,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if self.wifi_modem() {
             self.modem_fallback_step();
         }
-        if self.acting_modem() {
+        if self.host_routes() {
             // The host routes: only our counters, power and updates here.
-            self.push_net_stats();
+            if self.acting_modem() {
+                self.push_net_stats();
+            } else {
+                // A USB or Bluetooth modem still runs its sensor setup (readings, rules, outputs); nothing is sent.
+                self.sensor_tick();
+            }
             self.power_tick();
             if let Some(e) = self.ota.on_timer(self.settings.ota()) {
                 log(e);
@@ -990,9 +1006,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             self.auto_role_step();
         }
         if Instant::now() >= self.next_announce {
-            if !self.modem && !self.acting_modem() {
-                self.announce();
-            }
+            self.announce();
             self.announced = true;
             let bridge = self.router.role == Role::Relay && self.router.hears_repeater(now_ms());
             let every = if bridge {
@@ -1349,6 +1363,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// command (may be empty), shown on the display as the ID in use.
     fn set_modem(&mut self, on: bool, host: &[u8]) {
         self.modem = on;
+        // A modem listens: a sleeping sensor node wakes its radio.
+        if on && self.sensor.sleeping {
+            self.sensor.sleeping = false;
+            crate::bus::RADIO_SLEEP.signal(false);
+        }
         let short = match (on, host) {
             (false, _) => 0,
             (true, [a, b, c, d, ..]) => u32::from_be_bytes([*a, *b, *c, *d]).max(1),
@@ -1881,6 +1900,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     /// A new session with `peer` and an empty resync message, so the other party switches.
+    // Not inlined: the inliner would put its 2 KB of locals into the frame of the receive path (ESP32 stack).
+    #[inline(never)]
     fn resync(&mut self, peer: Address) {
         let Some(id) = self.known.get(&peer).map(|(id, _)| *id) else {
             return;
@@ -1900,7 +1921,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
 
     /// Encrypts and sends a direct message.
     fn send_plain(&mut self, dest: Address, plain: &[u8]) -> Result<u64, &'static str> {
-        let recipient = self.known.get(&dest).map(|(id, _)| *id).ok_or("The recipient has not been heard yet")?;
+        let Some(recipient) = self.known.get(&dest).map(|(id, _)| *id) else {
+            // Remote commands come this way: ask for the key, so that the next try works.
+            self.ask_key(dest);
+            return Err("The recipient has not been heard yet");
+        };
         let mut ct = [0u8; 255];
         let (n, format) = self.seal(&recipient, plain, &mut ct).map_err(|_| "The message is too long")?;
         let mut token = [0u8; 16];

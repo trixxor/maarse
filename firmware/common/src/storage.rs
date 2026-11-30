@@ -1,6 +1,6 @@
 //! Flash storage shared by all boards (anything that implements `NorFlash`).
 //!
-//! Two areas:
+//! The areas:
 //!
 //! * The settings page (one erase sector, 4 KB):
 //!   ```text
@@ -20,9 +20,23 @@
 //!   0x620: "MBX1" + weekly mail keys (241, see `node/mailkey.rs`)
 //!   ```
 //!   Without "SHR1" neither position nor telemetry is shared (the default).
-//!   Only written the first time and when radio/administrators/role/regions change.
+//!   Only written when the identity, the mail keys, the remote command counters or a
+//!   setting change.
 //!   Older flash without "ROL1" (erased = 0xFF) gives repeater; without "REG1"
 //!   no regions (forward everything).
+//!
+//! * The spare sector (4 KB): makes a power cut during a write of the settings page
+//!   harmless. It holds the same 0x000.. image, and right behind it a checksum
+//!   (FNV-1a) and a state word. A write goes: erase the spare, write image, checksum
+//!   and "PND1" (from now on the settings page may be lost) and check them, erase and
+//!   write the settings page, check it, clear the state word. After a cut the settings
+//!   page is restored from the spare if the checksum is right and either the state
+//!   word still says "PND1" or the page has lost its identity. So the board has the
+//!   old or the new settings, never a mix. At rest both sectors hold the same
+//!   settings. The settings page keeps its old format: older firmware reads it
+//!   (and ignores the spare), and flash written by older firmware is taken as it is.
+//!   A page with settings but no identity, or one that cannot be read, is damaged:
+//!   it is never overwritten with a new identity (only `SetIdentity` replaces it).
 //!
 //! * Sensor recipe and owners (one sector, 4 KB, optional:
 //!   [`FlashSettings::with_sensor`]): `"SEN1"` + length + recipe at 0x000,
@@ -106,6 +120,32 @@ const _: () = assert!(SITE_OFF + SITE_LEN <= CONTROL_OFF && USED <= PAGE as usiz
 const _: () = assert!(CONTROL_OFF + CONTROL_LEN <= BLE_PIN_OFF && BLE_PIN_OFF + 8 <= BLE_BONDS_OFF);
 const _: () = assert!(SHARING_OFF + 4 + maarse_core::companion::Sharing::LEN <= NAME_OFF);
 
+/// In the spare sector, behind the image: its checksum and the state word.
+const STATE_OFF: usize = USED + 4;
+const SEALED: usize = STATE_OFF + 4;
+const _: () = assert!(SEALED <= PAGE as usize && PAGE as usize + SEALED <= MAIL_AREA);
+/// State word while the spare sector may be newer than the settings page.
+const PENDING: [u8; 4] = *b"PND1";
+/// Sections that show a page without an identity to be a damaged page of ours.
+const OURS: [(usize, &[u8; 4]); 4] = [
+    (RADIO_OFF, RADIO_MAGIC),
+    (ADMIN_OFF, ADMIN_MAGIC),
+    (CONTROL_OFF, CONTROL_MAGIC),
+    (MAIL_KEYS_OFF, MAIL_KEYS_MAGIC),
+];
+
+/// FNV-1a, enough to tell a whole image from a half written or half erased one.
+fn checksum(data: &[u8]) -> [u8; 4] {
+    data.iter().fold(0x811C_9DC5u32, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)).to_le_bytes()
+}
+
+/// Erases the sector at `at`, writes `data` and reads it back into `back` (at least as long). True when it holds.
+#[inline(never)]
+fn put_sector<F: NorFlash>(flash: &mut F, at: u32, data: &[u8], back: &mut [u8]) -> bool {
+    let back = &mut back[..data.len()];
+    flash.erase(at, at + PAGE).is_ok() && flash.write(at, data).is_ok() && flash.read(at, back).is_ok() && back == data
+}
+
 /// The sensor sector: "SEN1" + length (u16) + recipe (at most 256) at 0x000,
 /// "OWN1" + length (u16) + owners (at most 816) at 0x200.
 const SENSOR_AREA: usize = 0x780;
@@ -152,10 +192,12 @@ fn rec_len(msg: usize) -> u32 {
 /// Settings and mailbox in flash.
 ///
 /// * `cfg`: the address of the settings page (4 KB, aligned).
+/// * `spare`: the address of its spare sector (4 KB, aligned).
 /// * `mail`: the start of the mailbox area (8 KB, aligned).
 pub struct FlashSettings<F: NorFlash + 'static> {
     pub flash: F,
     cfg: u32,
+    spare: u32,
     mail: u32,
     buf: &'static mut [u8; MAIL_AREA],
     ota: Option<OtaConfig<F>>,
@@ -178,10 +220,11 @@ pub struct OtaConfig<F> {
 }
 
 impl<F: NorFlash> FlashSettings<F> {
-    pub fn new(flash: F, cfg: u32, mail: u32, buf: &'static mut [u8; MAIL_AREA]) -> Self {
+    pub fn new(flash: F, cfg: u32, spare: u32, mail: u32, buf: &'static mut [u8; MAIL_AREA]) -> Self {
         Self {
             flash,
             cfg,
+            spare,
             mail,
             buf,
             ota: None,
@@ -278,27 +321,85 @@ impl<F: NorFlash> FlashSettings<F> {
         self.mail + MAIL_AREA as u32
     }
 
+    /// Brings the settings page up to date from the spare sector after an interrupted write (see the module
+    /// docs). False: the spare sector holds the newest settings and they could not be copied.
+    fn settle(&mut self) -> bool {
+        let (cfg, spare) = (self.cfg, self.spare);
+        let (mut magic, mut state) = ([0u8; 4], [0u8; 4]);
+        let _ = self.flash.read(cfg, &mut magic);
+        let _ = self.flash.read(spare + STATE_OFF as u32, &mut state);
+        if state != PENDING && magic == *ID_MAGIC {
+            return true;
+        }
+        let Self { flash, buf, .. } = self;
+        let (copy, back) = buf.split_at_mut(PAGE as usize);
+        if flash.read(spare, &mut copy[..STATE_OFF]).is_err() {
+            return false;
+        }
+        let image = &copy[..USED];
+        if image[..4] != *ID_MAGIC || copy[USED..STATE_OFF] != checksum(image) {
+            return true; // nothing to restore from
+        }
+        // The magic goes last: a cut during the restore must not leave a half written page that looks whole.
+        let back = &mut back[..USED];
+        let done = flash.erase(cfg, cfg + PAGE).is_ok()
+            && flash.write(cfg + 4, &image[4..]).is_ok()
+            && flash.write(cfg, &image[..4]).is_ok()
+            && flash.read(cfg, back).is_ok()
+            && back == image;
+        if done && state == PENDING {
+            let _ = flash.write(spare + STATE_OFF as u32, &[0; 4]);
+        }
+        done
+    }
+
+    /// Where the newest settings are: the settings page, unless it could not be restored.
+    fn page_addr(&mut self) -> u32 {
+        if self.settle() { self.cfg } else { self.spare }
+    }
+
+    /// The settings; erased if they cannot be read.
+    // Inlined on the ESP32: as a call of its own the page lies on the stack twice during start-up, the deepest
+    // point of the stack there. Not on the nRF52840, where flash is what runs short.
+    #[cfg_attr(target_arch = "xtensa", inline(always))]
     fn read_page(&mut self) -> [u8; USED] {
         let mut buf = [0xFFu8; USED];
-        if self.flash.read(self.cfg, &mut buf).is_err() {
+        let at = self.page_addr();
+        if self.flash.read(at, &mut buf).is_err() {
             buf.fill(0xFF);
         }
         buf
     }
 
-    fn write_page(&mut self, buf: &[u8; USED]) {
-        let _ = self.flash.erase(self.cfg, self.cfg + PAGE);
-        let _ = self.flash.write(self.cfg, buf);
+    /// Replaces the settings: first in the spare sector, then in the settings page. True when both succeeded.
+    fn write_page(&mut self, buf: &[u8; USED]) -> bool {
+        // A page without an identity is never written: it would replace a damaged or unreadable page.
+        if buf[..4] != *ID_MAGIC || !self.settle() {
+            return false;
+        }
+        let spare = self.spare;
+        let Self { flash, buf: scratch, .. } = self;
+        let (copy, back) = scratch.split_at_mut(PAGE as usize);
+        copy[..USED].copy_from_slice(buf);
+        copy[USED..STATE_OFF].copy_from_slice(&checksum(buf));
+        copy[STATE_OFF..SEALED].copy_from_slice(&PENDING);
+        put_sector(flash, spare, &copy[..SEALED], back) && self.settle()
     }
 
     pub fn load_or_create_identity(&mut self, rng: &mut (impl RngCore + CryptoRng)) -> Identity {
-        let mut buf = self.read_page();
-        if &buf[..4] == ID_MAGIC {
+        let mut buf = [0xFFu8; USED];
+        let at = self.page_addr();
+        let readable = self.flash.read(at, &mut buf).is_ok();
+        if readable && &buf[..4] == ID_MAGIC {
             let mut key = [0u8; 64];
             key.copy_from_slice(&buf[4..68]);
             return Identity::from_secret_bytes(&key);
         }
         let id = Identity::generate(rng);
+        // A damaged or unreadable page of ours is left as it is: this identity lasts until the next restart.
+        if !readable || OURS.iter().any(|&(o, magic)| &buf[o..o + 4] == magic) {
+            return id;
+        }
         // Without an identity nothing in the page is ours. What another firmware left there is not kept: in the
         // place of the remote command counters it would block every remote change.
         buf.fill(0xFF);
@@ -441,10 +542,7 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
         let mut buf = self.read_page();
         buf[..4].copy_from_slice(ID_MAGIC);
         buf[4..68].copy_from_slice(secret);
-        self.write_page(&buf);
-        // Read back: the page is erased and written, so check that it succeeded.
-        let back = self.read_page();
-        back[..4] == *ID_MAGIC && back[4..68] == secret[..]
+        self.write_page(&buf)
     }
 
     fn save_radio(&mut self, cfg: &RadioConfig) {
@@ -645,8 +743,7 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
         let mut buf = self.read_page();
         buf[MAIL_KEYS_OFF..MAIL_KEYS_OFF + 4].copy_from_slice(MAIL_KEYS_MAGIC);
         buf[MAIL_KEYS_OFF + 4..MAIL_KEYS_OFF + 4 + MAIL_KEYS_LEN].copy_from_slice(keys);
-        self.write_page(&buf);
-        self.read_page() == buf
+        self.write_page(&buf)
     }
 
     fn load_mail_keys(&mut self) -> [u8; MAIL_KEYS_LEN] {
@@ -760,7 +857,8 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
 
     fn load_control_limits(&mut self) -> Option<heapless::Vec<(Address, u32), 4>> {
         let mut buf = [0xff; CONTROL_LEN.div_ceil(4) * 4];
-        self.flash.read(self.cfg + CONTROL_OFF as u32, &mut buf).ok()?;
+        let at = self.page_addr();
+        self.flash.read(at + CONTROL_OFF as u32, &mut buf).ok()?;
         let mut limits = heapless::Vec::new();
         if &buf[..4] == CONTROL_MAGIC {
             let count = usize::from(buf[4]);
@@ -780,10 +878,7 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
         if limits.len() > 4 {
             return false;
         }
-        let mut buf = [0xff; USED];
-        if self.flash.read(self.cfg, &mut buf).is_err() {
-            return false;
-        }
+        let mut buf = self.read_page();
         let stored = &mut buf[CONTROL_OFF..CONTROL_OFF + CONTROL_LEN];
         stored.fill(0xff);
         stored[..4].copy_from_slice(CONTROL_MAGIC);
@@ -792,9 +887,7 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
             record[..16].copy_from_slice(&address.0);
             record[16..20].copy_from_slice(&counter.to_le_bytes());
         }
-        self.flash.erase(self.cfg, self.cfg + PAGE).is_ok()
-            && self.flash.write(self.cfg, &buf).is_ok()
-            && self.read_page() == buf
+        self.write_page(&buf)
     }
 
     fn known_load(&mut self, f: &mut dyn FnMut(&[u8; 64])) {
@@ -905,11 +998,15 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
 mod tests {
     extern crate std;
 
+    use std::collections::{BTreeMap, BTreeSet};
+
     use super::*;
     use crate::node::Settings as _;
     use embedded_storage::nor_flash::{ErrorType, NorFlashError, NorFlashErrorKind, ReadNorFlash};
 
-    const SIZE: usize = PAGE as usize + MAIL_AREA;
+    const SIZE: usize = PAGE as usize + MAIL_AREA + PAGE as usize;
+    /// The spare sector of the settings page, behind the mailbox.
+    const SPARE: u32 = PAGE + MAIL_AREA as u32;
 
     struct Ram(std::boxed::Box<[u8; SIZE]>);
 
@@ -973,7 +1070,7 @@ mod tests {
     fn board_after_other_firmware(leftover: u8) -> FlashSettings<Ram> {
         let mut ram = Ram(std::boxed::Box::new([0xFF; SIZE]));
         ram.0[..PAGE as usize].fill(leftover);
-        FlashSettings::new(ram, 0, PAGE, std::boxed::Box::leak(std::boxed::Box::new([0xFF; MAIL_AREA])))
+        FlashSettings::new(ram, 0, SPARE, PAGE, std::boxed::Box::leak(std::boxed::Box::new([0xFF; MAIL_AREA])))
     }
 
     #[test]
@@ -1045,5 +1142,440 @@ mod tests {
         assert!(flash.save_control_limits(&[]));
         assert_eq!(flash.load_control_limits().map(|l| l.len()), Some(0));
         assert_eq!(flash.load_or_create_identity(&mut Counting(9)).address(), id.address());
+    }
+
+    /// Flash that loses power at operation `cut`: an erase or one written word. `torn` says how far that last
+    /// operation got. Everything after it fails. Like the real drivers it wants whole words.
+    #[derive(Clone)]
+    struct Cut {
+        pages: BTreeMap<u32, [u8; PAGE as usize]>,
+        /// Sectors erased or written since the flash was made.
+        touched: BTreeSet<u32>,
+        ops: usize,
+        cut: usize,
+        torn: u8,
+        /// Which operations were erases.
+        erases: std::vec::Vec<usize>,
+    }
+
+    /// Ways to leave the last erase or word write half done (0: not started).
+    const TORN_ERASE: u8 = 8;
+    const TORN_WRITE: u8 = 3;
+
+    impl Cut {
+        fn new() -> Self {
+            Cut { pages: BTreeMap::new(), touched: BTreeSet::new(), ops: 0, cut: usize::MAX, torn: 0, erases: Default::default() }
+        }
+        fn at(&self, a: u32) -> u8 {
+            self.pages.get(&(a / PAGE)).map_or(0xFF, |p| p[(a % PAGE) as usize])
+        }
+        fn page(&mut self, a: u32) -> &mut [u8; PAGE as usize] {
+            self.pages.entry(a / PAGE).or_insert([0xFF; PAGE as usize])
+        }
+        fn bytes(&self, a: u32, n: usize) -> std::vec::Vec<u8> {
+            (a..a + n as u32).map(|a| self.at(a)).collect()
+        }
+        fn put(&mut self, a: u32, data: &[u8]) {
+            for (a, &b) in (a..).zip(data) {
+                self.page(a)[(a % PAGE) as usize] = b;
+            }
+        }
+        /// The power returns.
+        fn restart(mut self) -> Self {
+            (self.ops, self.cut, self.torn) = (0, usize::MAX, 0);
+            self.erases.clear();
+            self
+        }
+    }
+    impl ErrorType for Cut {
+        type Error = Refused;
+    }
+    impl ReadNorFlash for Cut {
+        const READ_SIZE: usize = 4;
+        fn read(&mut self, at: u32, out: &mut [u8]) -> Result<(), Refused> {
+            assert!(at % 4 == 0 && out.len() % 4 == 0, "unaligned read");
+            let (mut a, mut out) = (at, out);
+            while !out.is_empty() {
+                let o = (a % PAGE) as usize;
+                let (now, rest) = out.split_at_mut(out.len().min(PAGE as usize - o));
+                match self.pages.get(&(a / PAGE)) {
+                    Some(page) => now.copy_from_slice(&page[o..o + now.len()]),
+                    None => now.fill(0xFF),
+                }
+                a += now.len() as u32;
+                out = rest;
+            }
+            Ok(())
+        }
+        fn capacity(&self) -> usize {
+            0x80_0000
+        }
+    }
+    impl NorFlash for Cut {
+        const WRITE_SIZE: usize = 4;
+        const ERASE_SIZE: usize = PAGE as usize;
+        fn erase(&mut self, from: u32, to: u32) -> Result<(), Refused> {
+            assert!(from % PAGE == 0 && to % PAGE == 0, "unaligned erase");
+            for a in (from..to).step_by(PAGE as usize) {
+                if self.ops > self.cut {
+                    return Err(Refused);
+                }
+                let cut = self.ops == self.cut;
+                self.erases.push(self.ops);
+                self.ops += 1;
+                let torn = self.torn;
+                if cut && torn == 0 {
+                    return Err(Refused);
+                }
+                self.touched.insert(a);
+                for (i, b) in self.page(a).iter_mut().enumerate() {
+                    // The first word and the words right behind the settings are the delicate places.
+                    let head = i < 4;
+                    let seal = (USED..USED + 8).contains(&i);
+                    *b |= match (cut, torn) {
+                        (false, _) => 0xFF,
+                        (_, 1) if i < USED / 2 => 0xFF,
+                        (_, 2) if i >= USED / 2 => 0xFF,
+                        (_, 3) => 0x0F,
+                        (_, 4) if i % 2 == 0 => 0xFF,
+                        (_, 5) if head => 0xFF,
+                        (_, 6) if !head => 0xFF,
+                        (_, 7) if seal => 0xFF,
+                        (_, 8) if !seal => 0xFF,
+                        _ => 0,
+                    };
+                }
+                if cut {
+                    return Err(Refused);
+                }
+            }
+            Ok(())
+        }
+        fn write(&mut self, at: u32, data: &[u8]) -> Result<(), Refused> {
+            assert!(at % 4 == 0 && data.len() % 4 == 0, "unaligned write");
+            for (a, word) in (at..).step_by(4).zip(data.chunks(4)) {
+                if self.ops > self.cut {
+                    return Err(Refused);
+                }
+                let cut = self.ops == self.cut;
+                self.ops += 1;
+                // The bits of this word that were reached.
+                let reached: [u8; 4] = match (cut, self.torn) {
+                    (false, _) => [0xFF; 4],
+                    (_, 1) => [0xFF, 0xFF, 0, 0],
+                    (_, 2) => [0, 0, 0xFF, 0xFF],
+                    (_, 3) => [0x55; 4],
+                    _ => return Err(Refused),
+                };
+                self.touched.insert(a / PAGE * PAGE);
+                let o = (a % PAGE) as usize;
+                for (i, b) in self.page(a)[o..o + 4].iter_mut().enumerate() {
+                    *b &= word[i] | !reached[i];
+                }
+                if cut {
+                    return Err(Refused);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// Where a board keeps things.
+    #[derive(Clone, Copy)]
+    struct Layout {
+        cfg: u32,
+        spare: u32,
+        mail: u32,
+    }
+    const BENCH: Layout = Layout { cfg: 0, spare: SPARE, mail: PAGE };
+
+    /// One power-up of a board: `f` runs on the flash, which is handed back.
+    fn boot<R>(l: Layout, flash: Cut, f: impl FnOnce(&mut FlashSettings<Cut>) -> R) -> (Cut, R) {
+        let buf = std::boxed::Box::into_raw(std::boxed::Box::new([0xFF; MAIL_AREA]));
+        // SAFETY: the settings that borrow the buffer are gone before it is freed.
+        let mut settings = FlashSettings::new(flash, l.cfg, l.spare, l.mail, unsafe { &mut *buf });
+        let r = f(&mut settings);
+        let FlashSettings { flash, .. } = settings;
+        drop(unsafe { std::boxed::Box::from_raw(buf) });
+        (flash, r)
+    }
+
+    /// A node that has been in use: identity and settings stored.
+    fn used_board(l: Layout) -> (Cut, [u8; USED]) {
+        let (flash, page) = boot(l, Cut::new(), |s| {
+            s.load_or_create_identity(&mut Counting(0));
+            s.save_radio(&RadioConfig { tx_power_dbm: 7, ..RadioConfig::EU_DEFAULT });
+            s.save_admins(&[Address([3; 16])]);
+            s.save_role(2);
+            s.save_regions(true, b"north,south");
+            s.save_name(b"Mast");
+            s.save_ble_pin(Some(481516));
+            assert!(s.save_control_limits(&[(Address([3; 16]), 41)]));
+            assert!(s.save_mail_keys(&[7; MAIL_KEYS_LEN]));
+            s.read_page()
+        });
+        (flash.restart(), page)
+    }
+
+    type Write = fn(&mut FlashSettings<Cut>);
+    const WRITES: [(&str, Write); 4] = [
+        ("role", |s| s.save_role(1)),
+        ("remote counters", |s| {
+            s.save_control_limits(&[(Address([3; 16]), 42)]);
+        }),
+        ("mail keys", |s| {
+            s.save_mail_keys(&[9; MAIL_KEYS_LEN]);
+        }),
+        ("identity", |s| {
+            s.save_identity(&[0x21; 64]);
+        }),
+    ];
+
+    /// Calls `f` with the flash as it is after a power cut at every point of `work`.
+    fn every_cut(l: Layout, start: &Cut, work: impl Fn(&mut FlashSettings<Cut>), mut f: impl FnMut(Cut, &str)) {
+        let whole = boot(l, start.clone(), &work).0;
+        let ops = whole.ops;
+        assert!(ops > 0);
+        for cut in 0..ops {
+            // Half done operations: every erase, the words around the erases and at the ends, and a sample of
+            // the rest.
+            let near = cut < 8 || cut + 8 > ops || cut % 32 == 0 || whole.erases.iter().any(|&e| cut.abs_diff(e) < 8);
+            let ways = if whole.erases.contains(&cut) {
+                TORN_ERASE
+            } else if near {
+                TORN_WRITE
+            } else {
+                0
+            };
+            for torn in 0..=ways {
+                let mut flash = start.clone();
+                (flash.cut, flash.torn) = (cut, torn);
+                let after = boot(l, flash, &work).0;
+                f(after.restart(), &std::format!("cut at operation {cut} of {ops}, torn {torn}"));
+            }
+        }
+    }
+
+    /// After a restart the board has its old settings or the new ones, whole.
+    fn survives(l: Layout, flash: Cut, old: &[u8; USED], new: &[u8; USED], what: &str) -> Cut {
+        let (flash, (id, page)) = boot(l, flash, |s| (s.load_or_create_identity(&mut Counting(100)), s.read_page()));
+        let expected = if page == *new { new } else { old };
+        assert_eq!(id.to_secret_bytes()[..], expected[4..68], "{what}: another identity");
+        assert!(page == *expected, "{what}: neither the old nor the new settings");
+        assert!(flash.bytes(l.cfg, USED) == page, "{what}: the settings page is behind");
+        flash
+    }
+
+    /// The settings before and after `write` on `start`.
+    fn pages(l: Layout, start: &Cut, write: Write) -> ([u8; USED], [u8; USED]) {
+        let old = boot(l, start.clone(), |s| s.read_page()).1;
+        let new = boot(l, start.clone(), |s| {
+            write(s);
+            s.read_page()
+        })
+        .1;
+        assert!(old != new);
+        (old, new)
+    }
+
+    #[test]
+    fn a_power_cut_at_any_point_of_a_settings_write_keeps_identity_and_settings() {
+        let (start, _) = used_board(BENCH);
+        for (name, write) in WRITES {
+            let (old, new) = pages(BENCH, &start, write);
+            every_cut(BENCH, &start, write, |flash, what| {
+                let what = std::format!("{name}, {what}");
+                let flash = survives(BENCH, flash, &old, &new, &what);
+                // And the next write works.
+                boot(BENCH, flash, |s| {
+                    s.save_role(4);
+                    assert_eq!(s.load_role(), 4, "{what}");
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn a_second_power_cut_during_the_recovery_is_survived_too() {
+        let (start, _) = used_board(BENCH);
+        let write: Write = |s| s.save_role(1);
+        let (old, new) = pages(BENCH, &start, write);
+        let whole = boot(BENCH, start.clone(), write).0;
+        // The erase of the settings page (the second erase), in every way, one word of its rewrite and the
+        // last operation.
+        let erase = whole.erases[1];
+        let mut first: std::vec::Vec<(usize, u8)> = (0..=TORN_ERASE).map(|torn| (erase, torn)).collect();
+        first.extend([(erase + 200, 3), (whole.ops - 1, 0)]);
+        for (cut, torn) in first {
+            let mut flash = start.clone();
+            (flash.cut, flash.torn) = (cut, torn);
+            let broken = boot(BENCH, flash, write).0.restart();
+            every_cut(BENCH, &broken, |s| drop(s.load_or_create_identity(&mut Counting(50))), |flash, what| {
+                survives(BENCH, flash, &old, &new, &std::format!("cut {cut}/{torn}, then {what}"));
+            });
+        }
+    }
+
+    /// The addresses of `nrf/src/storage.rs` and `esp/src/main.rs`, with everything else those boards keep in
+    /// flash as (start, length).
+    const NRF: Layout = Layout { cfg: 0xEC000, spare: 0xEF000, mail: 0xEA000 };
+    const ESP: Layout = Layout { cfg: 0x210000, spare: 0x216000, mail: 0x211000 };
+    /// MBR and SoftDevice, the app, the update staging area and meta page, mailbox, settings, known contacts,
+    /// sensor sector, bootloader.
+    const fn nrf_areas(app: u32) -> [(u32, u32); 9] {
+        [
+            (0, app),
+            (app, 0x88000 - app),
+            (0x88000, 0x61000),
+            (0xE9000, 0x1000),
+            (0xEA000, 0x2000),
+            (0xEC000, 0x1000),
+            (0xED000, 0x1000),
+            (0xEE000, 0x1000),
+            (0xF4000, 0xC000),
+        ]
+    }
+    /// Bootloader and tables, ota_0, settings, mailbox, OTA meta page, known contacts, sensor sector, ota_1.
+    const ESP_AREAS: [(u32, u32); 8] = [
+        (0, 0x10000),
+        (0x10000, 0x200000),
+        (0x210000, 0x1000),
+        (0x211000, 0x2000),
+        (0x213000, 0x1000),
+        (0x214000, 0x1000),
+        (0x215000, 0x1000),
+        (0x220000, 0x200000),
+    ];
+
+    #[test]
+    fn flash_of_older_firmware_is_taken_over_on_every_board() {
+        let boards: [(&str, Layout, &[(u32, u32)]); 4] = [
+            ("WisMesh Tag", NRF, &nrf_areas(0x26000)),
+            ("XIAO nRF52840", NRF, &nrf_areas(0x27000)),
+            ("Heltec V4", ESP, &ESP_AREAS),
+            ("XIAO ESP32-S3", ESP, &ESP_AREAS),
+        ];
+        for (board, l, areas) in boards {
+            assert!(areas.iter().all(|&(a, n)| l.spare + PAGE <= a || l.spare >= a + n), "{board}: spare in use");
+            let (_, legacy) = used_board(l);
+            // Blank, and whatever another firmware left where the spare sector now is.
+            for leftover in [0xFF, 0x00, 0x5A] {
+                // The old layout: the settings page alone, other data around it.
+                let mut flash = Cut::new();
+                flash.put(l.cfg, &legacy);
+                flash.put(l.spare, &[leftover; PAGE as usize]);
+                for &(a, n) in areas.iter().filter(|&&(a, _)| a != l.cfg) {
+                    flash.put(a, &[0xC3; 64]);
+                    flash.put(a + n - 64, &[0x3C; 64]);
+                }
+                let (flash, (id, page, admins, role)) = boot(l, flash, |s| {
+                    (s.load_or_create_identity(&mut Counting(100)), s.read_page(), s.load_admins(), s.load_role())
+                });
+                assert!(page == legacy && id.to_secret_bytes()[..] == legacy[4..68], "{board}: not taken over");
+                assert_eq!((admins.len(), role), (1, 2), "{board}");
+                assert!(flash.touched.is_empty(), "{board}: a start alone writes nothing");
+                // The first writes, which make the spare sector.
+                let (old, new) = pages(l, &flash, WRITES[1].1);
+                every_cut(l, &flash, WRITES[1].1, |after, what| {
+                    let what = std::format!("{board}, leftover {leftover:#x}, {what}");
+                    assert!(after.touched.iter().all(|&a| a == l.cfg || a == l.spare), "{what}: other flash used");
+                    survives(l, after, &old, &new, &what);
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn a_power_cut_during_the_first_start_leaves_a_lasting_identity() {
+        for leftover in [0xFF, 0x00, 0x5A] {
+            let mut start = Cut::new();
+            start.put(BENCH.cfg, &[leftover; PAGE as usize]);
+            start.put(BENCH.spare, &[leftover; PAGE as usize]);
+            let first: Write = |s| drop(s.load_or_create_identity(&mut Counting(0)));
+            every_cut(BENCH, &start, first, |flash, what| {
+                let (flash, second) = boot(BENCH, flash, |s| s.load_or_create_identity(&mut Counting(50)).address());
+                let (flash, third) = boot(BENCH, flash, |s| s.load_or_create_identity(&mut Counting(100)).address());
+                assert_eq!(second, third, "leftover {leftover:#x}, {what}");
+                assert_eq!(flash.bytes(BENCH.cfg, 4), ID_MAGIC);
+            });
+        }
+    }
+
+    #[test]
+    fn a_damaged_settings_page_is_restored_or_left_alone() {
+        let (start, page) = used_board(BENCH);
+        let identity = |flash: Cut| boot(BENCH, flash, |s| (s.load_or_create_identity(&mut Counting(100)), s.read_page()));
+
+        // Erased or overwritten, with the spare sector intact: restored.
+        for damage in [0xFF, 0x00, 0x5A] {
+            let mut flash = start.clone();
+            flash.put(BENCH.cfg, &[damage; PAGE as usize]);
+            let (_, (id, now)) = identity(flash);
+            assert!(now == page && id.to_secret_bytes()[..] == page[4..68], "{damage:#x}");
+        }
+
+        // Identity lost and no usable spare sector: nothing is written, neither at the start nor later.
+        for spare in [0xFF, 0x5A] {
+            let mut flash = start.clone().restart();
+            flash.put(BENCH.cfg, &[0; 4]);
+            flash.put(BENCH.spare, &[spare; PAGE as usize]);
+            flash.touched.clear();
+            let (flash, id) = boot(BENCH, flash, |s| {
+                let id = s.load_or_create_identity(&mut Counting(100));
+                s.save_role(1);
+                assert!(!s.save_control_limits(&[]));
+                assert!(!s.save_mail_keys(&[1; MAIL_KEYS_LEN]));
+                assert_eq!(s.load_role(), 2, "the other settings are still used");
+                id
+            });
+            assert!(id.to_secret_bytes()[..] != page[4..68]);
+            assert!(flash.touched.is_empty(), "the damaged page was written");
+            // Only the owner replaces it.
+            let (flash, saved) = boot(BENCH, flash, |s| s.save_identity(&[0x21; 64]));
+            assert!(saved);
+            let (_, (id, now)) = identity(flash);
+            assert_eq!(id.to_secret_bytes(), [0x21; 64]);
+            assert!(now[68..] == page[68..]);
+        }
+    }
+
+    #[test]
+    fn what_older_firmware_wrote_after_a_downgrade_wins_over_the_spare_sector() {
+        let (mut flash, mut page) = used_board(BENCH);
+        // Older firmware rewrites the settings page and knows nothing about the spare sector.
+        page[ROLE_OFF + 4] = 3;
+        page[4..68].fill(0x44);
+        flash.erase(BENCH.cfg, BENCH.cfg + PAGE).unwrap();
+        flash.write(BENCH.cfg, &page).unwrap();
+        let (flash, now) = boot(BENCH, flash.restart(), |s| s.read_page());
+        assert!(now == page);
+        // The next write brings the spare sector up to date.
+        let (flash, new) = boot(BENCH, flash, |s| {
+            s.save_role(1);
+            s.read_page()
+        });
+        assert!(flash.bytes(BENCH.spare, USED) == new && new[4..68] == page[4..68]);
+    }
+
+    #[test]
+    fn both_sectors_hold_the_new_mail_keys_after_a_write() {
+        // The old values must be gone from flash: forward secrecy of the post office mail.
+        let (flash, _) = used_board(BENCH);
+        let (flash, saved) = boot(BENCH, flash, |s| s.save_mail_keys(&[9; MAIL_KEYS_LEN]));
+        assert!(saved);
+        for a in [BENCH.cfg, BENCH.spare] {
+            assert_eq!(flash.bytes(a + MAIL_KEYS_OFF as u32 + 4, MAIL_KEYS_LEN), [9; MAIL_KEYS_LEN]);
+        }
+    }
+
+    #[test]
+    fn a_cut_during_a_restore_of_a_blank_page() {
+        // The settings page is blank (older firmware lost power while saving, or the sector was erased) and the
+        // spare sector is at rest. Power is then cut during the restore.
+        let (mut start, page) = used_board(BENCH);
+        start.put(BENCH.cfg, &[0xFF; PAGE as usize]);
+        every_cut(BENCH, &start, |s| drop(s.load_or_create_identity(&mut Counting(50))), |flash, what| {
+            survives(BENCH, flash, &page, &page, what);
+        });
     }
 }

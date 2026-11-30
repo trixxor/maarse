@@ -3086,8 +3086,16 @@ impl Node {
         let data: Vec<u8> = f.parts.into_iter().flatten().flatten().collect();
         let valid = data.len() == f.offer.size as usize && Sha256::digest(&data)[..16] == f.offer.hash;
         let sender = f.sender;
+        // Written before anyone is told: a file we could not keep is not
+        // delivered.
+        let name = format!("{}-{}", short(&f.from), safe_name(&f.offer.name));
+        let written = valid.then(|| {
+            let dir = self.data_dir.join("files");
+            fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(&name), &data))
+        });
+        let kept = matches!(written, Some(Ok(())));
         // A completion receipt must only acknowledge an intact file.
-        if valid {
+        if kept {
             self.files_done.insert(file_id, Instant::now());
             if f.pull.is_some() {
                 let idx = PULL_REQ_INDEX + f.req_seq.min(PULL_REQ_INDEX - 1);
@@ -3104,9 +3112,17 @@ impl Node {
             let next = self.in_files.iter().filter(|(_, other)| other.sender == sender).map(|(id, _)| *id).min();
             if let Some(id) = next { self.pull_start(id); }
         }
-        if !valid {
+        if !kept {
+            let why: &[u8] = match written {
+                Some(Err(e)) => {
+                    self.log(format!("file {name} could not be written: {e}"));
+                    self.files_cancelled.insert(file_id, Instant::now());
+                    b"could not be saved"
+                }
+                _ => b"checksum mismatch",
+            };
             let _ = self.send_sealed(sender, &content::file_cancel(file_id, true), Pending::Control);
-            self.broadcast(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(b"checksum mismatch") });
+            self.broadcast(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(why) });
             return;
         }
         // Sent chunk by chunk: say that all of it is here (a pull transfer said
@@ -3114,10 +3130,6 @@ impl Node {
         if f.pull.is_none() {
             let _ = self.send_sealed(sender, &content::file_request(file_id, f.offer.chunks, 0, 0), Pending::Control);
         }
-        let dir = self.data_dir.join("files");
-        let _ = fs::create_dir_all(&dir);
-        let name = format!("{}-{}", short(&f.from), safe_name(&f.offer.name));
-        let _ = fs::write(dir.join(&name), &data);
         self.log(format!("file received: {name} ({} bytes)", data.len()));
         for (i, part) in data.chunks(MAX_TEXT).enumerate() {
             self.broadcast(&Event::FileChunk {
@@ -5923,6 +5935,34 @@ mod radio_file_e2e_tests {
         run(&mut a, &mut b, 5, 0, &mut |_, _| false);
         assert_eq!(b.n.mailbox.len(), 1);
         assert!(!a.n.awaiting.contains_key(&msg_id), "stored but not acknowledged");
+    }
+
+    /// A file the recipient cannot write is not delivered, whichever way it
+    /// was sent.
+    #[test]
+    fn a_file_that_cannot_be_written_is_reported_failed() {
+        for pull in [false, true] {
+            let (mut a, mut b) = push_pair(&format!("unwritable{pull}"));
+            a.n.file_pull = pull;
+            b.n.file_pull = pull;
+            // The folder for files cannot be made: a plain file has its name.
+            let folder = b._dir.join("files");
+            let _ = fs::remove_dir_all(&folder);
+            fs::write(&folder, b"x").unwrap();
+            let dest = b.n.addr;
+            begin_file(&mut a, dest, 600);
+            let (mut ea, mut eb) = (Vec::new(), Vec::new());
+            for _ in 0..40 {
+                let (x, y) = run(&mut a, &mut b, 1, 0, &mut |_, _| false);
+                ea.extend(x);
+                eb.extend(y);
+                if told(&ea).is_some() {
+                    break;
+                }
+            }
+            assert_eq!(told(&ea), Some(false), "pull {pull}: {ea:?}");
+            assert!(eb.iter().any(|e| matches!(e, Event::FileDone { outgoing: false, ok: false, .. })), "pull {pull}: {eb:?}");
+        }
     }
 
     fn file_arrives(lose: usize) {

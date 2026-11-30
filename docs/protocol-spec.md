@@ -325,7 +325,7 @@ length. The second byte (since 0.9.13; older nodes send one byte
 and read only the first): bit 0 `CAP2_MAILKEY` (takes the weekly mail key,
 section 8.1), bit 1 `CAP2_SIGNED_ACK` (signs for mail bundles, section 5.5;
 since 0.9.14), bit 2 `CAP2_FILE_CONFIRM` (says when it has a whole file,
-section 7.3; in the source, not yet released).
+section 7.3; since 0.9.15).
 
 **Announce scope.** Forwarders pass an announce on at most
 `ANNOUNCE_SCOPE` = 3 hops (`Router::announce_scope`), except an announce
@@ -459,8 +459,7 @@ announce, probe) are not forwarded; at `Critical` nothing is forwarded.
 5. The sender recognises the token (or one of its last two older tokens),
    stores the forward path as the route, and sends queued messages along the
    route. The reply counts as the acknowledgement only of the message that the
-   request with **that token** carried (source after 0.9.14, not yet released;
-   before, a late reply to an older or bare request could confirm a message it
+   request with **that token** carried (since 0.9.15; before, a late reply to an older or bare request could confirm a message it
    never carried). A sender that no longer remembers which message an older
    token carried (another message has been carried since) counts none and sends
    the queued message along the route instead.
@@ -470,7 +469,7 @@ with a new token (last token byte + 1), up to `PATH_RETRIES` = 2 times. A late
 reply to an older token is still accepted. After the last retry, queued
 messages are dropped (or carried, 5.10). At most `MAX_PENDING` = 8 searches
 are open. A new one replaces a search that no queued message waits for; if all
-are waited for, the new one is not started (source after 0.9.14; before, the
+are waited for, the new one is not started (since 0.9.15; before, the
 oldest was dropped and its queued message stayed in the queue unsent). An
 acknowledgement that arrives while a resend of the same message still waits for
 a route removes that copy, and the search if nothing else waits for it.
@@ -556,8 +555,7 @@ reaches it (also repeats, because the first ack may have been lost) with an
 path. `Datagram` is never acknowledged end to end.
 
 The `Ack` of a repeated message is usually byte for byte the same as the first
-one. It counts whenever the sender is waiting for that message again (source
-after 0.9.14; before, a sender that had already seen those bytes ignored them,
+one. It counts whenever the sender is waiting for that message again (since 0.9.15; before, a sender that had already seen those bytes ignored them,
 so the same long message could be delivered over and over and never confirmed).
 
 **Delivery proof** (2026-11-27). The token above can be computed
@@ -582,8 +580,7 @@ A sender whose recipient announces `CAP_PROOF` counts nothing else as
 delivered: an acknowledgement without the right proof is ignored, so the
 retries and the post office go on. For other recipients nothing changes.
 The router keeps the expected proof with the message for as long as it waits
-for a route, for its acknowledgement or is carried (source after 0.9.14;
-releases up to 0.9.14 remember only the last 16, and with more messages
+for a route, for its acknowledgement or is carried (since 0.9.15; releases up to 0.9.14 remember only the last 16, and with more messages
 outstanding accept an acknowledgement without proof for the older ones).
 Repeaters pass the bytes on unread. A repeated copy of an opened message gets
 the same answer. A message the recipient cannot open is not acknowledged and
@@ -618,8 +615,7 @@ in it is from a sender it does not know yet, it holds the message in memory,
 asks for the sender's key and does not sign; the post office keeps its copy and
 delivers it again, and the next copy is signed for once the message has been
 opened. A message that can never be opened (a lost session, a damaged or
-foreign seal) is signed for as before. (In the source, not yet released:
-releases up to 0.9.14 sign in both cases.)
+foreign seal) is signed for as before. (Since 0.9.15; releases up to 0.9.14 sign in both cases.)
 
 **Not covered:** the acknowledgements of `Fragment` packets and of other
 `Deposit` packets have no proof: a forged one can make a sender believe a post
@@ -638,8 +634,7 @@ The resend carries the same payload bytes as the first send, the stamp of a
 stay the same. Releases up to and including 0.9.14 added another stamp to a
 `Deposit` at each resend: the message got a new ID, the retry count started
 again, and the receiver read the earlier stamps as content (stored mail that
-could not be opened, extra items in a mail bundle). The fix is in the source
-after 0.9.14 and is not yet part of a release; a receiver cannot repair what an
+could not be opened, extra items in a mail bundle). The fix is part of releases from 0.9.15; a receiver cannot repair what an
 older sender adds, so every sender of deposits has to be updated.
 An acknowledgement of an earlier copy still counts while the resend is looking
 for a route; the resend is then dropped (5.2).
@@ -647,8 +642,7 @@ A node marked `mobile` ignores routes older than `MOBILE_ROUTE_MS` = 300 000 ms.
 
 #### 5.6.1 Many messages at once (sender behaviour, radios)
 
-Source after 0.9.14, not yet released. Tested automatically and tried on two
-radios on a desk (bursts of 10 and 50 messages one way, good link); not tried
+Since 0.9.15. Tested automatically and tried on two radios on a desk (bursts of 10 and 50 messages one way, good link); not tried
 on radios over a poor link or several hops. Nothing changes in any packet, and a receiver needs no update.
 
 A radio paces the direct messages its client (or its sensor setup) sends
@@ -713,7 +707,7 @@ its own route to the destination; the anchor remembers
 `(ack_token(id), reverse of the received path)` and relays the `Ack` back.
 Several anchors in a row work the same way, up to `MAX_HOPS` in total.
 
-**Resends through an anchor** (source after 0.9.14, not yet released). A packet
+**Resends through an anchor** (since 0.9.15). A packet
 with the same ID as one the anchor has forwarded is the sender's resend (5.6).
 The anchor forwards it again, and passes one `Ack` back for each time it
 forwarded the packet, also when the bytes are the same as an earlier one. To
@@ -1273,7 +1267,7 @@ packets are the same, so old and new nodes send files to each other.
 from the measured round trip, 2.5 to 20 s; `FILE_TIMEOUT` = 600 s) and allows
 larger files over TCP.
 
-**When a file counts as delivered** (in the source, not yet released). An
+**When a file counts as delivered** (since 0.9.15). An
 acknowledgement of a chunk says that the node received the packet, not that the
 file was taken: a recipient that refused the offer, or restarted in the middle,
 acknowledges chunks all the same. A recipient therefore sends `FILE_REQUEST`
@@ -1370,13 +1364,11 @@ a replica that stored it, stops sending directly and reports `Deposited`. A radi
 node keeps the message in its outbox and goes on sending it directly until its
 post office acknowledges the `STORE`; only then does it stop and report
 `Deposited`. An unacknowledged `STORE` is sent again after 180 s, until the
-message is given up after 10 minutes. (In the source, not yet released: radios
-up to 0.9.14 hand over without waiting and never report `Deposited`.)
+message is given up after 10 minutes. (Since 0.9.15; radios up to 0.9.14 hand over without waiting and never report `Deposited`.)
 
 A post office acknowledges a `STORE` only when it has kept the message. One it
 refuses (a full mailbox or quota, a host that keeps no mail) gets no answer, so
-the sender goes on; a later copy of the same packet is considered again. (In the
-source, not yet released: releases up to 0.9.14 acknowledge every `STORE`. A
+the sender goes on; a later copy of the same packet is considered again. (Since 0.9.15; releases up to 0.9.14 acknowledge every `STORE`. A
 `Deposit` in the older form, without an op byte, is still acknowledged on
 receipt.)
 
@@ -1807,7 +1799,7 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 
 Radio firmware takes the next command from USB or Bluetooth only when the
 queue of each connected client has room for at least 4 frames, and waits at most
-1 s for that (source after 0.9.14). A client that sends commands faster than it
+1 s for that (since 0.9.15). A client that sends commands faster than it
 reads replies is slowed down instead of losing replies; one that stops reading
 can still lose them. Other events (received messages, logs) are dropped when a
 client queue is full, as before.
@@ -1964,9 +1956,9 @@ While in modem mode (USB, Bluetooth or Wi-Fi) the radio sends only what the host
 hellos, announces, path searches, resends or mail checks of its own. An announce already being
 prepared and packets already queued when modem mode begins still go out. A USB or Bluetooth modem
 with a sensor setup keeps reading it and running its rules, sends nothing for it and does not sleep.
-(Working copy after 0.9.14; before, only a Wi-Fi modem was quiet.)
+(Since 0.9.15; before, only a Wi-Fi modem was quiet.)
 
-Sending and receiving (working copy after 0.9.14, in modem and node mode): the radio stays in
+Sending and receiving (since 0.9.15, in modem and node mode): the radio stays in
 receive mode while packets are queued for sending. A packet that is due waits while another one is
 being received, from its detected preamble for at most the airtime of a 255-byte packet plus
 100 ms, and never longer than twice that past its due time. A packet that waited for a reception
@@ -1977,7 +1969,7 @@ packet is sent anyway), the wait between tries on a busy channel grows to at mos
 transmission is tried twice more.
 
 A remote command to a node whose key the radio does not have still fails, but the radio now asks
-the network for the key, so that a later try works (working copy after 0.9.14).
+the network for the key, so that a later try works (since 0.9.15).
 
 Recording on the radio itself (2026-11-26 ). Command `0x3e` `SweepRecStart` (start kHz
 u32, step kHz u16, duration s u16 (1 to 600), interval u8 in tenths of a second with 0 = 1, threshold dB u8 with 0 = 6) makes

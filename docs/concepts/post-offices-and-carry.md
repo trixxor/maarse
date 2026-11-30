@@ -14,7 +14,7 @@ reachable right now loses those messages.
 When a direct message gets no end-to-end acknowledgement within 45 seconds, the
 sender hands it to its own home post office. A radio node goes on sending the
 message directly, and shows it as sent, until the post office acknowledges it
-(in the source, not yet released; releases up to 0.9.14 stop at once, so an
+(since 0.9.15; earlier releases stop at once, so an
 unanswered handover lost the message). The post office keeps it until the
 recipient shows up and asks for it. Hosts say that they keep mail in their hellos
 and announces; every node picks the best post office among its neighbors as its
@@ -26,8 +26,7 @@ holds the message may carry it physically: a hiker's relay hands copies to
 people it meets, and a copy that reaches the destination is delivered as an
 ordinary message. This is "binary spray and wait": a limited number of copies
 (4 for relays), a lifetime of 30 minutes, at most 8 carried messages. After the
-30 minutes the carrier gives the message up (releases up to 0.9.14 could start
-the time anew; the fix is in the source and not yet released). If the
+30 minutes the carrier gives the message up (releases up to 0.9.14 could start the time anew). If the
 application sends the same message again while it is carried, the 30 minutes
 start from that send.
 

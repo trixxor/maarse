@@ -19,6 +19,7 @@ mod alerts;
 mod debugview;
 mod announce_freshness;
 mod reach;
+mod quiet;
 
 use crate::dht::{self, Contact, Record};
 use crate::filebox::{self, Boxed, FileBox, LORA_MAX_FILE, PathKind};
@@ -428,6 +429,15 @@ pub struct Node {
     /// Every announce we have heard (payload without stamp), to answer key
     /// requests: a host keeps all of them, a radio node cannot.
     announce_cache: HashMap<Address, Vec<u8>>,
+    /// Quiet sending (node/quiet.rs): the chosen interval (`--send-every`), when the radio gets our next announce,
+    /// announces passed from the internet to the radio, keys asked for after scan answers, and our movement.
+    send_every_s: Option<u32>,
+    next_radio_announce: Instant,
+    passed_on: HashMap<Address, (Instant, u64)>,
+    key_asked: HashMap<Address, Instant>,
+    /// When a client last asked for a scan: names are asked for its answers.
+    client_scan: Option<Instant>,
+    move_trigger: maarse_core::scan::MoveTrigger,
     announce_freshness: announce_freshness::AnnounceFreshness,
     /// Bordercast: requests from the backbone kept off the radio, by
     /// destination, and key requests answered, by destination.
@@ -647,8 +657,10 @@ impl Node {
         // path can be 12 hops on each side of the backbone), and for a phone node a client.
         let mut router = Router::new(addr, cfg.host_role().router_role());
         // Hellos tell the radio nodes nearby that a repeater/anchor is here,
-        // and that we are a large post office.
+        // and that we are a large post office. Quiet: only after a start, after
+        // an important change and as answers to scans.
         router.hello = true;
+        router.quiet = true;
         // A message is acknowledged when it has been opened (see open_direct).
         router.app_acks = true;
         // A mail bundle is acknowledged with our signature.
@@ -714,6 +726,12 @@ impl Node {
             heard_via: HashMap::new(),
             radio_heard: HashMap::new(),
             announce_cache: HashMap::new(),
+            send_every_s: cfg.send_every_s,
+            next_radio_announce: Instant::now(),
+            passed_on: HashMap::new(),
+            key_asked: HashMap::new(),
+            client_scan: None,
+            move_trigger: Default::default(),
             announce_freshness: announce_freshness::AnnounceFreshness::open(&cfg.data_dir.join("announce-freshness.bin"), unix_now())?,
             bc_dropped: HashMap::new(),
             pid_link: HashMap::new(),
@@ -941,7 +959,7 @@ impl Node {
                     self.apply(actions.into_iter().collect());
                 }
                 Some(Timer::Announce) => {
-                    self.announce();
+                    self.periodic_announce();
                     self.schedule(ANNOUNCE_EVERY, Timer::Announce);
                 }
                 Some(Timer::Housekeeping) => {
@@ -975,8 +993,9 @@ impl Node {
                         heard.published = None;
                     }
                 }
+                let only = if crate::extra_links::is_backbone(&name) { Only::Backbone } else { Only::All };
                 self.links.insert(id, (name, tx));
-                self.announce();
+                self.announce_on(only);
                 self.broadcast_log(format!("Link up ({} in total)", self.links.len()));
             }
             In::LinkRegions { id, strict, regions } => {
@@ -1226,6 +1245,7 @@ impl Node {
         }
     }
 
+    #[cfg(test)]
     fn send_links(&mut self, packet: &[u8]) {
         self.send_links_only(packet, Only::All);
     }
@@ -1525,7 +1545,8 @@ impl Node {
                     {
                         self.dht_maybe_lookup(h.dest);
                     }
-                    let only = if self.backbone_only(&packet) { Only::Backbone } else { Only::All };
+                    let off_air = self.backbone_only(&packet) || self.passed_on_recently(&packet);
+                    let only = if off_air { Only::Backbone } else { Only::All };
                     if self.defer_beacon(&packet, id, only) {
                         // waits for the file transfer (see defer_beacon)
                     } else if delay_ms == 0 {
@@ -1562,6 +1583,7 @@ impl Node {
                     self.on_carry_acked(msg_id)
                 }
                 Action::SignedAck { msg_id, signature } => self.on_signed_ack(msg_id, &signature),
+                Action::ScanAnswer { from, role, snr_db, up_snr_db } => self.on_scan_answer(from, role, snr_db, up_snr_db),
             }
         }
         if let Some(d) = self.router.next_deadline()
@@ -1573,7 +1595,12 @@ impl Node {
         }
     }
 
+    /// Announce everywhere: something changed, or somebody asked.
     fn announce(&mut self) {
+        self.announce_on(Only::All);
+    }
+
+    fn announce_on(&mut self, only: Only) {
         let app = self.app_data();
         let Some(payload) = self.identity.announce(unix_now(), &app) else {
             return;
@@ -1585,9 +1612,12 @@ impl Node {
         }
         let header = Header::new(PacketType::Announce, self.addr);
         if let Ok(pkt) = encode(&header, &stamped) {
-            self.send_links(&pkt);
+            self.send_links_only(&pkt, only);
         }
         self.note_self(payload.to_vec());
+        if only != Only::Backbone {
+            self.radio_announced();
+        }
     }
 
     /// Encrypts and sends a direct message. Returns the message's ID.
@@ -4223,6 +4253,7 @@ impl Node {
             Command::TraceRoute { .. }
             | Command::DhtCheck { .. }
             | Command::GetNeighbors
+            | Command::Scan
             | Command::SetSharing(_)
             | Command::GetSharing
             | Command::SetName { .. }
@@ -4874,6 +4905,7 @@ pub(super) mod file_interop_tests {
             repeater_role: false,
             trunks: Vec::new(),
             no_bordercast: false,
+            send_every_s: None,
             meshcore_gateway: None,
             meshcore_worker: std::net::SocketAddr::from(([127, 0, 0, 1], 5057)),
             mqtt: None,

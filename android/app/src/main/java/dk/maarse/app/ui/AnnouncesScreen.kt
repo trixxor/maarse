@@ -58,7 +58,7 @@ fun AnnouncesPage(onUser: (String) -> Unit = { PagesNav.contact(it) }) {
         if (tab == 0) {
             val favs = remember(v, q) { Pages.favUsers.filter { match(it) } }
             val live = list.filter { match(it.first) }.take(100)
-            if (favs.isEmpty() && live.isEmpty()) Hint(if (q.isNotEmpty()) "Nobody matches." else "No announces yet. They come in while you are connected; nodes announce themselves every few minutes.")
+            if (favs.isEmpty() && live.isEmpty()) Hint(if (q.isNotEmpty()) "Nobody matches." else "No announces yet. They come in while you are connected; nodes announce themselves every few hours (on the internet every ten minutes).")
             LazyColumn {
                 if (favs.isNotEmpty()) {
                     item { GroupTitle("Favourites") }

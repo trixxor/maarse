@@ -42,6 +42,7 @@ import dk.maarse.app.Conn
 import dk.maarse.app.Mode
 import dk.maarse.app.Names
 import dk.maarse.app.Node
+import dk.maarse.app.ScanNearby
 import dk.maarse.app.STATS
 import dk.maarse.app.STAT_GROUPS
 import dk.maarse.app.GPS_STATES
@@ -229,6 +230,7 @@ private fun NeighboursPage() {
         onDispose { Node.fastPoll = false }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        ScanCard()
         if (nb.isEmpty()) Hint("No radios heard directly yet.")
         else Group {
             nb.sortedByDescending { it.snr }.forEachIndexed { i, n ->
@@ -247,6 +249,44 @@ private fun NeighboursPage() {
         Hint("Trace a route from a contact's page.")
     }
 }
+
+/** "Scan nearby": who answers right now, and how well they hear us. */
+@Composable
+private fun ScanCard() {
+    val scan by ScanNearby.state.collectAsState()
+    val nodes by Node.nodes.collectAsState()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FilledTonalButton(onClick = { ScanNearby.start() }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !scan.scanning) {
+            Text(if (scan.scanning) "Scanning…" else "Scan nearby", maxLines = 1)
+        }
+        Text("Asks the repeaters and anchors in direct radio range to answer. Radios with older firmware do not answer.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        scan.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+    if (scan.hits.isNotEmpty()) {
+        GroupTitle("Answered the scan")
+        Group {
+            scan.hits.forEachIndexed { i, hit ->
+                val title = if (hit.addr in nodes) Node.label(hit.addr) else hit.addr.take(8)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(title, hit.addr, 36.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, fontWeight = FontWeight.Medium)
+                        Text(listOfNotNull(
+                            tr(roleName(hit.role)),
+                            tr("We hear it {0} dB", hit.snr),
+                            hit.upSnr?.let { tr("It hears us {0} dB", it) },
+                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (i < scan.hits.size - 1) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+    GroupTitle("Heard directly")
+}
+
+private fun roleName(role: Int) = when (role) { 1 -> "Repeater"; 2 -> "Relay"; 3 -> "Anchor"; else -> "Node" }
 
 @Composable
 private fun AllStats() {

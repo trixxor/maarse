@@ -16,8 +16,9 @@ import kotlinx.coroutines.flow.update
 import java.io.File
 
 /**
- * War driving: where the radio hears a repeater or anchor, saved every few seconds. Listening costs nothing on the
- * air; with ping on, the nearest repeater is asked to answer after the car has moved on. A person starts every trip.
+ * War driving: where the radio hears a repeater or anchor, saved every few seconds. While the car moves the radio
+ * also scans (a short question that repeaters and anchors answer, saying how well they heard us), and a place where
+ * nothing answers is saved as silent. A person starts every trip.
  */
 object Mapping {
     data class State(
@@ -41,14 +42,17 @@ object Mapping {
     val state = MutableStateFlow(State())
 
     private const val ASK_EVERY_MS = 5_000L
-    private const val PING_EVERY_MS = 30_000L
 
     private lateinit var app: Context
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val seen = HashMap<String, Int>()
     private var location: Location? = null
-    private var pinged = 0L
-    private var pingedAt: CarMap.Geo? = null
+    /** The last scan of the trip: when and where it was asked, and what came of it. */
+    private class Asked(val ms: Long, val at: PositionSource.Fix, val accM: Double?, val time: Long) {
+        var sent = false
+        var answered = false
+    }
+    private var asked: Asked? = null
     private var manager: LocationManager? = null
     private val listener = LocationListener { location = it }
     private var saved: TripStore? = null
@@ -64,9 +68,9 @@ object Mapping {
 
     private fun prefs(context: Context) = context.getSharedPreferences("car", Context.MODE_PRIVATE)
 
-    /** Ask the nearest repeater to answer while war driving (uses airtime). Off unless chosen. */
-    fun ping(context: Context) = prefs(context).getBoolean("ping", false)
-    fun setPing(context: Context, on: Boolean) = prefs(context).edit().putBoolean("ping", on).apply()
+    /** Scan while war driving (uses a little airtime). On unless switched off. */
+    fun scanning(context: Context) = prefs(context).getBoolean("scan", true)
+    fun setScanning(context: Context, on: Boolean) = prefs(context).edit().putBoolean("scan", on).apply()
 
     private val tick = object : Runnable {
         override fun run() {
@@ -79,10 +83,12 @@ object Mapping {
             if (Node.radio.value == null) Node.send(Cmd.getRadio())
             if (Node.board.value == null) Node.send(Cmd.otaStatus())
             val now = SystemClock.elapsedRealtime()
-            val here = here()?.at
-            if (ping(app) && here != null && now - pinged >= PING_EVERY_MS && WarDrive.pingDue(pingedAt, here)) {
-                nearestRepeater(here)?.let { pinged = now; pingedAt = here; Node.trace(it) }
-            }
+            settle(now)
+            val here = here()
+            val last = asked
+            if (scanning(app) && here != null && WarDrive.scanDue(last?.at?.at, last?.ms ?: 0, here.at, now) &&
+                Node.send(Cmd.scan())
+            ) asked = Asked(now, here, accuracy(here), System.currentTimeMillis())
             WarSync.due(app)
             main.postDelayed(this, ASK_EVERY_MS)
         }
@@ -97,9 +103,62 @@ object Mapping {
         PositionSource.radio(Node.stats.value), phoneFix()?.let { CarMap.Geo(it.latitude, it.longitude) }, Node.prefs.usePhoneGps,
     )
 
-    private fun nearestRepeater(here: CarMap.Geo): String? =
-        Node.nodes.value.values.filter { it.lat != null && it.lon != null && WarDrive.isFixed(it) }
-            .minByOrNull { Drive.km(here, CarMap.Geo(it.lat!!, it.lon!!)) }?.addr
+    private fun accuracy(at: PositionSource.Fix): Double? =
+        if (at.from == PositionSource.From.PHONE) phoneFix()?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble() else null
+
+    /** A scan that went out and was not answered in time is a silent place. */
+    private fun settle(now: Long) {
+        val a = asked ?: return
+        if (!a.sent || a.answered || now - a.ms < WarDrive.SILENT_AFTER_MS) return
+        a.answered = true // settled: never saved twice
+        add(a.at, a.accM, a.time, node = null, snr = null, rssi = null, snrUp = null)
+    }
+
+    /** The radio says whether the scan went out; only then can a missing answer mean anything. */
+    fun onScanStarted(sent: Boolean) {
+        asked?.sent = sent
+    }
+
+    /** A node answered a scan: a repeater or anchor that is not a person is a measurement, also of how it hears us. */
+    fun onScanAnswer(e: Ev.ScanAnswer) {
+        if (!state.value.active || !CarMap.coverageTrusted(Node.prefs.mode)) return
+        // Anything that answers means the place is not silent.
+        asked?.answered = true
+        val at = here() ?: return
+        // Who it is must be known: a person's own radio is never published.
+        val node = Node.nodes.value[e.addr]?.takeIf(WarDrive::isFixed) ?: return
+        if (e.rssi == 0) return
+        val now = System.currentTimeMillis()
+        History.add(History.Spot(now, (at.at.lat * 1e6).toInt(), (at.at.lon * 1e6).toInt(), e.snr))
+        val kept = add(at, accuracy(at), now, node.addr, e.snr, e.rssi, e.upSnr)
+        state.update { s ->
+            s.copy(
+                spots = s.spots + 1, saved = s.saved + if (kept) 1 else 0, heard = s.heard + node.addr,
+                newest = if (node.addr in s.heard) s.newest else node.addr,
+            )
+        }
+    }
+
+    /**
+     * Saves one measurement with all its facts, if they are known (nothing is made up) and the trip does not already
+     * have enough of this node (or of silence) here. Says whether it was saved.
+     */
+    private fun add(at: PositionSource.Fix, accM: Double?, time: Long, node: String?, snr: Int?, rssi: Int?, snrUp: Int?): Boolean {
+        val radio = Node.radio.value ?: return false
+        val equipment = Node.prefs.equipment ?: return false
+        val trip = state.value.trip
+        val before = store(app).trip(trip).filter { it.node == node }
+        if (!WarDrive.keep(at.at, before.map { CarMap.Geo(it.lat, it.lon) })) return false
+        val point = WarDrive.Point(
+            id = WarDrive.newId(), trip = trip, t = time, lat = at.at.lat, lon = at.at.lon, from = at.from, accM = accM,
+            node = node, snr = snr, rssi = rssi,
+            radio = WarDrive.Radio(radio.freq / 1000, radio.bw, radio.sf, radio.cr, radio.power),
+            equipment = equipment.copy(board = Node.board.value), app = "android ${BuildConfig.VERSION_NAME}", snrUp = snrUp,
+        )
+        store(app).add(point)
+        queue(app).add(point)
+        return true
+    }
 
     /** What [start] would answer now, without starting. */
     fun ready(context: Context): Start = when {
@@ -118,8 +177,7 @@ object Mapping {
         app = context.applicationContext
         store(app)
         seen.clear()
-        pinged = 0
-        pingedAt = null
+        asked = null
         location = null
         state.value = State(active = true, trip = WarDrive.newId(), startedAt = System.currentTimeMillis())
         val m = app.getSystemService(LocationManager::class.java)
@@ -152,23 +210,7 @@ object Mapping {
         val best = Drive.record(fixed.keys.toList(), seen, Drive.FRESH_S) ?: return
         val now = System.currentTimeMillis()
         History.add(History.Spot(now, (at.at.lat * 1e6).toInt(), (at.at.lon * 1e6).toInt(), best.snr))
-        // Saved with all its facts only when they are known: nothing is made up.
-        val radio = Node.radio.value
-        val equipment = Node.prefs.equipment
-        val trip = state.value.trip
-        val kept = radio != null && equipment != null &&
-            WarDrive.keep(at.at, store(app).trip(trip).map { CarMap.Geo(it.lat, it.lon) })
-        if (kept && radio != null && equipment != null) {
-            val point = WarDrive.Point(
-                id = WarDrive.newId(), trip = trip, t = now, lat = at.at.lat, lon = at.at.lon, from = at.from,
-                accM = if (at.from == PositionSource.From.PHONE) phoneFix()?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble() else null,
-                node = fixed.getValue(best), snr = best.snr, rssi = best.rssi,
-                radio = WarDrive.Radio(radio.freq / 1000, radio.bw, radio.sf, radio.cr, radio.power),
-                equipment = equipment.copy(board = Node.board.value), app = "android ${BuildConfig.VERSION_NAME}",
-            )
-            store(app).add(point)
-            queue(app).add(point)
-        }
+        val kept = add(at, accuracy(at), now, fixed.getValue(best), best.snr, best.rssi, null)
         val repeaters = fixed.filterKeys { it.rssi != 0 && it.ageS <= Drive.FRESH_S }.values
         state.update { s ->
             val fresh = repeaters.firstOrNull { it !in s.heard }

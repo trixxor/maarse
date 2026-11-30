@@ -912,6 +912,7 @@ impl Sim {
                 Action::RouteLearned { .. } => self.stats.routes_learned += 1,
                 // Only asked for by post offices that check signatures.
                 Action::SignedAck { .. } => {}
+                Action::ScanAnswer { .. } => {}
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } => {
                     if let Some((i, m)) = self
                         .msgs

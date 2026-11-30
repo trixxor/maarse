@@ -145,15 +145,43 @@ Fixed header length `FIXED_HEADER = 18`. The full header length is
 | 14 | `MailSync` | none, `dest` = the asker | `home post office (PathId u16 BE) \| have IDs (u32 BE, at most 8) \| nonce (u16 BE)` \| stamp (5) | flood of `MAIL_SCOPE` = 2 hops (section 8.1) |
 | 15 | `Summary` | none, `dest` = the sender | Bloom filter (128 bytes, `bloom::BYTES`) | trunk summary; never forwarded (`hops` 0) |
 
-**Hello** is sent on a Trickle timer (RFC 6206): 10 s after something it
-says changed (role, "hears a repeater", chosen bridge, motion, or for a moving
-node the repeater it hears), then at doubling intervals up to 4 min for
-repeaters and anchors, 10 min for relays and nodes without coverage, and
-30 min for covered clients. Receivers update the neighbor table (role,
-coverage, bridge choice, mobile flag); bridge rules count a neighbor's hello
-information for 35 min (`INFO_WINDOW_MS`). It carries no identity and no
-proof of work, so neighbors learn about role changes in seconds instead of
-from announces 12 h apart.
+**Hello** carries no identity and no proof of work. Receivers update the
+neighbor table (role, coverage, bridge choice, mobile flag, post office class,
+time, mail waiting). When it is sent depends on the software:
+
+* **Quiet mode** (firmware and host from 2026-11-30, working copy): no timed
+  hellos. A node scans once 5-35 s after a start, and sends one ordinary hello,
+  at most one a minute, when its role changes, it starts or stops moving or
+  being an edge bridge, its chosen bridge changes, or a post office gets mail
+  for a recipient not yet named (also right after its announce while mail
+  waits). A repeater or anchor that does not move is believed for 13 h
+  (`FIXED_WINDOW_MS`) while the receiver does not move either; relays, clients
+  and moving nodes keep the shorter times below. A next hop that stops
+  forwarding is asked with a scan and forgotten if nothing is heard from it in
+  5 s.
+* **Earlier software** sends on a Trickle timer (RFC 6206): 10 s after
+  something changed, then at doubling intervals up to 4 min (repeaters,
+  anchors), 10 min (relays, nodes without coverage) or 30 min (covered
+  clients). The bridge rules count its information for 35 min
+  (`INFO_WINDOW_MS`), "hears a repeater" for 5 min (`EDGE_WINDOW_MS`).
+
+**Scan** (`maarse-core/src/scan.rs`) is a `Hello` with bit 7 of the role byte
+set. Earlier software sees an unknown role, notes only that the sender was heard
+and ignores the rest.
+
+```text
+role|0x80 (1) | flags (1) | bridge (u16) | [time (u32), stratum (1)] | kind (1) | ...
+kind 1, ask:    nothing more
+kind 2, answer: count (1) | count x ( asker PathId (u16 BE) | SNR dB (i8) ) | PathIds with mail waiting
+```
+
+A scan is never forwarded. Repeaters, anchors and relays answer after a random
+0.5-3 s; one answer serves up to 4 askers heard meanwhile and says how well each
+was heard. A node asks at most once in 10 s and answers at most once in 5 s; it
+saves up 30 answers and earns one every 20 s, so that somebody who keeps asking
+cannot spend its airtime (askers then go unanswered). Clients do not answer. A
+node that knows it has moved 500 m scans again, at most once a minute; so does a
+node that needs a path and knows no forwarder.
 
 **KeyRequest** asks "who is `dest`?". Every node delivers it to its app: the
 node asked for announces (at most every 30 s), and a host answers with the
@@ -1627,6 +1655,7 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x39 | Sensor | req (2) \| dest (16, all zeros = the connected node or the host) \| op (1) \| data | sensor nodes: recipe, owners, status, host operations (history, simulation); a command for another node goes to it as a control command; see `docs/sensors.md` | |
 | 0x46 | SetBlePin | code (u32, 0..999999, not 123456) | radio nodes (2026-11-27): a new Bluetooth code (section 9.8); locally or through `Remote` from an administrator. Other paired devices are forgotten. Reply `BlePin` |
 | 0x47 | GetBlePin | – | reply `BlePin`; the code is never sent |
+| 0x48 | Scan | – | ask the nodes in direct radio reach to answer (2026-11-30). Reply `ScanStarted`, then one `ScanAnswer` per answer within about 9 s. Earlier software does not reply |
 | 0x44 | ConfirmRadio | – | keep the radio settings on trial (allowed through `Remote`); reply `Radio` with the settings in use. Without a trial it only answers that, so a repeated confirmation is harmless |
 
 ### 9.3 Events
@@ -1660,6 +1689,8 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0xa0 | TraceResult | req (2) \| dest (16) \| k (1) \| k × PathId (u16 LE) \| m (1) \| m × SNR out (i8) \| SNR back (rest) |
 | 0xa1 | Neighbors | part (1) \| last (1) \| n × neighbour (15) |
 | 0xc1 | BlePin | own (1) | 1: the node has its own Bluetooth code; 0: the factory code |
+| 0xc2 | ScanAnswer | address (16) \| role (1) \| SNR (i8) \| RSSI (i16, 0 = unknown) \| their SNR of us (i8, -128 = the answer was to others) | a node answered a scan |
+| 0xc3 | ScanStarted | sent (1) | reply to `Scan`; 0: nothing went out (asked less than 10 s ago, or a host without a radio) |
 | 0xc0 | DhtLine | req (2) \| level (1: 0 info, 1 good, 2 check, 3 problem) \| last (1) \| text (UTF-8, rest of the frame) |
 | 0xa2 | Sharing | sharing (10) |
 | 0xa3 | NodeInfo | addr (16) \| hops (1) \| app-data TLVs `0x03`/`0x04`/`0x05`, `0x06` role, `0x07` capabilities and `0x08` person claim (section 4.2). Role and person are forwarded since 2026-11-27; older hosts and radios leave them out, so a client shows such nodes as unknown kind. The role flags are sent as 0 |

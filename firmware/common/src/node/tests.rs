@@ -283,6 +283,22 @@ fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     assert!(air.acked(air.sent(5).unwrap()));
 
     restart_scenario(&mut air);
+    scan_scenario(&mut air);
+}
+
+/// A client scans and a repeater answers, saying how well it heard the client.
+fn scan_scenario(air: &mut Air) {
+    air.b_hears = true;
+    air.command(1, Command::SetRole { role: 1 });
+    // Past both radios' scans after the start and any earlier one.
+    air.run(60);
+    air.events[0].clear();
+    air.command(0, Command::Scan);
+    air.run(8);
+    assert!(air.events[0].contains(&Event::ScanStarted { sent: true }));
+    let b = air.nodes[1].addr;
+    let answers: Vec<&Event> = air.events[0].iter().filter(|e| matches!(e, Event::ScanAnswer { addr, .. } if *addr == b)).collect();
+    assert!(matches!(answers.first(), Some(Event::ScanAnswer { role: 1, snr: 8, up_snr: 8, .. })), "{answers:?}");
 }
 
 /// The second node restarts (it keeps its identity and contacts, not its

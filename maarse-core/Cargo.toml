@@ -8,6 +8,9 @@ license.workspace = true
 # Room for many carried messages (simulator experiments; a node with flash
 # storage). Without it a node keeps at most `CARRY_MAX` in RAM.
 big-carry = []
+# The router is always quiet (no timed hellos), whatever `Router::quiet` says:
+# firmware with little flash leaves the old Trickle hellos out this way.
+quiet-only = []
 
 [dependencies]
 heapless = "0.8"

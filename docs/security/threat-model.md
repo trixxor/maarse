@@ -79,6 +79,12 @@ traffic analysis by someone who can observe many places at once.
 Må:rse gives **no anonymity**: it protects content and hides the sender inside a
 message, not the fact that two nodes are communicating.
 
+- **Scan** (working copy): anyone in radio range can ask, without identifying itself, and learns which repeaters,
+  anchors and relays are in reach, their addresses, how well it hears them and how well they hear it. The nodes
+  already sent most of this unasked; the last item is new. Answers are not authenticated, like hellos: a forged
+  answer can claim a node is in reach. War driving publishes both signals for repeaters and anchors that are not
+  persons.
+
 ## Known weaknesses and open items
 
 1. Cryptography not externally reviewed; ratchet is a draft.
@@ -105,6 +111,10 @@ message, not the fact that two nodes are communicating.
     it, for example when it is pasted into a web page.
 12. Behind a reverse proxy, the limits per client address work only with the trusted
     proxy set and a proxy that appends `X-Forwarded-For`.
+
+13. Scan answers cost airtime on request. Each node limits itself (one answer in 5 s, 30 saved up, one more
+    every 20 s: at most about 14 % of a 10 % duty budget over time), but somebody who keeps asking can use up the
+    saved answers, after which others in range get none, and a war driver records silence there.
 
 ## How this page is kept honest
 

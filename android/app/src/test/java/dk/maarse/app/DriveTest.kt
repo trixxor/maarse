@@ -58,9 +58,9 @@ class DriveTest {
         val csv = Drive.report(listOf(point(0, 56.1, 10.2, 4), point(60_000, 56.2, 10.3, -14)), utc = java.util.TimeZone.getTimeZone("UTC"))
         val node = "c".repeat(32)
         assertEquals(
-            "time,latitude,longitude,snr_db,quality,rssi_dbm,node\n" +
-                "1970-01-01 00:00:00,56.100000,10.200000,4,strong,-90,$node\n" +
-                "1970-01-01 00:01:00,56.200000,10.300000,-14,weak,-90,$node\n",
+            "time,latitude,longitude,snr_db,quality,rssi_dbm,node,snr_up_db\n" +
+                "1970-01-01 00:00:00,56.100000,10.200000,4,strong,-90,$node,\n" +
+                "1970-01-01 00:01:00,56.200000,10.300000,-14,weak,-90,$node,\n",
             csv,
         )
     }

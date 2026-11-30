@@ -8,7 +8,7 @@ const html = readFileSync(new URL("../maarse-client/index.html", import.meta.url
 const m = html.match(/\/\/ <war-driving>([\s\S]*?)\/\/ <\/war-driving>/);
 if (!m) throw new Error("could not find the <war-driving> block in index.html");
 const W = new Function(m[1] + `
-return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdPingDue, wdNearest,
+return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdScanDue, wdKeepFor,
   wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete };`)();
 
 let checks = 0;
@@ -103,16 +103,22 @@ await test("the position: radio GPS first, otherwise the device if allowed, neve
   assert.equal(W.wdPosition(null, { ...device, acc: undefined }, true, now).acc, null);
 });
 
-await test("ping: only after 200 m, and to the nearest repeater or anchor with a position", () => {
-  const here = { lat: 56, lon: 10 };
-  assert(W.wdPingDue(null, here));
-  assert(!W.wdPingDue(here, north(here, 195)));
-  assert(W.wdPingDue(here, north(here, 205)));
-  assert.equal(W.WD.PING_EVERY_MS, 30000);
-  const at = (role, metres, over = {}) => ({ role, position: north(here, metres), ...over });
-  assert.equal(W.wdNearest(new Map([["far", at(1, 9000)], ["near", at(3, 500)], ["person", at(1, 10, { person: true })],
-    ["relay", at(2, 20)], ["nowhere", { role: 1 }]]), here), "near");
-  assert.equal(W.wdNearest(new Map(), here), null);
+await test("scan: after 200 m, at most every 15 s", () => {
+  const here = { lat: 56, lon: 10 }, last = { ...here, at: 100000 };
+  assert(W.wdScanDue(null, here, 0), "the first");
+  assert(!W.wdScanDue(last, north(here, 150), 160000), "not far enough");
+  assert(!W.wdScanDue(last, north(here, 900), 114999), "too soon, however far");
+  assert(W.wdScanDue(last, north(here, 205), 115000));
+  assert(!W.wdScanDue(last, here, 3700000), "standing still");
+});
+
+await test("thinning is kept apart for each node and for silence", () => {
+  const trip = new Map();
+  assert(W.wdKeepFor(trip, "a", 56.1, 10.2));
+  assert(!W.wdKeepFor(trip, "a", 56.1, 10.2), "the same place");
+  assert(W.wdKeepFor(trip, "b", 56.1, 10.2), "another node heard there");
+  assert(W.wdKeepFor(trip, null, 56.1, 10.2), "silence there");
+  assert(!W.wdKeepFor(trip, null, 56.1, 10.2));
 });
 
 await test("equipment: antenna and place are needed, gain is -10 to 30 or empty, note at most 60", () => {
@@ -143,6 +149,10 @@ await test("a point has exactly the fields of the API; nothing is made up", () =
   assert.equal(point(1, hex("1"), { board: null }).equipment.board, null);
   for (const missing of ["radio", "equipment", "at"]) assert.equal(point(1, hex("1"), { [missing]: null }), null, missing);
   assert.equal(point(1, hex("1"), { node: "abcd" }), null);
+  const silent = point(2, hex("1"), { node: null, snr: undefined, rssi: undefined });
+  assert.deepEqual([silent.kind, silent.node, silent.snr, silent.rssi, "snr_up" in silent], ["silent", null, null, null, false]);
+  assert.equal(point(3, hex("1"), { snrUp: -9 }).snr_up, -9);
+  assert(!("snr_up" in point(4, hex("1"), { snrUp: null })));
   const a = W.wdNewId(), b = W.wdNewId();
   assert(/^[0-9a-f]{32}$/.test(a) && a !== b);
 });

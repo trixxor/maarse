@@ -61,6 +61,7 @@ Back to the [documentation index](../index.md) · How-to: [run a host or server]
 | `--trunk <port>[:baud] long-distance LoRa trunk: a LoRa node in modem mode with` | a directional antenna; used only when TCP cannot reach the other end, and only for what has to cross |
 | `--role <client|repeater|anchor>` | routing role of this host. A client forwards nothing, a repeater forwards, an anchor also splits long routes at the host (12 hops per side). Default: anchor; a phone node: client |
 | `--repeater-role` | older form of --role repeater |
+| `--send-every <hours>` | how often the node announces itself on the radio, 0.25 to 64 (default: 6 for a repeater or anchor, 12 for a client). It answers scans whatever this says |
 | `--no-bordercast` | put every path request from TCP on the radio (default: only for nodes heard over our own radio, or on a retry) |
 | `--meshcore-gateway <addr:port>` | accept outbound MeshCore gateways over TLS |
 | `--meshcore-worker <addr:port>` | loopback KISS listener for the radio worker (default: 127.0.0.1:5057) |

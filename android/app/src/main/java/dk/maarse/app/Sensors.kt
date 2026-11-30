@@ -164,7 +164,7 @@ object Sensors {
     fun newSetup(tpl: String): JSONObject {
         val t = templates().firstOrNull { it.key == tpl }
             ?: SensorTemplate("blank", "", "", """{"name":"","sources":[{"chan":1,"kind":"voltage","name":"Battery","input":{"type":"battery"}}],"rules":[]}""")
-        val s = JSONObject("""{"v":1,"board":"xiao_nrf52840","interval_s":900,"sleep":true,
+        val s = JSONObject("""{"v":1,"board":"heltec_v4","interval_s":900,"sleep":true,
             "report_to":{"owners":[0],"channel":false},"alarm_to":{"owners":[0],"channel":false},"channel":""}""")
         val body = JSONObject(t.json)
         for (k in body.keys()) s.put(k, body.get(k))

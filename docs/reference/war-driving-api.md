@@ -83,6 +83,7 @@ recovered, and the data made with it can then only be removed by the server's ad
 ```json
 {"id":"<32 hex>","trip":"<32 hex>","t":1795000000000,"lat":56.123456,"lon":10.123456,"pos":"radio",
  "acc_m":8.0,"kind":"heard","node":"<32 hex>","snr":-4,"rssi":-97,
+ "snr_up":-6,
  "radio":{"freq_khz":869618,"bw_hz":62500,"sf":8,"cr":5,"tx_dbm":22},
  "equipment":{"board":3,"antenna":"builtin","gain_dbi":3.0,"placement":"inside","note":""},
  "app":"android 0.5.0"}
@@ -97,6 +98,7 @@ recovered, and the data made with it can then only be removed by the server's ad
 | `acc_m` | accuracy in metres, 0 or more, or null |
 | `kind` | `heard` or `silent` |
 | `node`, `snr`, `rssi` | the node heard (32 hex characters), whole dB and dBm; all required for `heard`, all null for `silent` |
+| `snr_up` | optional, `heard` only: how well the node heard the sender (whole dB), from its answer to a scan |
 | `radio` | whole numbers: `freq_khz`, `bw_hz` (up to 4294967295), `sf`, `cr` (0 to 255), `tx_dbm` |
 | `equipment.board` | board number, 0 to 65535, or null |
 | `equipment.antenna` | `builtin`, `stick`, `magnetic`, `outdoor` or `other` |
@@ -111,7 +113,7 @@ Unknown fields are ignored and not stored. Each point is checked by itself; a re
 | --- | --- |
 | `format` | the point does not have the shape above |
 | `outside` | outside 54.4 to 58.0 N, 7.5 to 15.5 E (the limits are inside) |
-| `signal` | SNR outside −32 to 32 dB, or RSSI outside −150 to −1 dBm |
+| `signal` | SNR or `snr_up` outside −32 to 32 dB, or RSSI outside −150 to −1 dBm |
 | `time` | more than 5 minutes ahead of the server's clock, or more than 30 days old |
 | `speed` | further from the point before or after it in the same trip than 250 km/h allows; a distance of up to 100 m is never counted as a jump |
 
@@ -176,9 +178,12 @@ and blocked contributors are not named; `contributors` (those with at least one 
 One calendar month (UTC) of measurement time, as UTF-8 CSV with CRLF line ends. The header is:
 
 ```text
-date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note
+date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note,snr_up_db
 ```
 
+* `snr_up_db` (last, so that readers of the earlier columns keep working) is empty where the point has none.
+* A `silent` row means that no node that can answer a scan answered there: repeaters with older software do not
+  answer.
 * The date, never the time of day; positions with four decimals (about 10 m); `gain_dbi` with at most two.
 * No contributor, nickname, point ID, trip ID, accuracy or app version. The rows are sorted by their text, so their
   order does not show the order of a trip.

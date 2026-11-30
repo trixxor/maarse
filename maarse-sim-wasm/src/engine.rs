@@ -240,6 +240,8 @@ pub struct SimNode {
     svc_at: u64,
     duty: DutyCycle,
     pub airtime_us: u64,
+    /// Of which its own hellos, scans, scan answers and announces.
+    pub own_airtime_us: u64,
     pub duty_hits: u32,
     route: Vec<(f64, f64)>,
     route_pos: f64,
@@ -724,6 +726,13 @@ pub struct Engine {
     local_seen: Vec<HashSet<u32>>,
     /// Bordercast: path requests a host kept off its radio (dest, when).
     bc_dropped: Vec<Vec<(usize, u64)>>,
+    /// Quiet mode: when a host last put a node's announce from the backbone on
+    /// its radio, when a host may next send its own on the radio, whether the
+    /// announce being sent now stays off the radio, and each node's movement.
+    passed_on: HashMap<(usize, Address), u64>,
+    host_radio_next: Vec<u64>,
+    radio_hold: bool,
+    moves: Vec<maarse_core::scan::MoveTrigger>,
     /// True while handling a packet that came over the backbone.
     bb_ctx: bool,
     /// True while handling a packet that came over a LoRa trunk.
@@ -854,7 +863,8 @@ impl Engine {
             // does not model how a node notices that it moves.
             router.mobile = f.mobile_mode && spec.mobile.unwrap_or(kind == Kind::Mobile || spec.route.len() >= 2);
             router.carry_smart = sc.carry_smart;
-            router.hello = sc.neighbor_info == "hello";
+            router.hello = sc.neighbor_info == "hello" || sc.neighbor_info == "quiet";
+            router.quiet = sc.neighbor_info == "quiet";
             router.ring = sc.path_ring;
             if sc.announce_scope > 0 {
                 router.announce_scope = sc.announce_scope;
@@ -919,7 +929,7 @@ impl Engine {
                 busy_until: 0,
                 svc_at: u64::MAX,
                 duty: DutyCycle::new(effective_duty(&sc), 0),
-                airtime_us: 0,
+                airtime_us: 0, own_airtime_us: 0,
                 duty_hits: 0,
                 speed: if spec.speed_kmh > 0.0 { spec.speed_kmh / 3.6 } else { 30.0 },
                 route_pos: 0.0,
@@ -1037,6 +1047,10 @@ impl Engine {
             key_answered: HashMap::default(),
             local_seen: Vec::new(),
             bc_dropped: Vec::new(),
+            passed_on: HashMap::default(),
+            host_radio_next: Vec::new(),
+            radio_hold: false,
+            moves: Vec::new(),
             bb_ctx: false,
             trunk_ctx: false,
             seeded_once: false,
@@ -1114,7 +1128,9 @@ impl Engine {
         e.await_key = vec![Vec::new(); n];
         e.local_seen = vec![HashSet::default(); n];
         e.bc_dropped = vec![Vec::new(); n];
-        if e.sc.neighbor_info == "hello" {
+        e.host_radio_next = vec![0; n];
+        e.moves = vec![maarse_core::scan::MoveTrigger::new(); n];
+        if e.sc.neighbor_info == "hello" || e.sc.neighbor_info == "quiet" {
             // First hellos within the first 10 s, as after a start.
             for i in 0..n {
                 let at = e.rng.gen_range(0..10_000);
@@ -1348,6 +1364,9 @@ impl Engine {
                 let (id, role, hears, bridges, choice) = reports[j as usize];
                 let snr = self.radio(self.nodes[i].sf).snr(rx as f64).clamp(-30.0, 30.0) as i8;
                 let rt = &mut self.nodes[i].router;
+                if !instant && self.sc.no_link_oracle {
+                    continue;
+                }
                 rt.neighbors.heard(id, None, snr, 0, now);
                 if instant {
                     rt.neighbors.set_role(id, role, Some(hears));
@@ -1450,6 +1469,7 @@ impl Engine {
             }
             Ev::Move => {
                 self.move_nodes();
+                self.movement_scans();
                 if self.now % 60_000 < 2000 {
                     self.backbone_upkeep();
                 }
@@ -1501,6 +1521,10 @@ impl Engine {
                 if !self.nodes[node].alive() {
                     return;
                 }
+                // Quiet mode: a host's radio announces are the host announces.
+                if self.quiet() && self.sc.features.host_announce && self.nodes[node].kind == Kind::Host {
+                    return;
+                }
                 self.stats.periodic_announces += 1;
                 self.announce(node);
                 self.announced[node] = true;
@@ -1509,10 +1533,10 @@ impl Engine {
                 }
                 // ±10 % per interval, so nodes never fall into step.
                 let bridge = self.sc.auto_bridge == "named" && self.nodes[node].router.role == Role::Relay && self.nodes[node].router.hears_repeater(self.now);
-                let every = if bridge {
+                let every = if bridge && !self.quiet() {
                     maarse_core::router::BRIDGE_ANNOUNCE_S as f64
                 } else if self.settled[node] {
-                    self.sc.announce_s
+                    self.interval_s(node)
                 } else {
                     900.0
                 };
@@ -1528,7 +1552,17 @@ impl Engine {
             Ev::HostAnnounce { node } => {
                 if self.nodes[node].alive() {
                     self.stats.periodic_announces += 1;
+                    if self.quiet() {
+                        // The radio at the interval, the backbone as before.
+                        if self.now >= self.host_radio_next[node] {
+                            let iv = self.interval_s(node) * 1000.0 * self.rng.gen_range(0.9..1.1);
+                            self.host_radio_next[node] = self.now + iv as u64;
+                        } else {
+                            self.radio_hold = true;
+                        }
+                    }
                     self.announce(node);
+                    self.radio_hold = false;
                     self.announced[node] = true;
                 }
                 // maarse-host ANNOUNCE_EVERY = 10 min, spread ±10 % by index.
@@ -1726,8 +1760,18 @@ impl Engine {
                     if self.bb_ctx && self.sc.features.bordercast && self.nodes[node].kind == Kind::Host && self.keep_off_radio(node, &packet) {
                         continue;
                     }
-                    if !self.nodes[node].radio {
+                    if !self.nodes[node].radio || self.radio_hold {
                         continue;
+                    }
+                    if self.bb_ctx && self.quiet() && self.nodes[node].kind == Kind::Host && p.header.ptype == PacketType::Announce {
+                        // Another node's announce from the backbone: on the
+                        // radio at most once per interval.
+                        let every = (self.interval_s(node) * 900.0) as u64;
+                        let key = (node, p.header.dest);
+                        if self.passed_on.get(&key).is_some_and(|&t| self.now < t + every) {
+                            continue;
+                        }
+                        self.passed_on.insert(key, self.now);
                     }
                     let slot = self.nodes[node].router.slot_ms.max(1) as u64;
                     let jitter = self.rng.gen_range(0..slot);
@@ -1756,6 +1800,7 @@ impl Engine {
                 }
                 // The simulated post offices do not check signatures.
                 Action::SignedAck { .. } => {}
+                Action::ScanAnswer { from, role, snr_db, up_snr_db } => self.phone_on_scan(node, from, role.as_u8(), snr_db, up_snr_db),
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } if self.xfer_acked(node, msg_id) => {}
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } if self.mail_acked(node, msg_id) => {}
                 Action::Acked { msg_id } | Action::CarryAcked { msg_id } => {
@@ -2130,6 +2175,13 @@ impl Engine {
         s.1 += 1;
         s.2 = s.2.max(delay);
         self.nodes[node].airtime_us += airtime as u64;
+        if let Ok(p) = Packet::decode(&q.packet)
+            && matches!(p.header.ptype, PacketType::Hello | PacketType::Announce)
+            && p.header.hops == 0
+            && p.header.dest == self.nodes[node].router.addr
+        {
+            self.nodes[node].own_airtime_us += airtime as u64;
+        }
         self.nodes[node].router.note_airtime(self.now, airtime.div_ceil(1000));
         self.stats.tx_count += 1;
         let end = self.now + (airtime as u64).div_ceil(1000);
@@ -3954,8 +4006,40 @@ impl Engine {
         self.tr(format!("{{\"t\":{},\"ev\":\"announce\",\"n\":{node},\"pid\":\"{pid:016x}\"}}", self.now));
         if self.nodes[node].alive() {
             self.apply(node, vec![Action::Transmit { packet, delay_ms: 0, id: pid }], None);
+            if !self.radio_hold {
+                let more = self.nodes[node].router.after_announce(self.now);
+                self.apply(node, more.into_iter().collect(), None);
+            }
         }
         pid
+    }
+
+    fn quiet(&self) -> bool {
+        self.sc.neighbor_info == "quiet"
+    }
+
+    /// A node's own announce interval (s): in quiet mode 6 h for nodes that
+    /// forward, otherwise the scenario's.
+    fn interval_s(&self, node: usize) -> f64 {
+        if self.quiet() && self.nodes[node].router.role.forwards() { self.sc.announce_s.min(6.0 * 3600.0) } else { self.sc.announce_s }
+    }
+
+    /// Quiet mode: nodes that move scan when they have moved far enough.
+    fn movement_scans(&mut self) {
+        if !self.quiet() {
+            return;
+        }
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            if !n.alive() || (n.route.len() < 2 && n.wander <= 0.0) {
+                continue;
+            }
+            let (lat, lon) = to_ll(n.x, n.y);
+            if self.moves[i].due((lat * 1e7) as i32, (lon * 1e7) as i32, self.now) {
+                let actions = self.nodes[i].router.scan(self.now);
+                self.apply(i, actions.into_iter().collect(), None);
+            }
+        }
     }
 
     // ---------- alerts ----------
@@ -4972,6 +5056,10 @@ impl Engine {
             "proxy_replies": self.nodes.iter().map(|x| x.router.stats.proxy_replies as u64).sum::<u64>(),
             "trunks": self.links.iter().filter(|l| l.lora).map(|l| json!({"label": l.label, "packets": l.packets, "airtime_s": l.airtime_ms as f64 / 1000.0, "dropped": l.dropped})).collect::<Vec<_>>(),
             "hellos": self.nodes.iter().map(|x| x.router.stats.hellos as u64).sum::<u64>(),
+            "scans": self.nodes.iter().map(|x| x.router.stats.scans as u64).sum::<u64>(),
+            "scan_answers": self.nodes.iter().map(|x| x.router.stats.scan_answers as u64).sum::<u64>(),
+            "own_airtime_s": self.nodes.iter().map(|x| x.own_airtime_us).sum::<u64>() as f64 / 1e6,
+            "radios": self.nodes.iter().filter(|x| x.radio).count(),
             "key_requests": self.stats.key_requests,
             "key_answers": self.stats.key_answers,
             "bordercast_kept": self.stats.bordercast_kept,

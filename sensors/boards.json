@@ -3,7 +3,7 @@
   "id": "xiao_nrf52840",
   "name": "Seeed XIAO nRF52840 + Wio-SX1262",
   "note": "The radio uses D1 to D5 and D8 to D10. Three pins are free: D0, D6 and D7.",
-  "available": true,
+  "available": false,
   "pins": [
    {
     "id": 0,

@@ -1120,9 +1120,9 @@ mod tests {
 
     #[test]
     fn a_wake_pin_catches_the_post_that_a_slow_timer_misses() {
-        let setup = |wake: bool| json!({"v": 1, "board": "xiao_nrf52840", "interval_s": 3600, "sleep": true,
+        let setup = |wake: bool| json!({"v": 1, "board": "heltec_v4", "interval_s": 3600, "sleep": true,
             "report_to": {"owners": [0]}, "alarm_to": {"owners": [0]},
-            "sources": [{"chan": 1, "kind": "digital", "input": {"type": "gpio_in", "pin": 0, "pull": "up", "invert": true, "wake": wake}}],
+            "sources": [{"chan": 1, "kind": "digital", "input": {"type": "gpio_in", "pin": 6, "pull": "up", "invert": true, "wake": wake}}],
             "rules": [{"id": 1, "when": {"type": "edge", "chan": 1, "to": "high"}, "then": [{"type": "alarm", "text": "Post in the mailbox"}]}]});
         let count = |wake: bool| {
             let r = compile(&setup(wake)).unwrap();
@@ -1134,7 +1134,7 @@ mod tests {
         // A wake pin gets its pull from the wake level, and survives the round trip.
         let r = compile(&setup(true)).unwrap();
         assert!(matches!(r.sources[0].input, Input::GpioIn { pull: Pull::Up, invert: true, wake: true, .. }));
-        assert_eq!(r.wake_pins().as_slice(), &[(0, false)]);
+        assert_eq!(r.wake_pins().as_slice(), &[(6, false)]);
         let again = compile(&decompile(&Recipe::from_bytes(&r.to_bytes().unwrap()).unwrap())).unwrap();
         assert_eq!(again, r);
         // On the Heltec V4 only RTC pins can wake the node.
@@ -1257,7 +1257,7 @@ mod tests {
 
     #[test]
     fn a_custom_sensor_says_what_is_wrong() {
-        let src = |input: J| setup_of("xiao_nrf52840", json!([{"chan": 1, "kind": "custom", "input": input}]));
+        let src = |input: J| setup_of("heltec_v4", json!([{"chan": 1, "kind": "custom", "input": input}]));
         let ok = json!({"type": "i2c_custom", "addr": 64, "ptr": "05", "read_len": 2, "field": {"bits": 16}});
         assert!(compile(&src(ok.clone())).is_ok());
         let mut bad = ok.clone();
@@ -1285,19 +1285,28 @@ mod tests {
     fn the_board_decides_which_sensors_fit() {
         let pin = |p: u32| json!([{"chan": 1, "kind": "digital", "input": {"type": "gpio_in", "pin": p, "pull": "up"}}]);
         let i2c = json!([{"chan": 1, "kind": "temperature", "input": {"type": "i2c", "device": "sht3x"}}]);
-        assert!(compile(&setup_of("xiao_nrf52840", pin(0))).is_ok());
-        assert!(compile(&setup_of("xiao_nrf52840", pin(3))).unwrap_err().contains("not free"));
-        assert!(compile(&setup_of("xiao_nrf52840", i2c.clone())).is_ok());
-        // The I2C bus takes D6 and D7.
-        let both = json!([{"chan": 1, "kind": "temperature", "input": {"type": "i2c", "device": "sht3x"}},
-                          {"chan": 2, "kind": "digital", "input": {"type": "gpio_in", "pin": 6, "pull": "up"}}]);
-        assert!(compile(&setup_of("xiao_nrf52840", both)).unwrap_err().contains("I2C bus"));
+        assert!(compile(&setup_of("heltec_v4", pin(3))).is_ok());
+        assert!(compile(&setup_of("heltec_v4", pin(0))).unwrap_err().contains("not free"));
+        assert!(compile(&setup_of("heltec_v4", i2c.clone())).is_ok());
         // An analogue pin only where the board has one.
         let adc = json!([{"chan": 1, "kind": "voltage", "input": {"type": "adc", "pin": 4}}]);
         assert!(compile(&setup_of("heltec_v4", adc.clone())).is_ok());
-        assert!(compile(&setup_of("xiao_nrf52840", adc)).unwrap_err().contains("ADS1115"));
+        // The pin rules of the XIAO nRF52840, kept for when it reads sensors again.
+        let on_xiao = |sources: J| {
+            let r = compile(&setup_of("heltec_v4", sources)).unwrap();
+            let all = catalog::current();
+            catalog::fits(all.board("xiao_nrf52840").unwrap(), &r)
+        };
+        assert!(on_xiao(pin(3)).unwrap_err().contains("not free"));
+        // The I2C bus takes D6 and D7.
+        let both = json!([{"chan": 1, "kind": "temperature", "input": {"type": "i2c", "device": "sht3x"}},
+                          {"chan": 2, "kind": "digital", "input": {"type": "gpio_in", "pin": 6, "pull": "up"}}]);
+        assert!(on_xiao(both).unwrap_err().contains("I2C bus"));
+        assert!(on_xiao(adc).unwrap_err().contains("ADS1115"));
         // A board without firmware for sensors is listed but cannot be chosen.
-        assert!(compile(&setup_of("xiao_esp32s3", i2c)).unwrap_err().contains("cannot read sensors yet"));
+        for board in ["xiao_nrf52840", "xiao_esp32s3"] {
+            assert!(compile(&setup_of(board, i2c.clone())).unwrap_err().contains("cannot read sensors yet"), "{board}");
+        }
         assert!(compile(&setup_of("nope", pin(0))).unwrap_err().contains("Unknown board"));
     }
 

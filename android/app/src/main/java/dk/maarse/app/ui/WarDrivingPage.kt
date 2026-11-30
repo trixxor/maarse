@@ -101,7 +101,7 @@ fun WarDrivingPage() {
     var gain by remember { mutableStateOf(saved?.gainDbi?.toString() ?: "") }
     var note by remember { mutableStateOf(saved?.note ?: "") }
     var message by remember { mutableStateOf(if (saved == null) "Fill in your equipment before the first trip." else "") }
-    var ping by remember { mutableStateOf(Mapping.ping(context)) }
+    var scanning by remember { mutableStateOf(Mapping.scanning(context)) }
     val radio by Node.radio.collectAsState()
     val board by Node.board.collectAsState()
     val nodes by Node.nodes.collectAsState()
@@ -151,8 +151,8 @@ fun WarDrivingPage() {
 
     GroupTitle("Trip")
     Card2 {
-        SwitchRow("Ping while war driving", "Asks the nearest repeater to answer when you have moved on; uses airtime", ping) {
-            ping = it; Mapping.setPing(context, it)
+        SwitchRow("Scan while war driving", "Asks who is in reach every 200 m, at most every 15 seconds; uses a little airtime. Where nothing answers, the place is saved as silent (older radios do not answer).", scanning) {
+            scanning = it; Mapping.setScanning(context, it)
         }
         WarDriveStartStop(onSetUp = { message = "Fill in your equipment before the first trip." })
         val last by Mapping.state.collectAsState()

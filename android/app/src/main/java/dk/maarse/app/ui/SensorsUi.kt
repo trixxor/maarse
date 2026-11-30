@@ -614,7 +614,7 @@ fun SensorDesignScreen(onRule: (Int) -> Unit, onSend: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     val ctx = LocalContext.current
-    val board = setup.optString("board", "xiao_nrf52840")
+    val board = setup.optString("board", "heltec_v4")
     val who = setup.optString("name").ifBlank { "the sensor" }
     Column(Modifier.fillMaxSize()) {
         Stepper(step) { SensorsNav.step = it }

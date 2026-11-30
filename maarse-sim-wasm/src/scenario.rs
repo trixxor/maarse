@@ -128,6 +128,10 @@ pub struct Scenario {
     /// once, an idealisation), "announce" (today's firmware: only from 0-hop
     /// announces) or "hello" (announces plus Trickle hellos).
     pub neighbor_info: String,
+    /// Without it, the simulator tells every node once a minute which
+    /// neighbours are there, as if their traffic had been heard. Set it to
+    /// learn about neighbours from packets only.
+    pub no_link_oracle: bool,
     /// Contact table eviction: "" = the contact heard longest ago, "used" =
     /// contacts never written to or heard from go first (2Q-like, so the
     /// announces of strangers do not push out the people one talks to).
@@ -299,6 +303,7 @@ impl Default for Scenario {
             bridge_hold_s: 0.0,
             bridge_p: 0.0,
             neighbor_info: String::new(),
+            no_link_oracle: false,
             contact_policy: String::new(),
             mobile_route_s: 0.0,
             trunk_policy: String::new(),

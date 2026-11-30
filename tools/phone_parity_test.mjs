@@ -36,6 +36,7 @@ const APP_ONLY = {
   0x3f: "spectrum recordings are not in the simulated phone yet",
   0x43: "spectrum recordings are not in the simulated phone yet",
   0x45: "the DHT check is not in the simulated phone yet",
+  0x48: "\"Scan nearby\" has no button in the simulated phone yet (the simulated radio answers the command)",
 };
 const ENGINE_GAPS = {
   0x18: "firmware update (OTA) is not simulated",

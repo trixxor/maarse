@@ -13,7 +13,7 @@
     "name": "Motion",
     "input": {
      "type": "gpio_in",
-     "pin": 0,
+     "pin": 6,
      "pull": "none",
      "invert": false
     }

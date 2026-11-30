@@ -119,8 +119,8 @@ class CarMenuScreen(carContext: CarContext, private val map: CarMapController) :
             .addItem(switch(tr("Next repeater"), tr("Shows the next repeater ahead while driving"), CarSettings.nextRepeater(carContext)) {
                 CarSettings.setNextRepeater(carContext, it)
             })
-            .addItem(switch(tr("Ping while war driving"), tr("Asks the nearest repeater to answer; uses airtime"), Mapping.ping(carContext)) {
-                Mapping.setPing(carContext, it)
+            .addItem(switch(tr("Scan while war driving"), tr("Asks who is in reach; uses a little airtime"), Mapping.scanning(carContext)) {
+                Mapping.setScanning(carContext, it)
             })
         return ListTemplate.Builder().setHeader(back("Må:rse")).setSingleList(items.build()).build()
     }

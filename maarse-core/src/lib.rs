@@ -32,6 +32,7 @@ pub mod radiotrial;
 pub mod region;
 pub mod router;
 pub mod routes;
+pub mod scan;
 pub mod sensor;
 pub mod stamp;
 pub mod sweeprec;

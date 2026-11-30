@@ -279,6 +279,9 @@ pub struct Config {
     /// Re-flood every path request from TCP on the radio, as before
     /// (`--no-bordercast`).
     pub no_bordercast: bool,
+    /// How often the node sends by itself on the radio, in seconds
+    /// (`--send-every`; `None`: 6 h for a node that forwards, 12 h otherwise).
+    pub send_every_s: Option<u32>,
     pub meshcore_gateway: Option<SocketAddr>,
     pub meshcore_worker: SocketAddr,
     /// MQTT bridge (`--mqtt`).
@@ -479,6 +482,9 @@ Usage: maarse-host [options]
                         repeater forwards, an anchor also splits long routes at the
                         host (12 hops per side). Default: anchor; a phone node: client
   --repeater-role       older form of --role repeater
+  --send-every <hours>  how often the node announces itself on the radio, 0.25
+                        to 64 (default: 6 for a repeater or anchor, 12 for a
+                        client). It answers scans whatever this says
   --no-bordercast       put every path request from TCP on the radio (default:
                         only for nodes heard over our own radio, or on a retry)
   --meshcore-gateway <addr:port>  accept outbound MeshCore gateways over TLS
@@ -630,6 +636,15 @@ pub fn default_data_dir() -> PathBuf {
     PathBuf::from(if server_mode() { "maarse-server-data" } else { "maarse-data" })
 }
 
+/// `--send-every <hours>`: a quarter of an hour to 64 hours, in seconds.
+fn parse_send_every(text: &str) -> Result<u32, String> {
+    let hours: f64 = text.replace(',', ".").parse().map_err(|_| "--send-every: expected a number of hours")?;
+    if !(0.25..=64.0).contains(&hours) {
+        return Err("--send-every: from 0.25 to 64 hours".into());
+    }
+    Ok((hours * 3600.0).round() as u32)
+}
+
 pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
     let backbone = server_mode();
     let mut c = Config {
@@ -692,6 +707,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         repeater_role: false,
         trunks: Vec::new(),
         no_bordercast: false,
+        send_every_s: None,
         meshcore_gateway: None,
         meshcore_worker: SocketAddr::from(([127, 0, 0, 1], 5057)),
         mqtt: None,
@@ -862,6 +878,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
                 c.trunks.push((port, baud));
             }
             "--no-bordercast" => c.no_bordercast = true,
+            "--send-every" => c.send_every_s = Some(parse_send_every(&val("--send-every")?)?),
             "--meshcore-gateway" => {
                 c.meshcore_gateway = Some(val("--meshcore-gateway")?.parse().map_err(|_| "invalid MeshCore gateway address")?);
             }
@@ -1269,5 +1286,19 @@ mod service_tests {
         assert!(!c.open_browser);
         let d = crate::parse_from(Vec::new()).unwrap();
         assert!(!d.service && d.open_browser);
+    }
+}
+
+#[cfg(test)]
+mod send_every_tests {
+    use super::*;
+
+    #[test]
+    fn send_every_takes_hours() {
+        assert_eq!(parse_send_every("6"), Ok(21_600));
+        assert_eq!(parse_send_every("0,25"), Ok(900));
+        assert!(parse_send_every("0").is_err());
+        assert!(parse_send_every("100").is_err());
+        assert!(parse_send_every("often").is_err());
     }
 }

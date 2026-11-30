@@ -19,6 +19,7 @@ Format of every page: **Context**, **Options**, **Decision**, **Consequences**, 
 | [0010](0010-settings-in-web-and-file.md) | Every option lives in the web interface and `settings.txt` | accepted | 2026-11-21 |
 | [0011](0011-airtime-round.md) | Airtime round: compact frame on, lean header and others not built | accepted / parked | 2026-11-26 |
 | [0012](0012-war-driving-open-data.md) | War driving measurements are open data on a Må:rse server | accepted | 2026-11-29 |
+| [0013](0013-quiet-repeaters-scan.md) | Repeaters stay quiet and are found with a scan | accepted (simulated) | 2026-11-30 |
 
 Longer analyses behind several decisions are in `docs/maybe/` (for example
 [airtime-optimisation.md](../maybe/airtime-optimisation.md),

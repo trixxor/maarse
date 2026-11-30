@@ -12,7 +12,9 @@ default = []
 # The button is on P0.09, a pin the chip also uses for NFC: the feature frees it (a one-time
 # UICR write at the first start, followed by a reset).
 board-wismesh-tag = ["embassy-nrf/nfc-pins-as-gpio"]
-board-xiao-nrf52840 = ["sensor"]
+# No sensor setups for now (they did not fit): only battery and chip temperature.
+# What went and how to bring it back: sensors/README.md, "XIAO nRF52840".
+board-xiao-nrf52840 = []
 # Sensor setups: for boards with free pins.
 sensor = ["maarse-fw-common/sensor"]
 
@@ -36,7 +38,7 @@ nrf-sdc = { version = "0.4", default-features = false, features = ["peripheral",
 rand_chacha = { version = "0.3", default-features = false }
 rand_core = "0.6"
 static_cell = "2.1.1"
-maarse-core = { path = "../../maarse-core" }
+maarse-core = { path = "../../maarse-core", features = ["quiet-only"] }
 maarse-crypto = { path = "../../maarse-crypto", default-features = false }
 # Compact SHA-512/256 rounds: about 25 KB less flash than the unrolled ones.
 sha2 = { version = "0.10", default-features = false, features = ["force-soft-compact"] }

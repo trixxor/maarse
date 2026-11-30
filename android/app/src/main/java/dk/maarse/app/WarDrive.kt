@@ -8,8 +8,13 @@ import java.security.SecureRandom
  * point is also what the server receives (docs/reference/war-driving-api.md).
  */
 object WarDrive {
-    /** With ping on, ask again only after moving this far: many drivers share the same airtime. */
-    const val PING_MOVE_M = 200.0
+    /** While war driving the radio scans again after this distance, but at most this often (many drivers share the
+     * same airtime): about every 210 m at 50 km/h and every 460 m at 110 km/h. */
+    const val SCAN_MOVE_M = 200.0
+    const val SCAN_EVERY_MS = 15_000L
+
+    /** No answer this long after a scan went out: nothing answered there. */
+    const val SILENT_AFTER_MS = ScanNearby.WAIT_MS
 
     /** Shown before every trip, on the phone and in the car. */
     const val WARNING = "Everything measured from here on, including this starting point, is published for everyone to see, " +
@@ -62,11 +67,14 @@ object WarDrive {
     /** What the person measures with. [board] comes from the radio, the rest is entered once. */
     data class Equipment(val board: Int?, val antenna: Antenna, val gainDbi: Double?, val placement: Placement, val note: String)
 
-    /** One place where a repeater or anchor was heard. */
+    /**
+     * One place where a repeater or anchor was heard, with [snrUp] when it answered a scan and said how well it heard
+     * us. Without [node] (and signal) it is a silent point: we scanned there and nothing answered.
+     */
     data class Point(
         val id: String, val trip: String, val t: Long, val lat: Double, val lon: Double,
-        val from: PositionSource.From, val accM: Double?, val node: String, val snr: Int, val rssi: Int,
-        val radio: Radio, val equipment: Equipment, val app: String,
+        val from: PositionSource.From, val accM: Double?, val node: String?, val snr: Int?, val rssi: Int?,
+        val radio: Radio, val equipment: Equipment, val app: String, val snrUp: Int? = null,
     )
 
     /** A repeater or anchor that is not a person: a radio that stays put. */
@@ -86,7 +94,9 @@ object WarDrive {
         return found
     }
 
-    fun pingDue(last: CarMap.Geo?, here: CarMap.Geo): Boolean = last == null || Drive.km(last, here) * 1000 >= PING_MOVE_M
+    /** Is it time for the next scan? [last] and [lastMs] are where and when the previous one was asked. */
+    fun scanDue(last: CarMap.Geo?, lastMs: Long, here: CarMap.Geo, nowMs: Long): Boolean =
+        last == null || (nowMs - lastMs >= SCAN_EVERY_MS && Drive.km(last, here) * 1000 >= SCAN_MOVE_M)
 
     private val random by lazy { SecureRandom() }
 
@@ -98,7 +108,9 @@ object WarDrive {
     fun json(p: Point): JSONObject = JSONObject()
         .put("id", p.id).put("trip", p.trip).put("t", p.t).put("lat", p.lat).put("lon", p.lon)
         .put("pos", if (p.from == PositionSource.From.RADIO) "radio" else "device").put("acc_m", orNull(p.accM))
-        .put("kind", "heard").put("node", p.node).put("snr", p.snr).put("rssi", p.rssi)
+        .put("kind", if (p.node == null) "silent" else "heard")
+        .put("node", orNull(p.node)).put("snr", orNull(p.snr)).put("rssi", orNull(p.rssi))
+        .apply { if (p.snrUp != null) put("snr_up", p.snrUp) }
         .put("radio", JSONObject().put("freq_khz", p.radio.freqKhz).put("bw_hz", p.radio.bwHz).put("sf", p.radio.sf).put("cr", p.radio.cr).put("tx_dbm", p.radio.txDbm))
         .put("equipment", equipmentJson(p.equipment).put("board", orNull(p.equipment.board)))
         .put("app", p.app)
@@ -124,9 +136,11 @@ object WarDrive {
             o.getString("id"), o.getString("trip"), o.getLong("t"), o.getDouble("lat"), o.getDouble("lon"),
             if (o.getString("pos") == "radio") PositionSource.From.RADIO else PositionSource.From.PHONE,
             if (o.isNull("acc_m")) null else o.getDouble("acc_m"),
-            o.getString("node"), o.getInt("snr"), o.getInt("rssi"),
+            if (o.isNull("node")) null else o.getString("node"),
+            if (o.isNull("snr")) null else o.getInt("snr"), if (o.isNull("rssi")) null else o.getInt("rssi"),
             Radio(radio.getLong("freq_khz"), radio.getLong("bw_hz"), radio.getInt("sf"), radio.getInt("cr"), radio.getInt("tx_dbm")),
             parseEquipment(o.getJSONObject("equipment"))!!, o.getString("app"),
+            if (o.isNull("snr_up")) null else o.getInt("snr_up"),
         )
     }.getOrNull()
 }

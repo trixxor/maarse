@@ -2,7 +2,7 @@
  "boards": [
   {
    "analog": [],
-   "available": true,
+   "available": false,
    "grove": "Plug I2C sensors into a Grove connector wired to D6 (SDA) and D7 (SCL): the UART connector of the Grove Shield for XIAO is exactly that. The shield's other connectors are on pins the radio uses.",
    "i2c": {
     "scl": 7,
@@ -1394,7 +1394,7 @@
       "chan": 1,
       "input": {
        "invert": false,
-       "pin": 0,
+       "pin": 6,
        "pull": "up",
        "type": "gpio_in"
       },
@@ -1625,7 +1625,7 @@
       "chan": 1,
       "input": {
        "invert": false,
-       "pin": 0,
+       "pin": 6,
        "pull": "none",
        "type": "gpio_in"
       },
@@ -1751,7 +1751,7 @@
       "chan": 1,
       "input": {
        "invert": true,
-       "pin": 0,
+       "pin": 6,
        "pull": "up",
        "type": "gpio_in",
        "wake": true
@@ -1793,5 +1793,5 @@
    "title": "Start empty"
   }
  ],
- "version": 1795364668
+ "version": 1796034425
 }

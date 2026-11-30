@@ -26,7 +26,7 @@ use embassy_time::{Duration, Instant, Timer};
 use heapless::{FnvIndexMap, FnvIndexSet};
 use rand_core::{CryptoRng, RngCore};
 use maarse_core::companion::{Command, Event, PROTOCOL_VERSION, error_code, text};
-use maarse_core::companion::{RadioConfig, Stats, stat};
+use maarse_core::companion::{NO_UP_SNR, RadioConfig, Stats, stat};
 use maarse_core::appdata;
 use maarse_core::content::{self, Content};
 use maarse_core::packet::{Header, encode};
@@ -317,12 +317,18 @@ pub struct FwNode<R: RngCore + CryptoRng, S: Settings> {
     radio_ok: bool,
     next_announce: Instant,
     /// A repeater or anchor has been heard since the start: announce at the
-    /// configured interval (`RadioConfig::announce_interval_s`, default 12 h)
-    /// instead of every 15 minutes.
+    /// configured interval (`RadioConfig::announce_interval_s`: by default 6 h
+    /// for a node that forwards, 12 h otherwise) instead of every 15 minutes.
     announce_settled: bool,
     /// The first announce since the start has been sent (it is never put
     /// off by settling, so a new node is known at once).
     announced: bool,
+    /// We were an edge bridge at the last check: becoming one is announced.
+    was_bridge: bool,
+    /// When a client last asked for a scan: names are asked for its answers.
+    client_scan: Option<Instant>,
+    /// Tells when we have moved far enough to scan again (a GPS board).
+    move_trigger: maarse_core::scan::MoveTrigger,
     /// Automatic forest mode (role "auto"): the router is a client while a
     /// repeater or anchor is in range and a relay when none has been for a while.
     auto_role: bool,
@@ -537,6 +543,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             next_announce: Instant::now() + Duration::from_secs(5),
             announce_settled: false,
             announced: false,
+            was_bridge: false,
+            client_scan: None,
+            move_trigger: maarse_core::scan::MoveTrigger::new(),
             auto_role: false,
             rep_last: Instant::now(),
             rep_since: None,
@@ -584,6 +593,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         // Trickle timer: neighbors know within seconds what announces 12 h
         // apart would tell them only much later.
         n.router.hello = true;
+        // Quiet: a scan after a start, one hello after an important change and
+        // answers to scans; no timed hellos.
+        n.router.quiet = true;
         // A message is acknowledged when it has been opened (see `on_data`).
         n.router.app_acks = true;
         // A mail bundle is acknowledged with our signature.
@@ -797,6 +809,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             && let Ok(pkt) = encode(&Header::new(PacketType::Announce, self.addr), &payload)
         {
             self.transmit(pkt, 0, 0);
+            // A post office with mail waiting says so after its announce.
+            let actions = self.router.after_announce(now_ms());
+            self.apply(actions);
         }
     }
 
@@ -978,6 +993,15 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if Instant::now() >= self.next_mobile_check {
             self.next_mobile_check = Instant::now() + Duration::from_secs(15);
             self.mobile_step();
+            // A GPS board that has moved asks who is in reach there.
+            if let Some((lat, lon)) = crate::gps::fix()
+                && !self.modem
+                && !self.acting_modem()
+                && self.move_trigger.due(lat, lon, now_ms())
+            {
+                let actions = self.router.scan(now_ms());
+                self.apply(actions);
+            }
             self.mail_step();
             self.mailkey_step();
             if let Some(a) = self.await_key.first().map(|e| e.1) {
@@ -985,6 +1009,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 self.release_await_key_expired(a);
             }
         }
+        // Nodes without coverage choose among the bridges they hear, so a new
+        // bridge announces itself soon.
+        let bridge = self.router.is_edge_bridge(now_ms());
+        if bridge && !self.was_bridge {
+            let soon = Instant::now() + Duration::from_millis(5_000 + self.rng.next_u64() % 30_000);
+            self.next_announce = self.next_announce.min(soon);
+        }
+        self.was_bridge = bridge;
         if self.auto_role && Instant::now() >= self.next_auto_check {
             self.next_auto_check = Instant::now() + Duration::from_secs(15);
             self.auto_role_step();
@@ -994,12 +1026,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 self.announce();
             }
             self.announced = true;
-            let bridge = self.router.role == Role::Relay && self.router.hears_repeater(now_ms());
-            let every = if bridge {
-                // Nodes without coverage choose among the bridges they hear.
-                maarse_core::router::BRIDGE_ANNOUNCE_S.min(self.radio.announce_interval_s())
-            } else if self.announce_settled {
-                self.radio.announce_interval_s()
+            let every = if self.announce_settled {
+                self.radio.announce_interval_s(self.router.role.forwards())
             } else {
                 RadioConfig::BOOT_ANNOUNCE_S
             };
@@ -1089,6 +1117,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     }
                 }
                 Action::SignedAck { .. } => {}
+                Action::ScanAnswer { from, role, snr_db, up_snr_db } => {
+                    let rssi = self.router.neighbors.get(from.path_id()).map_or(0, |n| n.rssi);
+                    emit(&Event::ScanAnswer { addr: from, role: role.as_u8(), snr: snr_db, rssi, up_snr: up_snr_db.unwrap_or(NO_UP_SNR) });
+                    // A person who scans wants names: ask for those we miss.
+                    if self.client_scan.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) && self.known.get(&from).is_none() {
+                        self.ask_key(from);
+                    }
+                }
                 Action::Acked { msg_id } => {
                     self.confirm_chain(msg_id);
                     self.sensor_on_ack(msg_id);
@@ -1665,6 +1701,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             // Handled in node/ext.rs.
             Command::TraceRoute { .. }
             | Command::GetNeighbors
+            | Command::Scan
             | Command::SetSharing(_)
             | Command::GetSharing
             | Command::SetName { .. }
@@ -1854,7 +1891,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// After settling or a new interval: the next announce at a random moment
     /// within the interval, so many nodes that settle together spread out.
     fn reschedule_announce(&mut self) {
-        let ms = self.radio.announce_interval_s() as u64 * 1000;
+        let ms = self.radio.announce_interval_s(self.router.role.forwards()) as u64 * 1000;
         let wait = ms / 10 + self.rng.next_u64() % (ms - ms / 10).max(1);
         self.next_announce = Instant::now() + Duration::from_millis(wait);
     }

@@ -452,6 +452,11 @@ pub fn check_board(id: &str, r: &Recipe) -> Result<(), String> {
     if !b.available {
         return Err(format!("The firmware for the {} cannot read sensors yet", b.name));
     }
+    fits(b, r)
+}
+
+/// Checks a recipe against a board's pins, whether or not its firmware reads sensors.
+pub(crate) fn fits(b: &Board, r: &Recipe) -> Result<(), String> {
     let uses_i2c = r.sources.iter().any(|s| matches!(s.input, Input::Bme280 { .. } | Input::I2c(_)));
     if uses_i2c && b.i2c.is_none() {
         return Err(format!("The {} has no pins for an I2C sensor", b.name));
@@ -560,7 +565,7 @@ mod tests {
         }
         for tpl in &c.templates {
             // What a client does: the defaults, then the starting point on top.
-            let mut setup = json!({"v": 1, "board": "xiao_nrf52840", "interval_s": 900, "sleep": true,
+            let mut setup = json!({"v": 1, "board": "heltec_v4", "interval_s": 900, "sleep": true,
                                    "report_to": {"owners": [0], "channel": false}, "alarm_to": {"owners": [0], "channel": false}, "channel": ""});
             for (k, v) in tpl["setup"].as_object().unwrap() {
                 setup[k] = v.clone();

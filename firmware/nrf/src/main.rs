@@ -239,7 +239,7 @@ async fn main(spawner: Spawner) {
     let low_power = false;
     #[cfg(feature = "sensor")]
     let sensor_plan = maarse_core::sensor::recipe_pin_plan(&sensor_recipe);
-    #[cfg(feature = "board-xiao-nrf52840")]
+    #[cfg(all(feature = "board-xiao-nrf52840", feature = "sensor"))]
     let sensor_pins = {
         use embassy_nrf::gpio::Flex;
         let d0 = Flex::new(p.P0_02);

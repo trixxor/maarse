@@ -148,6 +148,23 @@ pub struct Neighbor {
     pub bridge_choice: Option<PathId>,
     /// Post office class from the neighbor's hello (0 = none).
     pub mail_class: u8,
+    /// The neighbour says it moves: what it told us goes stale quickly.
+    pub mobile: bool,
+    /// SNR (dB) the neighbour heard us with, from its last answer to our scan.
+    pub up_snr: Option<i8>,
+    /// When it failed to forward and we asked who is there; cleared when it is heard.
+    pub doubt_ms: Option<u64>,
+}
+
+/// What a neighbor's hello says about it.
+#[derive(Clone, Copy, Debug)]
+pub struct HelloSaid {
+    pub role: crate::router::Role,
+    pub hears_repeater: bool,
+    pub bridges: u8,
+    pub bridge_choice: Option<PathId>,
+    pub mobile: bool,
+    pub mail_class: u8,
 }
 
 /// Table of direct neighbours. Full: the one not heard for the longest is replaced.
@@ -172,12 +189,13 @@ impl<const N: usize> NeighborTable<N> {
             n.rssi = rssi;
             n.last_ms = now_ms;
             n.count = n.count.saturating_add(1);
+            n.doubt_ms = None;
             if addr.is_some() {
                 n.addr = addr;
             }
             return;
         }
-        let n = Neighbor { id, addr, snr, rssi, last_ms: now_ms, count: 1, role: None, forwarded_ms: 0, covered_ms: 0, hears_repeater: None, bridges: None, bridge_choice: None, mail_class: 0 };
+        let n = Neighbor { id, addr, snr, rssi, last_ms: now_ms, count: 1, role: None, forwarded_ms: 0, covered_ms: 0, hears_repeater: None, bridges: None, bridge_choice: None, mail_class: 0, mobile: false, up_snr: None, doubt_ms: None };
         // Full: drop the neighbor heard longest ago, but keep repeaters and
         // anchors (the edge bridge rule needs them) while others can go.
         let infra = |n: &Neighbor| matches!(n.role, Some(crate::router::Role::Repeater | crate::router::Role::Anchor));
@@ -205,6 +223,18 @@ impl<const N: usize> NeighborTable<N> {
         }
     }
 
+    /// Everything a neighbor's hello says about it, in one update.
+    pub fn set_hello(&mut self, id: PathId, said: HelloSaid) {
+        if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
+            n.role = Some(said.role);
+            n.hears_repeater = Some(said.hears_repeater);
+            n.bridges = Some(said.bridges);
+            n.bridge_choice = said.bridge_choice;
+            n.mobile = said.mobile;
+            n.mail_class = said.mail_class;
+        }
+    }
+
     /// How many edge bridges the neighbor says it hears.
     pub fn set_bridges(&mut self, id: PathId, bridges: u8) {
         if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
@@ -224,6 +254,39 @@ impl<const N: usize> NeighborTable<N> {
         if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
             n.bridge_choice = choice;
         }
+    }
+
+    /// The neighbor says whether it moves; with `addr`, only if that is the neighbor.
+    pub fn set_mobile(&mut self, id: PathId, addr: Option<Address>, mobile: bool) {
+        if let Some(n) = self.items.iter_mut().find(|n| n.id == id && (addr.is_none() || n.addr == addr)) {
+            n.mobile = mobile;
+        }
+    }
+
+    /// How well the neighbor heard us.
+    pub fn set_up_snr(&mut self, id: PathId, snr: i8) {
+        if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
+            n.up_snr = Some(snr);
+        }
+    }
+
+    /// The neighbor failed to forward: forget it unless it is heard soon.
+    pub fn doubt(&mut self, id: PathId, now_ms: u64) {
+        if let Some(n) = self.items.iter_mut().find(|n| n.id == id) {
+            n.doubt_ms.get_or_insert(now_ms);
+        }
+    }
+
+    /// Forgets the doubted neighbours that have been silent since `before_ms`.
+    pub fn forget_doubted(&mut self, before_ms: u64) {
+        while let Some(i) = self.items.iter().position(|n| n.doubt_ms.is_some_and(|t| t <= before_ms)) {
+            self.items.swap_remove(i);
+        }
+    }
+
+    /// When the earliest doubt started.
+    pub fn earliest_doubt(&self) -> Option<u64> {
+        self.items.iter().filter_map(|n| n.doubt_ms).min()
     }
 
     pub fn get(&self, id: PathId) -> Option<&Neighbor> {

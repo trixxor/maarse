@@ -1118,6 +1118,33 @@ count, and why it did not forward: forwarded / suppressed (neighbours covered
 the area) / role does not forward / outside region / hop limit / dropped (duty,
 busy, quota, area scope) / not forwarded (duplicate or not needed).
 
+## Quiet repeaters (2026-11-30)
+
+`neighbor_info: "quiet"` is the rule set of firmware and host from 2026-11-30: no timed hellos, an active scan, timed
+announces every 6 h on forwarding nodes, a host's radio announce at that interval too. `tools/sim-experiments/quiet.mjs`
+compares it with the earlier rules (`"hello"`, hosts announcing every 10 minutes). Both runs set `no_link_oracle`, so
+nodes learn about neighbours only from packets (the simulator otherwise tells them once a minute who is there; the
+regression suite still does).
+
+| Scenario | Shown | Acknowledged | Airtime |
+| --- | --- | --- | --- |
+| National, 12 messages a minute | 92.0 to 95.9 % | 83.8 to 94.3 % | -34 % |
+| National, 30 a minute | 84.6 to 89.8 % | 68.9 to 78.9 % | -19 % |
+| National, traffic from two hours after the start | 91.3 to 96.3 % | 81.8 to 96.3 % | -68 % |
+| Car on the E45 | 97.1 to 99.0 % | 96.4 to 98.4 % | -24 % |
+| Town with patchy coverage | 72.5 to 75.0 % | 62.7 to 63.5 % | +15 % |
+| Forest with a bridge on a hill | 98.7 to 98.1 % | 98.1 to 96.4 % | +8 % |
+| Mail to handhelds that were off for half an hour | 100 % both | – | -53 % |
+| No messages: airtime per radio and day | – | – | 1386 to 372 s (own packets 45 to 9 s) |
+
+Mail arrived a median 0.4 minutes after switching on before and 0.3 after, and nine in ten within 3.2 and 0.7
+minutes. The journey with the internet down delivers 36 and 37 % here; the regression suite has the same level, far
+from its stored baseline of 2026-11-16, with or without this change.
+
+Tried: also remembering relays and clients for 13 h (town: more relays, 3 % more airtime than remembering only
+repeaters and anchors); forgetting a silent next hop at once instead of asking it first (national: 2.5 points fewer
+acknowledged). Simulated only: no radios, and no terrain.
+
 ## What the UI does
 
 * **Map status and traffic**: a light or dark OpenStreetMap basemap, a status

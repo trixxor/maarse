@@ -20,6 +20,39 @@ list, and `GET/POST /api/sensors/catalog/update`), accepts it only if the signat
 matches the release key built into it and its version is newer, and keeps it in
 its data folder. The clients ask the host, so they show it at once.
 
+## XIAO nRF52840: switched off for now
+
+Since 2026-11-30 the XIAO nRF52840 firmware is built without sensor setups: its
+flash was nearly full (about 0.5 KB free with update signing; about 29 KB free
+without sensors). It keeps what is built in:
+
+- battery voltage and percent, and whether it is on USB power
+- the temperature of its chip (not of the air)
+
+**Taken out**, with the approximate flash each part used:
+
+| Part | What a person loses | Flash |
+| --- | --- | --- |
+| Node: setups, owners, reports, alarms (`firmware/common/src/node/sensor.rs`) | owners, setups over USB and radio, alarms, reports to owners and channels, wake-up mail | 11 KB |
+| Setup format and rules (`maarse-core/src/sensor.rs`) | the recipes the designer makes | 5 KB |
+| Reading the pins (`firmware/nrf/src/sensor.rs`) | digital inputs and outputs, counters, wake by pin, sleep between readings, BME280/BMP280 | 4.5 KB |
+| I2C bus and catalogue chips (`maarse-core/src/sensor/catalog.rs`) | SHT3x, SHT4x, AHT20, BH1750, MCP9808, TMP117, MCP9600, SCD41, ADS1115, ADXL345, MLX90614 and own chips | 2 KB |
+| Code shared with other things that changed with it | – | 5.5 KB |
+
+Measured as function sizes of one build; parts share code, so adding one back
+costs more or less than its row. A few sensors need the first two rows as soon as
+they should send anything to owners; a smaller, fixed report (for example one I2C
+chip added to the node's own telemetry) would need much less and is not written.
+
+**To bring it all back:**
+
+1. `firmware/nrf/Cargo.toml`: `board-xiao-nrf52840 = ["sensor"]`.
+2. `sensors/boards.json`: `"available": true` for `xiao_nrf52840`, then
+   `python tools/sensor_catalog.py build`.
+3. The starting points use pin 6, which is also the I2C data pin on this board:
+   the designer says so if both are chosen.
+4. Build with `MAARSE_RELEASE_PUBKEY` set and check that it still fits.
+
 ## An I2C chip
 
 ```json

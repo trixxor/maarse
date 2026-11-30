@@ -1106,6 +1106,10 @@
   .xp { padding: 4px 2px 40px; max-width: 1000px; }
   .xp h3 { margin: 22px 0 6px; font-size: 16px; }
   .xp canvas { width: 100%; height: auto; display: block; background: #0a1220; border-radius: 6px; margin-top: 6px; }
+  #wd-page .wd-problem { color: var(--signal); }
+  #wd-page a { color: var(--accent); }
+  #wd-page input:not([type=checkbox]), #wd-page select { width: 100%; box-sizing: border-box; }
+  button.sc { cursor: pointer; }
   .xp-tabs { display: flex; gap: 6px; margin: 8px 0; }
   .xp-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .xp-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
@@ -1199,6 +1203,7 @@
   <h3>Connection</h3>
   <p class="hint" id="conn-line" style="margin:0">Not connected.</p>
   <div class="chips" id="strip-chips">
+    <button type="button" class="sc" id="st-wd" hidden title="War driving is running"><svg class="i s"><use href="#i-pin"/></svg><b></b></button>
     <span class="sc" id="st-bat" hidden title="Battery"><svg class="i s"><use href="#i-batt"/></svg><b></b></span>
     <span class="sc" id="st-sf" hidden title="Radio"><svg class="i s"><use href="#i-radio"/></svg><b></b></span>
     <span class="sc" id="st-air" hidden title="Airtime used in the last hour (legal limit 10 %)"><svg class="i s"><use href="#i-clock"/></svg><b></b></span>
@@ -1270,7 +1275,8 @@
         <button class="si" id="btn-radio" data-view="radio" disabled><svg class="i"><use href="#i-radio"/></svg><span>Radios, role and regions</span></button>
         <button class="si" id="btn-firmware" data-view="firmware" disabled><svg class="i"><use href="#i-chip"/></svg><span>Firmware</span></button>
         <button class="si" id="btn-range" data-view="range" disabled title="Field measurement of range, loss and power use"><svg class="i"><use href="#i-range"/></svg><span>Range test</span></button>
-        <button class="si" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum and recordings</small></span></button>
+        <button class="si" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
+        <button class="si" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
         <h3 class="grp mc">MeshCore</h3>
         <button class="si" id="btn-meshcore" data-view="meshcore-setup" disabled><svg class="i"><use href="#i-globe"/></svg><span>MeshCore setup</span></button>
         <h3 class="grp">This computer</h3>
@@ -1410,6 +1416,9 @@ const Cmd = {
   getStatsKeys: keys => frame(0x09, keys.slice(0, 24)),
   // Keep the radio settings a remote administrator tried (see setRadioTrial).
   confirmRadio: () => frame(0x44),
+  // A new Bluetooth code for the node (6 digits, not the factory code 123456). The code is never sent back.
+  setBlePin: pin => frame(0x46, u32(pin)),
+  getBlePin: () => frame(0x47),
   // As setRadio, and through `remote` the change is only a trial for `minutes`: the node saves it when confirmRadio
   // arrives, else it goes back to what it had. (An old node saves at once.)
   setRadioTrial: (c, minutes) => frame(0x0a, u32(c.freq), u32(c.bw), [c.sf, c.cr, c.power & 0xff], u16(c.duty), u16(c.preamble), [c.announce & 0xff, minutes]),
@@ -1421,6 +1430,8 @@ const Cmd = {
   sweepRecStart: (startKhz, stepKhz, durationS, intervalDs, thrDb) => frame(0x3e, u32(startKhz), u16(stepKhz), u16(durationS), [intervalDs, thrDb]),
   sweepRecStop: () => frame(0x3f),
   sweepRecStatus: () => frame(0x43),
+  // Checks the backbone DHT from the host's point of view; answered with 0xC0 lines (hosts only)
+  dhtCheck: req => frame(0x45, u16(req)),
   setRadio: c => frame(0x0a, u32(c.freq), u32(c.bw), [c.sf, c.cr, c.power & 0xff], u16(c.duty), u16(c.preamble), [c.announce & 0xff]),
   getRadio: () => frame(0x0b),
   setRole: r => frame(0x10, [r]),
@@ -1435,6 +1446,8 @@ const Cmd = {
   // via: 0 the node's choice, 1 radio only, 2 internet links only (hosts with both; others ignore it)
   traceRoute: (req, destHex, via = 0) => via ? frame(0x20, u16(req), unhex(destHex), [via]) : frame(0x20, u16(req), unhex(destHex)),
   getNeighbors: () => frame(0x21),
+  // Ask the nodes in direct radio reach to answer; the node replies scanStarted.
+  scan: () => frame(0x48),
   setSharing: (prec, latE7, lonE7, tel) => frame(0x22, [prec], u32(latE7), u32(lonE7), [tel ? 1 : 0]),
   getSharing: () => frame(0x23),
   setName: (name) => frame(0x24, enc.encode(name)),
@@ -1511,10 +1524,16 @@ function decodeEvent(f) {
     // One spectrum sweep: number, first frequency (kHz), step (kHz) and one byte per step, -dBm x 2 (255 = not measured).
     case 0xbf: return { type: "sweep", seq: f[1] | f[2] << 8, startKhz: rd32(f, 3), stepKhz: f[7] | f[8] << 8, rssi: f.slice(9) };
     // How a spectrum recording on a radio goes: 0 idle, 1 recording, 2 ready, 3 sending, 4 failed.
+    case 0xc0: return { type: "dhtLine", req: f[1] | f[2] << 8, level: f[3], last: !!f[4], text: dec.decode(f.slice(5)) };
     case 0xb9: return { type: "sweepRecState", state: f[1], elapsedS: f[2] | f[3] << 8, durationS: f[4] | f[5] << 8, sweeps: f[6] | f[7] << 8, bytes: f[8] | f[9] << 8 };
+    case 0xc1: return { type: "blePin", own: !!f[1] };
     case 0x93: return { type: "remoteReply", from: a(1), inner: decodeEvent(f.slice(17)) };
     case 0x94: { const l = []; for (let o = 1; o + 16 <= f.length; o += 16) l.push(a(o)); return { type: "admins", list: l }; }
     case 0x95: return { type: "regions", strict: !!f[1], names: txt(2) };
+    case 0x9b: return { type: "board", board: f[1] | f[2] << 8 };
+    // A node answered a scan; up is how well it heard us, null if the answer was to somebody else.
+    case 0xc2: return { type: "scanAnswer", addr: a(1), role: f[17], snr: s8(f[18]), rssi: s16(f, 19), up: s8(f[21]) === -128 ? null : s8(f[21]) };
+    case 0xc3: return { type: "scanStarted", sent: !!f[1] };
     case 0x9a: return { type: "ota", req: f[1] | f[2] << 8, state: f[3], next: rd32(f, 4), size: rd32(f, 8),
                         version: rd32(f, 12), current: rd32(f, 16), text: txt(20) };
     case 0x96: return { type: "fileLimit", dest: a(1), max: rd32(f, 17), viaLora: !!(f[21] & 1), mailbox: !!(f[21] & 2), air: rd32(f, 22) };
@@ -1701,13 +1720,27 @@ class BleTransport {
     const svc = await server.getPrimaryService(NUS_SERVICE);
     this.rx = await svc.getCharacteristic(NUS_RX);
     const tx = await svc.getCharacteristic(NUS_TX);
-    await tx.startNotifications();
+    // A node with a Bluetooth code asks to be paired here; the computer shows
+    // its own window for the code. Give the person time to type it.
+    for (let tries = 0; ; tries++) {
+      try { await tx.startNotifications(); break; }
+      catch (e) {
+        if (tries >= 30 || !this.device.gatt.connected) {
+          throw new Error("Bluetooth pairing is needed: type the node's Bluetooth code when asked (123456 on a new node), or pair it in the computer's Bluetooth settings, then connect again. If its code was changed, remove it from the computer's Bluetooth settings first. " + e.message);
+        }
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    }
     tx.addEventListener("characteristicvaluechanged", e => onBytes(new Uint8Array(e.target.value.buffer)));
     this.name = "Bluetooth: " + (this.device.name || "unknown");
   }
-  async send(b) {
-    // Small chunks, so it works with the default MTU.
-    for (let i = 0; i < b.length; i += 20) await this.rx.writeValue(b.slice(i, i + 20));
+  send(b) {
+    // Small chunks, so it works with the default MTU. One frame after the other: Bluetooth takes one write at a time,
+    // and the chunks of two frames must not mix.
+    const next = (this.writing || Promise.resolve()).catch(() => {}).then(async () => {
+      for (let i = 0; i < b.length; i += 20) await this.rx.writeValue(b.slice(i, i + 20));
+    });
+    return this.writing = next;
   }
   async close() { try { this.device.gatt.disconnect(); } catch {} }
 }
@@ -1745,7 +1778,8 @@ let heardStore = store.get("heard", {});
 let hiddenChats = store.get("hiddenChats", {});
 let heardSaveTimer = null;
 function rememberHeard(addr, name) {
-  heardStore[addr] = { at: Date.now(), name: name ?? heardStore[addr]?.name };
+  const old = heardStore[addr], k = state.nodeInfo.get(addr);
+  heardStore[addr] = { at: Date.now(), name: name ?? old?.name, role: k?.role ?? old?.role, person: k?.person || old?.person };
   clearTimeout(heardSaveTimer);
   heardSaveTimer = setTimeout(() => store.set("heard", heardStore), 2000);
 }
@@ -1754,13 +1788,14 @@ function restoreHeard() {
   for (const [addr, h] of Object.entries(heardStore)) {
     if (h.at < cutoff) { delete heardStore[addr]; continue; }
     if (!state.contacts.has(addr)) state.contacts.set(addr, { heard: true });
-    if (!state.nodeInfo.has(addr) && h.name) state.nodeInfo.set(addr, { addr, name: h.name, at: new Date(h.at) });
+    if (!state.nodeInfo.has(addr) && (h.name || h.role !== undefined || h.person))
+      state.nodeInfo.set(addr, { addr, name: h.name, role: h.role, person: h.person, at: new Date(h.at) });
   }
 }
 
 const $ = id => document.getElementById(id);
 // ---------- in-page dialogs (no browser dialogs) ----------
-function uiDialog({ title, text, ok = "OK", cancel = "Cancel", input, danger, value = "" }) {
+function uiDialog({ title, text, more, safe, ok = "OK", cancel = "Cancel", input, danger, value = "" }) {
   return new Promise(res => {
     const sc = el("div", { className: "scrim", style: "z-index:95", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
     const done = v => { sc.remove(); document.removeEventListener("keydown", key, true); res(v); };
@@ -1771,8 +1806,8 @@ function uiDialog({ title, text, ok = "OK", cancel = "Cancel", input, danger, va
     if (cb) cb.onclick = () => done(input ? null : false);
     const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(input ? null : false); } else if (e.key === "Enter" && e.target !== cb) { e.preventDefault(); okb.click(); } };
     document.addEventListener("keydown", key, true);
-    d.append(...(title ? [el("h3", { textContent: title })] : []), el("p", { style: "margin:0;white-space:pre-line", textContent: text || "" }), ...(inp ? [inp] : []), el("div", { className: "foot", style: "gap:8px" }, ...(cb ? [cb] : []), okb));
-    sc.append(d); document.body.append(sc); (inp || okb).focus();
+    d.append(...(title ? [el("h3", { textContent: title })] : []), el("p", { style: "margin:0;white-space:pre-line", textContent: text || "" }), ...(more ? [el("p", { style: "margin:0", textContent: more })] : []), ...(inp ? [inp] : []), el("div", { className: "foot", style: "gap:8px" }, ...(cb ? [cb] : []), okb));
+    sc.append(d); document.body.append(sc); (inp || (safe && cb) || okb).focus();
   });
 }
 const askConfirm = (text, ok = "Continue", danger = false) => uiDialog({ text, ok, danger });
@@ -2024,6 +2059,8 @@ function renderSide() {
 }
 
 function renderChat() {
+  // The War driving page keeps its fields while news arrives: once built it is only refreshed.
+  if (state.view === "wardriving" && $("wd-page")) return wdRefresh();
   restoreLegacy();
   $("chat-tools").replaceChildren();
   $("messages").classList.remove("flush");
@@ -2216,6 +2253,7 @@ function setConnected(on, name) {
   $("btn-disconnect").hidden = !on;
   for (const id of ["btn-ws", "btn-serial", "btn-ble"]) $(id).disabled = on;
   updateComposer();
+  wdConnected(on);
 }
 
 // ---------- events from the node ----------
@@ -2279,17 +2317,33 @@ function onEvent(ev) {
       if (mentionsMe(ev.text, state.myName)) notifyMention("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text);
       else { playIncoming("channel", "ch:" + ev.channel); pwaIncoming("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text); }
       break;
+    case "board": wd.board = ev.board; wdRefresh(); break;
     case "stats": {
+      wdOnStats(ev.items);
       // The firmware sends two frames (the first is full): merge by key.
       const fresh = ev.items.some(([k]) => k === 1);
       const m = new Map(fresh ? [] : (state.stats || []).map(([k, v]) => [k, v]));
-      if (fresh && state.stats) for (const [k, v] of state.stats) if (k >= 60 && k <= 70 || k >= 93) m.set(k, v);
+      // The radio's position (116, 117) comes in a later frame and only while it has a fix: do not keep the old one.
+      if (fresh && state.stats) for (const [k, v] of state.stats) if (k >= 60 && k <= 70 || k >= 93 && k !== 116 && k !== 117) m.set(k, v);
       for (const [k, v] of ev.items) m.set(k, v);
       state.stats = [...m.entries()].sort((a, b) => a[0] - b[0]);
     }
-    noteStats(); updateStrip(); if (["status", "radio", "diag", "network"].includes(state.view)) renderChat(); break;
-    case "radio": state.radio = ev.cfg; if (state.view === "radio") renderChat(); break;
+    noteStats(); updateStrip(); if (["status", "radio", "diag", "network"].includes(state.view) || (state.view === "experimental" && xp.tab === "battery")) renderChat(); break;
+    case "radio": state.radio = wd.radio = ev.cfg; if (state.view === "radio") renderChat(); else wdRefresh(); break;
     case "admins": state.admins = ev.list; if (state.view === "radio") renderChat(); break;
+    case "blePin":
+      state.ble = ev;
+      if (!ev.own && !(transport instanceof WsTransport) && !state.codeAsked) { state.codeAsked = true; state.awaitingCode = true; openOwnCode(); }
+      else if (ev.own) {
+        closeOwnCode();
+        if (state.awaitingCode) {
+          // Until now the node answered little over Bluetooth: ask again.
+          state.awaitingCode = false;
+          log("Bluetooth code saved");
+          transport?.send(Cmd.getInfo()); transport?.send(Cmd.getName()); transport?.send(Cmd.setTime());
+        }
+      }
+      if (state.view === "radio") renderChat(); break;
     case "regions": state.regions = ev; if (state.view === "radio") renderChat(); break;
     case "identityChanged":
       state.me = ev.addr; $("me").textContent = ev.addr;
@@ -2298,13 +2352,16 @@ function onEvent(ev) {
       break;
     case "ota": if (!ota.target) otaOnState(ev); break;
     case "sweepRecState": xpRecState("", ev); break;
+    case "dhtLine": dhtOnLine(ev); break;
     case "remoteReply": {
       const i = ev.inner;
       if (i.type === "sweepRecState") { xpRecState(ev.from, i); break; }
+      if (crawlOnReply(ev.from, i)) break;
       if (ev.from !== state.target) break;
       if (i.type === "stats") state.remoteStats = state.remoteStats.concat(i.items);
       else if (i.type === "radio") { state.remoteRadio = i.cfg; rtReply(ev.from, i.cfg); }
       else if (i.type === "neighbors") state.remoteNeighbors = i.items;
+      else if (i.type === "blePin") { state.remoteBle = { from: ev.from, own: i.own }; log(`${label(ev.from)}: ${i.own ? "Bluetooth code saved" : "The node still has the factory Bluetooth code"}`); }
       else if (i.type === "error") log(`${label(ev.from)}: ${i.text}`);
       else if (i.type === "ota" && ev.from === ota.target) { otaOnState(i); break; }
       renderChat();
@@ -2447,12 +2504,15 @@ function onEvent(ev) {
       if (state.view === "diag") renderChat();
       break;
     }
+    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent); break;
+    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
-      if (ev.last) { state.neighbors = state.neighborsNext; if (state.view === "diag" || state.view === "network") renderChat(); }
+      if (ev.last) { state.neighbors = state.neighborsNext; wdOnNeighbours(state.neighbors); if (state.view === "diag" || state.view === "network") renderChat(); }
       break;
-    case "sharing": state.sharing = ev; if (state.view === "diag") renderChat(); break;
+    // A device that does not move reports its position once: share it as soon as the node's choice is known.
+    case "sharing": state.sharing = ev; devGpsShare(); if (state.view === "diag") renderChat(); break;
     case "call": onCallData(ev.from, ev.data); break;
     case "name": state.myName = ev.name; updateMe(); if (state.view === "diag") renderChat(); break;
     case "site": state.site = ev; if (state.view === "diag") renderChat(); break;
@@ -2469,7 +2529,8 @@ function onEvent(ev) {
         if (old.pages !== pages && state.view === "pages") renderChat();
       }
       rememberHeard(ev.addr, ev.name);
-      if (nameChanged) { renderSide(); renderChat(); }
+      const kindChanged = (ev.role !== undefined && ev.role !== old.role) || (ev.person && !old.person);
+      if (nameChanged || kindChanged) { renderSide(); renderChat(); }
       else if (state.view === "diag") renderChat();
       break;
     }
@@ -2479,6 +2540,678 @@ function onEvent(ev) {
   }
 }
 
+// ---------- scan nearby: who answers now, and how well they hear us ----------
+const scanNearby = { scanning: false, hits: [], note: "", replied: false, timers: [] };
+const SCAN_ROLES = { 1: "Repeater", 2: "Relay", 3: "Anchor" };
+// One line per node, those that heard us first and best, then the others by how well we hear them.
+function scanMerge(list, hit) {
+  const before = list.find(x => x.addr === hit.addr), now = { ...hit, up: hit.up ?? before?.up ?? null };
+  return [...list.filter(x => x.addr !== hit.addr), now]
+    .sort((p, q) => (q.up != null) - (p.up != null) || (q.up ?? 0) - (p.up ?? 0) || q.snr - p.snr);
+}
+function scanRepaint() { if (state.view === "network" || state.view === "diag") renderChat(); }
+function scanStart() {
+  scanNearby.timers.forEach(clearTimeout);
+  Object.assign(scanNearby, { scanning: true, hits: [], note: "", replied: false });
+  transport?.send(Cmd.scan());
+  // A node answers at most every 5 s and waits up to 3 s, so everything has arrived after 9 s.
+  scanNearby.timers = [
+    setTimeout(() => { if (!scanNearby.replied) { scanNearby.scanning = false; scanNearby.note = "The radio did not reply. Its firmware may be too old to scan."; scanRepaint(); } }, 3000),
+    setTimeout(() => { if (scanNearby.scanning) { scanNearby.scanning = false; scanRepaint(); } }, 9000),
+  ];
+  scanRepaint();
+}
+function scanOnStarted(sent) {
+  scanNearby.replied = true;
+  if (!sent) { scanNearby.note = "Not sent: the radio scanned a moment ago, or has no LoRa to ask over."; scanRepaint(); }
+}
+function scanOnAnswer(ev) {
+  scanNearby.hits = scanMerge(scanNearby.hits, { addr: ev.addr, role: ev.role, snr: ev.snr, up: ev.up });
+  scanRepaint();
+}
+function scanCard() {
+  const card = el("div", { className: "card" });
+  const button = el("button", { type: "button", className: "primary", textContent: scanNearby.scanning ? "Scanning…" : "Scan nearby", onclick: scanStart });
+  button.disabled = scanNearby.scanning || !transport;
+  card.append(el("h4", {}, "Scan nearby"), el("p", { className: "cardnote", textContent: "Asks the repeaters and anchors in direct radio range to answer. Radios with older firmware do not answer." }), button);
+  if (scanNearby.note) card.append(el("p", { className: "cardnote", textContent: scanNearby.note }));
+  for (const hit of scanNearby.hits) {
+    const known = state.nodeInfo.has(hit.addr) || state.contacts.has(hit.addr);
+    const words = [t(SCAN_ROLES[hit.role] || "Node"), t("We hear it {0} dB").replace("{0}", hit.snr),
+      ...(hit.up == null ? [] : [t("It hears us {0} dB").replace("{0}", hit.up)])];
+    const name = el("b", { textContent: known ? label(hit.addr) : "#" + hit.addr.slice(0, 8), translate: false, style: known ? "cursor:pointer" : "" });
+    if (known) name.onclick = () => openNode(hit.addr);
+    card.append(el("div", {}, name, el("div", { className: "cardnote", textContent: words.join(" · "), translate: false })));
+  }
+  return card;
+}
+
+// ---------- war driving: where the radio hears the network, shared as open data ----------
+// <war-driving>
+// The rules, without the page and the radio, so that tools/war_driving_test.mjs can check them. They are the ones of
+// the Android app (WarDrive.kt, Drive.kt, CarMap.kt); the wire format is in docs/reference/war-driving-api.md.
+const WD = {
+  SERVER: "https://nj01.dk.eu.maarse.dk",
+  FRESH_S: 15,                // a signal heard longer ago was heard somewhere else
+  FRESH_POSITION_MS: 10000,   // and an older position is not where it was heard
+  SCAN_MOVE_M: 200, SCAN_EVERY_MS: 15000, SILENT_MS: 9000, ASK_EVERY_MS: 5000, UPLOAD_EVERY_MS: 60000,
+  FIELD_M: 577.35, FIELD_POINTS: 10, APART_M: 100,
+  BATCH: 200, BODY_BYTES: 128 * 1024, NOTE_MAX: 60,
+  FIXED_ROLES: [1, 3],        // repeater and anchor: radios that stay put
+  ANTENNAS: [["builtin", "Built-in"], ["stick", "Stick antenna"], ["magnetic", "Magnetic mount"], ["outdoor", "Outdoor antenna"], ["other", "Other antenna"]],
+  PLACEMENTS: [["inside", "Inside the car"], ["roof", "On the roof"], ["outside", "Outside, elsewhere"], ["on_foot", "On foot or bicycle"]],
+  WARNING: "Everything measured from here on, including this starting point, is published for everyone to see, together with your radio and antenna. Anyone may use it for anything (CC0). Move away first if you do not want to start here.",
+  DELAY: "Others see it one hour after it is uploaded.",
+};
+
+// 32 hex characters, for a point or a trip.
+const wdNewId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
+function wdMetres(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+// The hexagon (pointed top, corner radius in metres) that holds a place: the arithmetic of CarMap.cells and hexAt,
+// so a place falls in the same cell on every platform. Each degree of latitude has its own grid.
+function wdCell(lat, lon, radius) {
+  const band = Math.floor(lat);
+  const x = lon * (111320 * Math.cos((band + 0.5) * Math.PI / 180)), y = lat * 110570;
+  const q = (Math.sqrt(3) / 3 * x - y / 3) / radius, r = 2 / 3 * y / radius;
+  let rq = Math.round(q), rr = Math.round(r);
+  const rs = Math.round(-q - r), dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - (-q - r));
+  if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+  return { band, q: rq + 0, r: rr + 0 };
+}
+
+// Thinning. [fields] holds what a trip has kept so far. True, and remembered, when a point here is to be kept: fewer
+// than 10 in the same 1 km field, and at least 100 m from each of them. The first measurements stay, not the best.
+function wdKeep(fields, lat, lon) {
+  const c = wdCell(lat, lon, WD.FIELD_M), key = c.band + ":" + c.q + ":" + c.r, kept = fields.get(key) || [];
+  if (kept.length >= WD.FIELD_POINTS || kept.some(p => wdMetres(p, { lat, lon }) < WD.APART_M)) return false;
+  kept.push({ lat, lon }); fields.set(key, kept);
+  return true;
+}
+
+// A node that stays put: a repeater or anchor that is not a person. A role that is not known does not count.
+const wdFixed = n => !!n && !n.person && WD.FIXED_ROLES.includes(n.role);
+
+// Those of the neighbours that are repeaters or anchors, with their full address. A person's radio is left out (it
+// would publish where that person is), and so is a prefix that more than one known address starts with.
+function wdFixedNeighbours(list, nodes, others = []) {
+  const known = new Set([...nodes.keys(), ...others]), found = [];
+  for (const n of list) {
+    if (!n.prefix || /^0+$/.test(n.prefix)) continue;
+    const match = [...known].filter(a => a.startsWith(n.prefix));
+    if (match.length === 1 && wdFixed(nodes.get(match[0]))) found.push({ ...n, addr: match[0] });
+  }
+  return found;
+}
+
+// What is recorded now: the strongest of those with a radio measurement from the last 15 s that is new since the last
+// call. [seen] remembers how many packets each had been heard with.
+function wdRecord(list, seen) {
+  const fresh = list.filter(n => n.rssi !== 0 && n.age <= WD.FRESH_S && seen.get(n.prefix) !== n.count);
+  for (const n of fresh) seen.set(n.prefix, n.count);
+  return fresh.reduce((best, n) => !best || n.snr > best.snr ? n : best, null);
+}
+
+// Where we are: the radio's GPS, otherwise the device's position if it may stand in. Nothing older than 10 s.
+function wdPosition(radio, device, useDevice, now) {
+  const fresh = p => !!p && now - p.at <= WD.FRESH_POSITION_MS && !!(p.lat || p.lon);
+  if (fresh(radio)) return { lat: radio.lat, lon: radio.lon, from: "radio", acc: null };
+  if (useDevice && fresh(device)) return { lat: device.lat, lon: device.lon, from: "device", acc: Number.isFinite(device.acc) && device.acc >= 0 ? device.acc : null };
+  return null;
+}
+
+// Is it time for the next scan? [last] is where and when (at) the previous one was asked.
+const wdScanDue = (last, here, now) => !last || (now - last.at >= WD.SCAN_EVERY_MS && wdMetres(last, here) >= WD.SCAN_MOVE_M);
+
+// The thinning is kept apart for each node (and for silence): [trip] maps a node, or "" for silence, to its fields.
+function wdKeepFor(trip, node, lat, lon) {
+  const key = node || "";
+  if (!trip.has(key)) trip.set(key, new Map());
+  return wdKeep(trip.get(key), lat, lon);
+}
+
+// The equipment as entered: { equipment } or { error }.
+function wdEquipment(form) {
+  const known = (list, v) => list.some(([k]) => k === v);
+  if (!known(WD.ANTENNAS, form.antenna) || !known(WD.PLACEMENTS, form.placement)) return { error: "Choose an antenna and where it sits." };
+  const text = String(form.gain ?? "").trim().replace(",", "."), gain = text === "" ? null : Number(text);
+  if (gain !== null && !(/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(text) && gain >= -10 && gain <= 30)) return { error: "The gain must be a number from -10 to 30, or empty." };
+  return { equipment: { antenna: form.antenna, gain_dbi: gain, placement: form.placement, note: Array.from(String(form.note || "").trim()).slice(0, WD.NOTE_MAX).join("") } };
+}
+
+// One point as the server receives it, or null: without the radio's settings or the equipment nothing is made up.
+// With node null it is a silent point (a scan that nothing answered); snrUp is how well the node heard us.
+function wdPoint({ id, trip, t, at, node, snr, rssi, snrUp, radio, equipment, board }) {
+  const silent = node === null;
+  if (!at || !radio || !equipment || (!silent && !/^[0-9a-f]{32}$/.test(node || ""))) return null;
+  return { id, trip, t, lat: at.lat, lon: at.lon, pos: at.from, acc_m: at.acc, kind: silent ? "silent" : "heard", node,
+    snr: silent ? null : snr, rssi: silent ? null : rssi, ...(silent || snrUp == null ? {} : { snr_up: snrUp }),
+    radio: { freq_khz: Math.floor(radio.freq / 1000), bw_hz: radio.bw, sf: radio.sf, cr: radio.cr, tx_dbm: radio.power },
+    equipment: { board: board ?? null, antenna: equipment.antenna, gain_dbi: equipment.gain_dbi ?? null, placement: equipment.placement, note: equipment.note || "" },
+    app: "web" };
+}
+
+// The server address as entered, without a trailing slash; empty is the usual server. Null if it cannot be used.
+// Plain http only to this computer or a private network: on the internet the key could be read on the way.
+function wdServer(text) {
+  let s = String(text || "").trim();
+  if (!s) return WD.SERVER;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = "https://" + s;
+  let u; try { u = new URL(s); } catch { return null; }
+  if (u.username || u.password || u.search || u.hash) return null;
+  const local = /^(localhost|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\])$/.test(u.hostname);
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return null;
+  return (u.origin + u.pathname).replace(/\/+$/, "");
+}
+
+const wdNickOk = s => /^[\p{L}0-9 ._-]{3,20}$/u.test(s) && s === s.trim();
+
+// The first points that fit in one request: at most 200, and a body of at most 128 KB.
+function wdBatch(points, most = WD.BATCH) {
+  const size = s => new TextEncoder().encode(s).length, batch = [];
+  let bytes = size('{"points":[]}');
+  for (const p of points) {
+    bytes += size(JSON.stringify(p)) + (batch.length ? 1 : 0);
+    if (batch.length >= most || (batch.length && bytes > WD.BODY_BYTES)) break;
+    batch.push(p);
+  }
+  return batch;
+}
+
+async function wdRequest(fetcher, server, method, path, key, body) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (key) headers.Authorization = "Bearer " + key;
+  const signal = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+  const res = await fetcher(server + "/api/public/wardriving/" + path, { method, headers, credentials: "omit", redirect: "error", cache: "no-store", signal,
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  let json = null; try { json = await res.json(); } catch { /* not JSON */ }
+  return { status: res.status, json };
+}
+
+const wdFailure = (status, nick) => status === 409 ? "nickTaken" : status === 400 && nick ? "nickBad" : status === 401 ? "badKey" : status === 403 ? "blocked"
+  : status === 404 ? "off" : status === 429 ? "wait" : status === 507 ? "full" : "error";
+
+// Sends what is waiting. [queue] has all() and remove(ids); [account] is this server's { id, key, nick } or null.
+// A point leaves the queue only when the server lists it as accepted or refused.
+// Returns { state, status? } with state idle, done, offline, nickTaken, nickBad, badKey, blocked, off, wait, full or
+// error. [sent] is told how many points the server took.
+async function wdSync({ fetcher, server, queue, account, nick, saveAccount, refused, sent: taken = () => {} }) {
+  nick = nick || null;
+  let points = await queue.all();
+  if (!account && !points.length) return { state: "idle" };
+  try {
+    if (!account) {
+      if (nick && !wdNickOk(nick)) return { state: "nickBad" };
+      const r = await wdRequest(fetcher, server, "POST", "contributor", null, { nickname: nick });
+      if (r.status !== 200) return { state: wdFailure(r.status, nick), status: r.status };
+      if (!/^[0-9a-f]{64}$/i.test(r.json?.key || "")) return { state: "error", status: r.status };
+      account = { id: r.json.id, key: r.json.key, nick };
+      await saveAccount(account);
+    } else if ((account.nick || null) !== nick) {
+      if (nick && !wdNickOk(nick)) return { state: "nickBad" };
+      const r = await wdRequest(fetcher, server, "PATCH", "contributor", account.key, { nickname: nick });
+      if (r.status !== 200) return { state: wdFailure(r.status, nick), status: r.status };
+      account = { ...account, nick };
+      await saveAccount(account);
+    }
+    let most = WD.BATCH;
+    while (points.length) {
+      const batch = wdBatch(points, most);
+      const r = await wdRequest(fetcher, server, "POST", "points", account.key, { points: batch });
+      if (r.status === 413 && batch.length > 1) { most = Math.floor(batch.length / 2); continue; }
+      if (r.status !== 200) return { state: wdFailure(r.status), status: r.status };
+      if (!Array.isArray(r.json?.accepted) || !Array.isArray(r.json?.refused)) return { state: "error", status: r.status };
+      const sent = new Set(batch.map(p => p.id));
+      const bad = r.json.refused.filter(x => sent.has(x?.id));
+      const done = new Set([...r.json.accepted.filter(id => sent.has(id)), ...bad.map(x => x.id)]);
+      if (!done.size) return { state: "error", status: r.status };   // an answer that settles nothing
+      await queue.remove([...done]);
+      taken(done.size - bad.length);
+      if (bad.length) await refused(bad.map(x => String(x.reason || "")));
+      points = points.filter(p => !done.has(p.id));
+    }
+    return { state: "done" };
+  } catch (e) {
+    return { state: "offline", error: String(e?.message || e) };
+  }
+}
+
+// Deletes one trip, or everything when [trip] is null: first what is waiting here, then what the server has.
+async function wdDelete({ fetcher, server, queue, account, trip }) {
+  await queue.remove((await queue.all()).filter(p => !trip || p.trip === trip).map(p => p.id));
+  if (!account) return { state: "local" };
+  try {
+    const r = await wdRequest(fetcher, server, "DELETE", "mine" + (trip ? "?trip=" + encodeURIComponent(trip) : ""), account.key);
+    // A key the server does not know has nothing there to delete: it is to be forgotten.
+    if (r.status === 401) return { state: "done", forget: true, deleted: 0 };
+    if (r.status !== 200) return { state: wdFailure(r.status), status: r.status };
+    return { state: "done", deleted: +r.json?.deleted || 0 };
+  } catch (e) {
+    return { state: "offline", error: String(e?.message || e) };
+  }
+}
+// </war-driving>
+
+// The points waiting to be uploaded, in the browser's database so that they survive a reload. Without one (some
+// private windows) they are only held in memory, and the page says so.
+const wdQueue = (() => {
+  const mem = new Map();
+  let db = null, lost = false;
+  const open = () => db ||= new Promise(ok => {
+    const none = () => { lost = true; ok(null); };
+    try {
+      const q = indexedDB.open("maarse-wardriving", 1);
+      q.onupgradeneeded = () => q.result.createObjectStore("queue", { keyPath: "id" });
+      q.onsuccess = () => ok(q.result);
+      q.onerror = none;
+    } catch { none(); }
+  });
+  // [work] gets the object store; the result comes once the change is on disk.
+  const run = async (mode, work) => {
+    const d = await open();
+    return new Promise((ok, fail) => {
+      const tx = d.transaction("queue", mode), out = work(tx.objectStore("queue"));
+      tx.oncomplete = () => ok(out?.result);
+      tx.onerror = tx.onabort = () => fail(tx.error || new Error("the browser's database failed"));
+    });
+  };
+  return {
+    temporary: () => lost,
+    async add(p) { if (await open()) await run("readwrite", s => s.put(p)); else mem.set(p.id, p); },
+    async all() { return ((await open()) ? await run("readonly", s => s.getAll()) : [...mem.values()]).sort((a, b) => a.t - b.t); },
+    async count() { return (await open()) ? run("readonly", s => s.count()) : mem.size; },
+    async remove(ids) { if (await open()) await run("readwrite", s => { for (const id of ids) s.delete(id); }); else for (const id of ids) mem.delete(id); },
+  };
+})();
+
+const wd = {
+  active: false, trip: "", saved: 0, waiting: 0, seen: new Map(), fields: new Map(),
+  radio: null, board: null, boardAsked: 0, gps: null,   // what the radio said on this connection
+  asked: null, timer: null, uploader: null, wake: null, chain: Promise.resolve(),
+  upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
+};
+const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
+const wdServerNow = () => wdServer(store.get("wd-server", "")) || WD.SERVER;
+const wdAccounts = {};   // also in memory: a key the browser cannot keep must not make a new contributor each minute
+const wdAccount = server => store.get("wd-keys", {})[server] || wdAccounts[server] || null;
+function wdSaveAccount(server, account) {
+  const all = store.get("wd-keys", {});
+  if (account) { all[server] = account; wdAccounts[server] = account; } else { delete all[server]; delete wdAccounts[server]; }
+  store.set("wd-keys", all);
+}
+const wdHere = () => wdPosition(wd.gps, devGps.pos, devGpsOn(), Date.now());
+const wdFetch = (url, options) => fetch(url, options);
+// Uploading and deleting take turns, also between two tabs: a batch on its way must not bring deleted points back.
+function wdLocked(work) {
+  const run = () => navigator.locks ? navigator.locks.request("maarse-wardriving", work) : work();
+  const next = wd.chain.then(run);
+  wd.chain = next.catch(e => log("War driving: " + e.message));
+  return wd.chain;
+}
+async function wdCount() { try { wd.waiting = await wdQueue.count(); } catch (e) { log("War driving: " + e.message); } wdRefresh(); }
+
+// The texts of the Android app, where they fit.
+const WD_UPLOAD = {
+  offline: "No connection to the war driving server. The points are sent later.",
+  nickTaken: "That nickname is taken. Choose another, or leave it empty.",
+  nickBad: "A nickname is 3 to 20 letters, digits, spaces, - _ or .",
+  badKey: "The server no longer knows your key. \"Delete my data\" starts afresh.",
+  blocked: "The server has blocked this contributor.",
+  off: "This server does not receive war driving.",
+  wait: "The server asks to wait a little. The points are sent later.",
+  full: "The server's war driving storage is full.",
+  error: "The server did not answer as expected. The points are sent later.",
+};
+const WD_REFUSED = {
+  outside: "{0} points refused: outside Denmark",
+  signal: "{0} points refused: signal out of range",
+  time: "{0} points refused: too old, or the clock is wrong",
+  speed: "{0} points refused: moved faster than 250 km/h",
+  format: "{0} points refused: wrong format",
+};
+
+function wdUpload() {
+  return wdLocked(async () => {
+    const server = wdServerNow(), account = wdAccount(server);
+    if (!account && !(await wdQueue.count())) return wdCount();
+    wd.busy = true; wdRefresh();
+    try {
+      const r = await wdSync({ fetcher: wdFetch, server, queue: wdQueue, account, nick: store.get("wd-nick", ""),
+        saveAccount: a => wdSaveAccount(server, a),
+        sent: n => wd.sent += n,
+        refused: reasons => {
+          const all = store.get("wd-refused", {});
+          for (const x of reasons) { const k = Object.hasOwn(WD_REFUSED, x) ? x : "other"; all[k] = (all[k] || 0) + 1; }
+          store.set("wd-refused", all);
+        } });
+      wd.upload = WD_UPLOAD[r.state] || "";
+    } finally { wd.busy = false; await wdCount(); }
+  });
+}
+function wdUploadEveryMinute() {
+  clearInterval(wd.uploader);
+  wd.uploader = setInterval(wdUpload, WD.UPLOAD_EVERY_MS);
+}
+
+async function wdWake() {
+  if (!wd.active || !navigator.wakeLock || document.visibilityState !== "visible" || (wd.wake && !wd.wake.released)) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    if (wd.active) wd.wake = lock; else lock.release();
+  } catch { /* refused, for example on low battery */ }
+  wdRefresh();
+}
+document.addEventListener("visibilitychange", wdWake);
+
+// The radio boards by their number (maarse_crypto::ota::board), named as in the Android app.
+const WD_BOARDS = { 1: "XIAO nRF52840", 2: "WisMesh Tag", 3: "Heltec V4", 4: "XIAO ESP32-S3" };
+
+// Every 5 s while a trip runs. The status comes before the neighbours, so the radio's position is new when they arrive.
+async function wdTick() {
+  if (!wd.active || !wdRadioNode()) return;
+  try {
+    await transport.send(Cmd.getStats());
+    // The settings are asked again so that a change during the trip is seen; not while they are being edited.
+    if (!wd.radio || state.view !== "radio") await transport?.send(Cmd.getRadio());
+    if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
+    await transport?.send(Cmd.getNeighbors());
+    await wdScan();
+    if (devGpsOn() && navigator.geolocation && !(devGps.pos && Date.now() - devGps.pos.at < WD.ASK_EVERY_MS))
+      navigator.geolocation.getCurrentPosition(devGpsFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 });
+  } catch (e) { log("War driving: " + e.message); }
+  wdRefresh();
+}
+
+// Saves one measurement, unless the trip already has enough of this node (or of silence) here. True when saved.
+async function wdSave(at, t, node, snr, rssi, snrUp) {
+  const point = wdPoint({ id: wdNewId(), trip: wd.trip, t, at, node, snr, rssi, snrUp,
+    radio: wd.radio, equipment: store.get("wd-equipment", null), board: wd.board });
+  if (!point || !wdKeepFor(wd.fields, node, point.lat, point.lon)) return false;
+  try { await wdQueue.add(point); }
+  catch (e) { log("War driving: " + e.message); wdStop("The trip stopped: this browser could not save a point."); return false; }
+  wd.saved++;
+  await wdCount();
+  return true;
+}
+
+// Scans once we have moved on. A scan that went out and was not answered in time was a silent place.
+async function wdScan() {
+  const now = Date.now(), a = wd.asked;
+  if (a && a.sent && !a.answered && now - a.at >= WD.SILENT_MS) {
+    a.answered = true;   // settled: never saved twice
+    await wdSave(a.place, a.at, null);
+  }
+  const here = wdHere();
+  if (!wd.active || !here || !store.get("wd-scan", true) || !wdScanDue(a, here, now)) return;
+  wd.asked = { at: now, lat: here.lat, lon: here.lon, place: here, sent: false, answered: false };
+  try { await transport?.send(Cmd.scan()); } catch (e) { log("War driving: " + e.message); }
+}
+// The radio says whether the scan went out; only then can a missing answer mean anything.
+function wdOnScanStarted(sent) { if (wd.asked) wd.asked.sent = sent; }
+// A repeater or anchor that is not a person answered: a measurement, also of how it hears us.
+async function wdOnScanAnswer(ev) {
+  if (!wd.active || !wdRadioNode()) return;
+  if (wd.asked) wd.asked.answered = true;   // anything that answers means the place is not silent
+  const at = wdHere();
+  // Who it is must be known: a person's own radio is never published.
+  if (!at || !ev.rssi || !wdFixed(state.nodeInfo.get(ev.addr))) return;
+  await wdSave(at, Date.now(), ev.addr, ev.snr, ev.rssi, ev.up);
+}
+
+// Called with every complete neighbour list from our own radio.
+async function wdOnNeighbours(list) {
+  if (!wd.active || !wdRadioNode()) return;
+  const at = wdHere();
+  if (!at) return;
+  const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()), wd.seen);
+  if (best) await wdSave(at, Date.now(), best.addr, best.snr, best.rssi);
+}
+
+// What the radio says about itself; only this connection's answers are used.
+function wdOnStats(items) {
+  const m = new Map(items);
+  if (m.has(1)) wd.gps = null;   // a new status: the position follows in a later part, only while there is a fix
+  const lat = m.get(116), lon = m.get(117);
+  if (lat !== undefined && lon !== undefined) wd.gps = lat || lon ? { lat: lat / 1e7, lon: lon / 1e7, at: Date.now() } : null;
+}
+function wdConnected(on) {
+  wd.radio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.asked = null;
+  if (wd.active && (!on || !wdRadioNode())) wdStop("The trip stopped: the connection to the radio ended.");
+  // A little later: the connection's own first questions go first (Bluetooth takes one write at a time).
+  if (on && state.view === "wardriving") setTimeout(wdAsk, 1500);
+  wdRefresh();
+}
+// What the page shows while no trip runs; none of this uses airtime.
+async function wdAsk() {
+  if (wd.active || state.view !== "wardriving" || !wdRadioNode()) return;
+  try {
+    await transport.send(Cmd.getStats());
+    await transport?.send(Cmd.getRadio());
+    if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
+  } catch (e) { log("War driving: " + e.message); }
+}
+setInterval(() => { if (state.view === "wardriving") { wdAsk(); wdRefresh(); } }, 10000);
+
+// Why a trip cannot start now, or "".
+function wdNotReady() {
+  if (!wdRadioNode()) return "War driving needs the radio as the node";
+  if (!store.get("wd-equipment", null)) return "Fill in your equipment before the first trip.";
+  return "";
+}
+async function wdStartPressed() {
+  if (wd.active) return wdStop("");
+  wd.problem = wdNotReady();
+  if (!wd.problem && devGpsOn() && !radioHasFix()) {
+    let denied = !navigator.geolocation;
+    try { denied ||= (await navigator.permissions.query({ name: "geolocation" })).state === "denied"; } catch { /* cannot ask */ }
+    if (denied) wd.problem = "War driving needs a position: allow location, or use a radio with GPS.";
+  }
+  wdRefresh();
+  // Every start shows the warning; only its Start button starts a trip.
+  if (wd.problem || !await uiDialog({ title: "War driving", text: WD.WARNING, more: WD.DELAY, ok: "Start", safe: true })) return;
+  if (wd.active) return;
+  if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
+  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, shareMessage: "" });
+  store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
+  devGpsApply();
+  wdWake();
+  wdUploadEveryMinute();
+  wd.timer = setInterval(wdTick, WD.ASK_EVERY_MS);
+  wdRefresh();
+  wdTick();
+}
+function wdHalt() {
+  wd.active = false;
+  clearInterval(wd.timer);
+  wd.wake?.release().catch(() => {}); wd.wake = null;
+}
+function wdStop(why) {
+  if (!wd.active) return;
+  wdHalt();
+  wd.problem = why;
+  if (why) log(why);
+  wdRefresh();
+  wdUploadEveryMinute();
+  wdUpload();
+}
+
+// Latest trip, everything, or nothing: "trip", "all" or null. Cancel has the focus.
+function wdAskDelete(hasTrip, running) {
+  return new Promise(res => {
+    const sc = el("div", { className: "scrim", style: "z-index:95", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
+    const done = v => { sc.remove(); document.removeEventListener("keydown", key, true); res(v); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); done(null); } };
+    const choice = (label, v, className = "") => el("button", { type: "button", textContent: label, className, onclick: () => done(v) });
+    const cancel = choice("Cancel", null), latest = choice("Latest trip", "trip", "danger");
+    latest.disabled = !hasTrip;
+    d.append(el("h3", { textContent: "Delete my data" }),
+      el("p", { style: "margin:0", textContent: "Removes the points from this browser and from the server. Copies that others have downloaded remain." }),
+      el("p", { style: "margin:0", textContent: "Everything also removes your nickname." }),
+      ...(running ? [el("p", { style: "margin:0", textContent: "The running trip is stopped first." })] : []),
+      el("div", { className: "foot", style: "gap:8px;flex-wrap:wrap" }, cancel, latest, choice("Everything", "all", "danger")));
+    document.addEventListener("keydown", key, true);
+    sc.append(d); document.body.append(sc); cancel.focus();
+  });
+}
+async function wdDeletePressed() {
+  const last = store.get("wd-last-trip", ""), server = wdServerNow();
+  const what = await wdAskDelete(!!last, wd.active);
+  if (!what) return;
+  const trip = what === "all" ? null : last;
+  if (wd.active) wdHalt();
+  wd.shareMessage = "Deleting…"; wdRefresh();
+  await wdLocked(async () => {
+    const account = wdAccount(server);
+    const r = await wdDelete({ fetcher: wdFetch, server, queue: wdQueue, account, trip });
+    if (r.state === "done" || r.state === "local") {
+      if (!trip || store.get("wd-last-trip", "") === trip) store.set("wd-last-trip", "");
+      if (r.forget) wdSaveAccount(server, null);
+      if (!trip) {
+        // The server drops the nickname with the points; forget it here too, so it does not come back by itself.
+        store.set("wd-nick", ""); store.set("wd-refused", {});
+        if (account && !r.forget) wdSaveAccount(server, { ...account, nick: null });
+        const field = $("wd-nick"); if (field) field.value = "";
+      }
+      wd.shareMessage = "Deleted"; wd.upload = "";
+    } else wd.shareMessage = "The points waiting here are deleted, but the server did not delete its own. Try again later.";
+    await wdCount();
+  });
+}
+
+async function wdShowTop() {
+  try {
+    const r = await wdRequest(wdFetch, wdServerNow(), "GET", "top", null);
+    if (r.status !== 200 || !Array.isArray(r.json?.all)) throw new Error(String(r.status));
+    wd.top = r.json.all.slice(0, 20);
+    const box = $("wd-top-list");
+    box?.replaceChildren(...(wd.top.length ? wd.top.map((x, i) => el("p", { className: "cardnote", style: "margin:0", textContent: t("{0}. {1}: {2} cells").replace(/\{([012])\}/g, (_, k) => String([i + 1, x.nickname, +x.cells || 0][k])), translate: false }))
+      : [el("p", { className: "cardnote", style: "margin:0", textContent: "Nobody is on the top list yet." })]));
+  } catch {
+    $("wd-top-list")?.replaceChildren(el("p", { className: "cardnote", style: "margin:0", textContent: "The top list could not be read." }));
+  }
+}
+
+// Points left from an earlier visit are sent too.
+setTimeout(() => { wdCount(); wdUpload(); wdUploadEveryMinute(); }, 3000);
+
+// ---------- the War driving page ----------
+// Built once per visit and then only refreshed, so that a field being typed in stays as it is.
+function renderWarDriving(box) {
+  const note = (id, cls = "cardnote") => el("p", { id, className: cls, style: "margin:0" });
+  const text = s => el("p", { className: "cardnote", style: "margin:0", textContent: s });
+  const field = (label, input) => el("label", { style: "display:grid;gap:4px" }, el("span", { textContent: label }), input);
+  const check = (id, label, on, change) => {
+    const c = el("input", { type: "checkbox", id }); c.checked = on; c.onchange = () => change(c.checked);
+    return el("label", { style: "display:flex;gap:8px;align-items:center" }, c, el("span", { textContent: label }));
+  };
+  const card = (title, ...kids) => el("div", { className: "card" }, el("h4", { textContent: title }), ...kids);
+  const row = (...kids) => el("div", { className: "row" }, ...kids);
+  const button = (id, label, onclick, className = "") => el("button", { id, type: "button", textContent: label, onclick, className });
+
+  const trip = card("Trip", note("wd-away", "warn"),
+    row(button("wd-start", "Start war driving", () => wdStartPressed(), "primary")),
+    note("wd-problem", "cardnote wd-problem"), note("wd-counts", ""), note("wd-position"),
+    check("wd-scan", "Scan while war driving", store.get("wd-scan", true), on => store.set("wd-scan", on)),
+    text("Asks who is in reach every 200 m, at most every 15 seconds; uses a little airtime. Where nothing answers, the place is saved as silent (older radios do not answer)."),
+    check("wd-device", "Use this device's position when the radio has none", devGpsOn(), on => { store.set("device-gps", on); devGps.sent = 0; devGpsApply(); wdRefresh(); }),
+    note("wd-screen"));
+
+  const saved = store.get("wd-equipment", null) || {};
+  const select = (id, list, value) => {
+    const s = el("select", { id }, el("option", { value: "", textContent: "Choose…" }), ...list.map(([v, label]) => el("option", { value: v, textContent: label })));
+    s.value = value || ""; return s;
+  };
+  const antenna = select("wd-antenna", WD.ANTENNAS, saved.antenna), placement = select("wd-placement", WD.PLACEMENTS, saved.placement);
+  const gain = el("input", { id: "wd-gain", inputMode: "decimal", value: saved.gain_dbi ?? "" });
+  const about = el("input", { id: "wd-note", maxLength: WD.NOTE_MAX, value: saved.note || "" });
+  const equipment = card("Your equipment", field("Antenna", antenna), field("Where it sits", placement),
+    field("Antenna gain in dBi (empty if you don't know)", gain), field("Anything else about it (published)", about),
+    row(button("wd-save", "Save", () => {
+      const r = wdEquipment({ antenna: antenna.value, placement: placement.value, gain: gain.value, note: about.value });
+      if (r.equipment) { store.set("wd-equipment", r.equipment); wd.problem = ""; }
+      wd.message = r.error || "Saved"; wdRefresh();
+    })), note("wd-message"));
+
+  const radio = card("What the radio reports", note("wd-board", ""), note("wd-radio", ""), note("wd-repeaters"));
+
+  const server = el("input", { id: "wd-server", type: "url", value: wdServerNow(), spellcheck: false });
+  const nick = el("input", { id: "wd-nick", maxLength: 20, value: store.get("wd-nick", ""), autocomplete: "off" });
+  const sharing = card("Sharing", text("Others see your points one hour after they are uploaded."),
+    note("wd-waiting", ""), note("wd-upload", "cardnote wd-problem"), el("div", { id: "wd-refused" }),
+    row(button("wd-upload-now", "Upload now", () => { wdUpload(); })),
+    field("Nickname for the top list (empty: anonymous)", nick), field("War driving server", server),
+    row(button("wd-share-save", "Save", () => {
+      const url = wdServer(server.value), name = nick.value.trim();
+      if (!url) wd.shareMessage = "The server address must start with https://";
+      else if (name && !wdNickOk(name)) wd.shareMessage = WD_UPLOAD.nickBad;
+      else {
+        store.set("wd-server", url === WD.SERVER ? "" : url); store.set("wd-nick", name);
+        server.value = url; nick.value = name; wd.shareMessage = "Saved"; wd.upload = "";
+        $("wd-top-list").replaceChildren();
+        wdUpload();
+      }
+      wdRefresh();
+    })),
+    row(button("wd-copy", "Copy my war driving key", async () => {
+      const a = wdAccount(wdServerNow());
+      if (!a) wd.shareMessage = "There is no key yet. It is made at the first upload.";
+      else try { await navigator.clipboard.writeText(a.key); wd.shareMessage = "Copied"; }
+      catch { wd.shareMessage = "The key could not be copied."; }
+      wdRefresh();
+    })),
+    text("Paste it into the Denmark simulator to see your own points at once. Whoever has the key sees them too."),
+    text("They can also delete your points."),
+    row(button("wd-top", "Show the top list", () => { wdShowTop(); })), el("div", { id: "wd-top-list" }),
+    el("a", { id: "wd-map", href: "https://trixxor.github.io/maarse/denmark/#wardriving", target: "_blank", rel: "noopener", textContent: "Map and top list in the Denmark simulator" }),
+    row(button("wd-delete", "Delete my data", () => { wdDeletePressed(); }, "danger")),
+    note("wd-share-message"));
+
+  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", trip, equipment, radio, sharing);
+  page.id = "wd-page";
+  if (devGpsOn()) devGpsApply();
+  wdRefresh();
+  wdCount();
+  wdAsk();
+}
+
+function wdRefresh() {
+  chip("st-wd", wd.active ? `War driving · ${wd.saved} points` : null);
+  if (!$("wd-page")) return;
+  const set = (id, s) => { const e = $(id); if (e.textContent !== s && I18N.t(s) !== e.textContent) e.textContent = s; e.hidden = !s; };
+  const radioNode = wdRadioNode(), here = wdHere(), r = radioNode ? wd.radio : null;
+  set("wd-away", radioNode ? "" : transport ? "War driving is not available when connected to a maarse-host. Connect the radio to this computer over USB or Bluetooth."
+    : "War driving works only when the radio is connected to this computer over USB or Bluetooth.");
+  set("wd-start", wd.active ? "Stop war driving" : "Start war driving");
+  $("wd-start").disabled = !wd.active && !radioNode;
+  set("wd-problem", wd.problem);
+  set("wd-counts", wd.active || wd.saved ? `${wd.saved} points saved` : "");
+  set("wd-waiting", `${wd.waiting} points waiting to be uploaded, ${wd.sent} uploaded since the page was opened`);
+  $("wd-upload-now").disabled = wd.busy || !wd.waiting;
+  set("wd-position", !wd.active ? "" : !here ? "No position right now. A point needs a position at most 10 seconds old."
+    : here.from === "radio" ? "Position: the radio's GPS" : "Position: this device");
+  set("wd-upload", [wd.busy ? "Uploading…" : wd.upload, wdQueue.temporary() ? "This browser cannot keep waiting points: they are lost if the page is closed." : ""].filter(Boolean).join(" "));
+  const refused = Object.entries(store.get("wd-refused", {}));
+  const lines = refused.map(([k, n]) => (WD_REFUSED[k] || "{0} points refused by the server").replace("{0}", n));
+  if ($("wd-refused").dataset.lines !== lines.join("\n")) {
+    $("wd-refused").dataset.lines = lines.join("\n");
+    $("wd-refused").replaceChildren(...lines.map(s => el("p", { className: "cardnote", style: "margin:0", textContent: s })));
+  }
+  $("wd-refused").hidden = !lines.length;
+  set("wd-screen", !wd.active ? "" : wd.wake && !wd.wake.released ? "Keep this page open and in front: browsers pause pages in the background. The screen is kept on during the trip."
+    : "Keep this page open and in front: browsers pause pages in the background. This browser does not keep the screen on.");
+  set("wd-message", wd.message);
+  set("wd-board", !r ? "Nothing yet. Connect the radio to this computer." : wd.board === null ? "Board not reported" : WD_BOARDS[wd.board] || "Unknown board");
+  set("wd-radio", r ? `${(r.freq / 1e6).toFixed(3)} MHz · SF${r.sf} · ${(r.bw / 1e3).toFixed(1)} kHz · ${r.power} dBm` : "");
+  set("wd-repeaters", `${[...state.nodeInfo.values()].filter(wdFixed).length} repeaters and anchors known. Only they are counted.`);
+  set("wd-share-message", wd.shareMessage);
+}
+
 // ---------- connection ----------
 
 const decoder = new FrameDecoder();
@@ -2486,6 +3219,8 @@ function onBytes(b) { for (const f of decoder.push(b)) onEvent(decodeEvent(f)); 
 // WebSocket to maarse-host: reconnect by ourselves if the host restarts.
 let wsRetry = null;
 function onClose() {
+  if (state.stats) state.stats = state.stats.filter(([k]) => k !== 116 && k !== 117);
+  devGps.sent = 0;
   if (!transport) return;
   const wasWs = transport instanceof WsTransport;
   if (wasWs && !transport.up) return; // the attempt failed; connect() cleans up
@@ -2520,12 +3255,19 @@ async function connect(kind, quiet = false) {
         transport = new BleTransport(); await transport.open(onBytes, onClose);
       }
     }
+    // Another node, another Bluetooth code (a host has none).
+    state.ble = null; state.remoteBle = null; state.codeAsked = false; state.awaitingCode = false; closeOwnCode();
     setConnected(true, transport.name);
     log("Connected via " + transport.name);
     if (state.view === "remote") { setView("chat"); mobileSide(true); }
     await transport.send(Cmd.getInfo());
     transport.send(Cmd.getName());
     await transport.send(Cmd.setTime());
+    // Where this device's position may stand in, watch from the start, not only once the map is opened. The status
+    // comes first: it says whether the radio has a position of its own.
+    if (devGpsOn()) { devGpsApply(); transport.send(Cmd.getStats()); transport.send(Cmd.getSite()); transport.send(Cmd.getSharing()); }
+    // A node attached directly says whether it still has the factory Bluetooth code.
+    if (kind !== "ws") await transport.send(Cmd.getBlePin());
   } catch (e) {
     transport = null; setConnected(false);
     if (!quiet) log("Could not connect: " + e.message);
@@ -2810,7 +3552,7 @@ const STAT = {
 };
 // The short status of a remote node: uptime, role, traffic, errors, queue, signal, noise, battery, temperature, crashes
 // and the radio trial left. Few bytes over the air.
-const SHORT_STATS = [1, 7, 10, 11, 12, 13, 14, 32, 33, 40, 41, 44, 34, 35, 80, 49, 85, 86, 90, 118];
+const SHORT_STATS = [1, 7, 10, 11, 12, 13, 14, 32, 33, 40, 41, 44, 34, 35, 80, 49, 85, 82, 86, 90, 118];
 const GROUPS = ["General", "Power and diagnostics", "Radio", "GPS", "Bluetooth and USB", "Routing", "Mailbox and files", "Network"];
 const GPS_STATES = ["Off", "On, but the module sends nothing", "Searching for satellites", "Has a position"];
 const BLE_STATES = ["Off", "Waiting for a phone", "Phone connected"];
@@ -2852,57 +3594,86 @@ function targetPicker(box) {
   box.appendChild(row);
 }
 
-// The top of the status page: is the LoRa radio connected, how much data has gone through it,
-// Bluetooth and USB, and what the GPS sees. Plain words; the numbers are in the table below.
-function statusOverview(box) {
-  const v = statValue;
-  const card = (title, rows, note) => {
-    const c = el("div", { className: "warn" }); c.style.maxWidth = "680px"; c.style.marginBottom = "12px";
-    c.append(el("b", { textContent: title }));
-    if (note) c.append(el("div", { className: "muted", textContent: note }));
-    if (rows.length) {
-      const t = el("table", { className: "stats" }); t.style.marginTop = "8px";
-      for (const [k, val] of rows) { const r = t.insertRow(); r.insertCell().textContent = k; const x = r.insertCell(); x.className = "v"; x.textContent = val; }
-      c.append(t);
-    }
-    box.append(c);
-  };
-  const bytes = x => fmt(x, "bytes");
+function statusCard(box, title, rows, note) {
+  const c = el("div", { className: "warn" }); c.style.maxWidth = "680px"; c.style.marginBottom = "12px";
+  c.append(el("b", { textContent: title }));
+  if (note) c.append(el("div", { className: "muted", textContent: note }));
+  if (rows.length) {
+    const t = el("table", { className: "stats" }); t.style.marginTop = "8px";
+    for (const [k, val] of rows) { const r = t.insertRow(); r.insertCell().textContent = k; const x = r.insertCell(); x.className = "v"; x.textContent = val; }
+    c.append(t);
+  }
+  box.append(c);
+}
 
-  // 0. The radio's battery, big and at the top.
-  const pct = v(85), mv = v(49);
-  if (pct !== undefined || mv) {
-    const level = pct ?? 0, low = level < 20, ext = v(82) === 1;
-    const c = el("div", { className: "warn" }); c.style.maxWidth = "680px"; c.style.marginBottom = "12px";
-    c.append(el("b", { textContent: "Radio battery" }));
-    const big = el("div", { textContent: (pct !== undefined ? pct + " %" : "") + (mv ? `  ·  ${(mv / 1000).toFixed(2)} V` : "") + (ext ? "  ·  charging or on USB power" : "") });
+// The plain status: the battery and a few facts in everyday words. Same wording as the Android app (PlainStatus.kt).
+// `source`: "host" (this computer, whose battery numbers are those of its radio), "radio" (connected to the radio
+// itself) or "remote" (a node we administer).
+const ROLE_PLAIN = ["Client: passes nothing on", "Repeater: passes messages on", "Relay: passes on and carries messages",
+  "Anchor: repeater that also splits long routes", "Auto: relay when no repeater is near"];
+const signalWord = snr => snr >= 0 ? "Good" : snr >= -7 ? "Fair" : "Weak";
+
+function batteryCard(box, get, source) {
+  const pct = get(85), mv = get(49), ext = get(82) === 1;
+  if (!(mv > 0) && source === "host") return;   // a computer without a battery radio: nothing to say
+  const c = el("div", { className: "warn" }); c.style.maxWidth = "680px"; c.style.marginBottom = "12px";
+  c.append(el("b", { textContent: source === "host" ? "Battery of the radio on this computer" : "Radio battery" }));
+  if (mv > 0) {
+    const level = pct ?? 0, low = level < 20;
+    const big = el("div", { textContent: (pct !== undefined ? pct + " %" : "") + `  ·  ${(mv / 1000).toFixed(2)} V` + (ext ? "  ·  charging or on USB power" : "") });
     big.style.cssText = "font-size:28px;font-weight:700;margin:6px 0";
     const bar = el("div"); bar.style.cssText = "height:14px;border-radius:7px;background:var(--line);overflow:hidden";
     const fill = el("div"); fill.style.cssText = `height:100%;width:${Math.max(3, level)}%;background:${low ? "var(--warn)" : "var(--accent)"}`;
     bar.append(fill); c.append(big, bar);
     if (low && !ext) c.append(el("div", { className: "muted", textContent: "The battery is low. Charge the radio soon." }));
-    box.append(c);
+  } else {
+    // A node that reports its power source but no voltage measures nothing; without either, the reply is still missing.
+    c.append(el("div", { className: "muted", textContent: get(82) !== undefined
+      ? "No battery reading from this radio. The battery must be connected to the radio board's own battery pads."
+      : "The battery has not been received yet. Press Fetch again." }));
   }
+  box.append(c);
+}
 
-  // 1. The LoRa radio.
-  const host = transport instanceof WsTransport;
-  if (host) {
+function plainStatus(box, get, source) {
+  batteryCard(box, get, source);
+  const rows = [], add = (key, label, f) => { const v = get(key); if (v !== undefined) { const text = f(v); if (text !== null) rows.push([label, text]); } };
+  add(7, "Works as", v => ROLE_PLAIN[v] ?? String(v));
+  add(1, "Running for", v => fmt(v, "time"));
+  add(35, "Last signal received", v => `${signalWord(v)} (${v} dB)`);
+  add(41, "Airtime used, last hour", v => fmt(v, "permille"));
+  add(83, "Radios heard directly", String);
+  add(13, "Packets passed on", v => get(7) === 0 ? null : v.toLocaleString("en-GB"));
+  add(86, "Chip temperature", v => fmt(v, "temp"));
+  add(90, "Restarts after a crash", v => v > 0 ? String(v) : null);
+  add(118, "Radio change on trial", v => v > 0 ? fmt(v, "trial") : null);
+  if (rows.length) statusCard(box, "In short", rows);
+}
+
+// Is the LoRa radio connected? Shown for this computer or a directly connected radio.
+function radioCard(box) {
+  if (transport instanceof WsTransport) {
     if (!hs.data && !hs.loading) { hs.loading = true; hsLoad().finally(() => { hs.loading = false; }); }
     const radios = (hs.devices || []).filter(d => d.kind !== "backbone");
     if (radios.length) {
       for (const d of radios) {
-        card("LoRa radio: connected", [["How", DEVICE_KINDS[d.kind] || d.kind], ["Port or address", d.name], ["Connected for", hsAgo(d.up_s)],
+        statusCard(box, "LoRa radio: connected", [["How", DEVICE_KINDS[d.kind] || d.kind], ["Port or address", d.name], ["Connected for", hsAgo(d.up_s)],
           ["Last heard from it", d.last_rx_s == null ? "nothing yet" : hsAgo(d.last_rx_s) + " ago"], ...(d.snr != null ? [["Latest signal (SNR)", d.snr + " dB"]] : [])]);
       }
-    } else if (hs.devices == null) card("LoRa radio", [], "Asking the host…");
-    else if (hs.down && hs.down.length) card("LoRa radio: NOT connected", hs.down.map(d => [d.name, d.error || "trying to open it"]),
+    } else if (hs.devices == null) statusCard(box, "LoRa radio", [], "Asking the host…");
+    else if (hs.down && hs.down.length) statusCard(box, "LoRa radio: NOT connected", hs.down.map(d => [d.name, d.error || "trying to open it"]),
       "The host is set up to use this radio but cannot open it. Is it plugged in, and is something else (a flasher, another program) holding the port? It tries again every few seconds.");
-    else card("LoRa radio: NOT connected", [], "No radio is set up on this host. Choose its port under Radios, role and regions.");
+    else statusCard(box, "LoRa radio: NOT connected", [], "No radio is set up on this host. Choose its port under Radios, role and regions.");
   } else {
-    card("LoRa radio: connected", [["Connection", (transport && transport.name) || "directly"]], "This page talks to the radio itself, so the numbers below are the radio's own.");
+    statusCard(box, "LoRa radio: connected", [["Connection", (transport && transport.name) || "directly"]], "This page talks to the radio itself, so the numbers below are the radio's own.");
   }
+}
 
-  // 2. Traffic.
+// Under Details: how much data has gone through the radio, Bluetooth and USB, and what the GPS sees.
+function statusTraffic(box) {
+  const v = statValue;
+  const host = transport instanceof WsTransport;
+  const bytes = x => fmt(x, "bytes");
   const rows = [];
   const pair = (label, a, b, f) => { if (v(a) !== undefined || v(b) !== undefined) rows.push([label, `${f(v(a) ?? 0)} in · ${f(v(b) ?? 0)} out`]); };
   pair("LoRa packets", 30, 32, x => x.toLocaleString("en-GB"));
@@ -2913,12 +3684,11 @@ function statusOverview(box) {
   pair("USB data", 111, 112, bytes);
   if (v(113) !== undefined) rows.push(["USB host last heard", fmt(v(113), "ago")]);
   if (host) pair("Host network data", 65, 66, bytes);
-  card("Data sent through the radio", rows, rows.length ? null : "No counters from the radio yet.");
+  statusCard(box, "Data sent through the radio", rows, rows.length ? null : "No counters from the radio yet.");
 
-  // 3. GPS.
   const gs = v(105);
   if (gs === undefined) {
-    card("GPS", [], host ? "No GPS reported. Either the connected radio has no GPS module, or the host has not heard its status yet (it asks every 10 seconds)." : "This radio has no GPS module, or has not reported one.");
+    statusCard(box, "GPS", [], host ? "No GPS reported. Either the connected radio has no GPS module, or the host has not heard its status yet (it asks every 10 seconds)." : "This radio has no GPS module, or has not reported one.");
   } else {
     const g = [["State", GPS_STATES[gs] ?? gs]];
     if (v(103) !== undefined) g.push(["Satellites in use", String(v(103))]);
@@ -2930,7 +3700,7 @@ function statusOverview(box) {
     const hint = gs === 0 ? "The GPS is only switched on while you share your position. Turn it on under Settings › Name, position and sharing."
       : gs === 1 ? "The module is powered but sends nothing. If the byte count stays at 0, the module is not talking to the radio."
       : gs === 2 ? "The module works. It needs at least 4 satellites for a position: stay in the open, a first fix can take a few minutes." : "";
-    card("GPS", g, hint);
+    statusCard(box, "GPS", g, hint);
     if (lat !== undefined && lon !== undefined) {
       const b = el("button", { textContent: "Show on the map", className: "primary" }); b.onclick = () => { state.mapSel = "me"; state.mapRefit = true; setTab("map"); };
       box.append(el("div", { className: "row" }, b));
@@ -2943,7 +3713,6 @@ function renderStatus(box) {
   $("chat-sub").textContent = state.target ? "Fetched over the network when you press the button (costs airtime)" : "Updated every 5 seconds";
   targetPicker(box);
   const items = state.target ? state.remoteStats : state.stats;
-  if (!state.target) statusOverview(box);
   if (state.target) {
     // Over the air every byte costs airtime: the short status is a few numbers in one reply; the full status is
     // everything (several replies); the neighbours list is asked for only when you press its button.
@@ -2967,8 +3736,16 @@ function renderStatus(box) {
       nodeName(n.prefix) || idName(n.id), snrText(n.snr), n.rssi ? n.rssi + " dBm" : "–",
       n.age < 60 ? `${n.age} s ago` : n.age < 3600 ? `${Math.floor(n.age / 60)} min ago` : `${Math.floor(n.age / 3600)} h ago`, n.count])));
   }
-  if (!items || !items.length) { box.append(state.target ? "Waiting for a reply… (you must be an administrator of the node)" : "Fetching…"); return; }
-  box.append(el("h3", { textContent: state.target && state.statusMode !== "full" ? "Short status" : "All numbers", style: "margin:18px 0 4px" }));
+  const get = k => (items || []).find(([key]) => key === k)?.[1];
+  const have = !!items?.length;
+  if (have) plainStatus(box, get, state.target ? "remote" : transport instanceof WsTransport ? "host" : "radio");
+  if (!state.target) radioCard(box);
+  if (!have) { box.append(state.target ? "Waiting for a reply… (you must be an administrator of the node)" : "Fetching…"); return; }
+  // Everything technical is folded away; the page is redrawn often, so what the person opened is remembered.
+  const more = el("details", { open: !!state.statusDetails }, el("summary", { textContent: "Details" }));
+  more.ontoggle = () => { state.statusDetails = more.open; };
+  if (!state.target) statusTraffic(more);
+  more.append(el("h3", { textContent: state.target && state.statusMode !== "full" ? "Short status" : "All numbers", style: "margin:18px 0 4px" }));
   const t = document.createElement("table"); t.className = "stats";
   const byGroup = new Map(GROUPS.map(g => [g, []]));
   for (const [k, v] of items) {
@@ -2981,7 +3758,8 @@ function renderStatus(box) {
     const gr = t.insertRow(); gr.className = "group"; gr.insertCell().textContent = g; gr.insertCell();
     for (const [name, val] of rows) { const r = t.insertRow(); r.insertCell().textContent = name; const c = r.insertCell(); c.className = "v"; c.textContent = val; }
   }
-  box.appendChild(t);
+  more.appendChild(t);
+  box.append(more);
 }
 
 const PRESETS = {
@@ -3056,8 +3834,10 @@ function renderRadio(box) {
     // A host: its radios (USB modem etc.) and their port, from settings.txt.
     if (transport instanceof WsTransport) { if (!hs.data && !hs.loading) { hs.loading = true; hsLoad().finally(() => { hs.loading = false; }); } renderSettings(box, "radio"); }
     renderAdmins(box); renderRegions(box);
+    // Only a node that answered has Bluetooth codes (a host has none).
+    if (state.ble) renderBleCode(box);
   }
-  if (state.target) rtBanner(box);
+  if (state.target) { rtBanner(box); renderBleCode(box); }
   const c = state.target ? state.remoteRadio : state.radio;
   if (!c) { box.append(state.target ? "Waiting for a reply… (you must be an administrator of the node)"
                                     : transport instanceof WsTransport ? "No radio is connected to this host yet: choose its port under Connected radios above."
@@ -3082,9 +3862,10 @@ function renderRadio(box) {
   const power = row("Transmit power (dBm)", num(c.power));
   const duty = row("Duty cycle (%)", num((c.duty / 10).toFixed(1), "0.1"));
   const pre = row("Preamble (symbols)", num(c.preamble));
-  // Announce interval once a repeater is heard (0 on the wire = 12 h); every 15 min until then.
-  const ann = row("Announce every (hours)", num(((c.announce || 48) / 4).toString(), "0.25"));
-  ann.title = "After a start the node announces every 15 minutes until it hears a repeater, then at this interval. Default 12 h.";
+  // How often the node sends by itself once it has heard a repeater (0 on the wire = by its role); every 15 min until then.
+  const ann = row("Send by itself every (hours)", num(c.announce ? (c.announce / 4).toString() : "", "0.25"));
+  ann.placeholder = "Default";
+  ann.title = "Empty: 6 hours for a repeater, relay or anchor, 12 for a client. After a start the node announces every 15 minutes until it hears a repeater. It answers scans whatever this says.";
   preset.onchange = () => {
     const p = PRESETS[preset.value]; if (!p) return;
     freq.value = (p.freq / 1e6).toFixed(3); bw.value = p.bw; sf.value = p.sf; cr.value = p.cr;
@@ -3094,7 +3875,7 @@ function renderRadio(box) {
   save.onclick = async () => {
     const cfg = { freq: Math.round(parseFloat(freq.value) * 1e6), bw: +bw.value, sf: +sf.value, cr: +cr.value,
                   power: +power.value, duty: Math.round(parseFloat(duty.value) * 10), preamble: +pre.value,
-                  announce: (() => { const q = Math.round(parseFloat(ann.value) * 4); return q === 48 ? 0 : Math.max(1, Math.min(255, q || 48)); })() };
+                  announce: (() => { const q = Math.round(parseFloat(ann.value) * 4); return q > 0 ? Math.min(255, q) : 0; })() };
     if (state.target) {
       if (!await askConfirm("The remote node tries the new radio settings for " + RT_MINUTES + " minutes. It saves them only if you confirm in time (your own radio must hear it on the new settings); otherwise it goes back. Continue?")) return;
       rtStart(state.target, cfg); renderChat();
@@ -3145,7 +3926,18 @@ function renderWifi(box) {
   const peer = row("Host (host:port)", document.createElement("input")); peer.value = wf.peer; peer.maxLength = 64;
   peer.placeholder = "10.8.0.2:4242";
   const mkey = row("Modem key", document.createElement("input")); mkey.type = "password"; mkey.maxLength = 64;
-  mkey.placeholder = "modem mode: the host's --modem-key (empty = unchanged)";
+  mkey.placeholder = "modem mode: the host's modem key (empty = unchanged)";
+  const make = document.createElement("button"); make.type = "button"; make.textContent = "Make a random key";
+  const made = el("p", { className: "hint", hidden: true, textContent: "Copy this key to the host's settings (--modem-key) before you save." });
+  // A passphrase someone made up can be guessed from a recording; 20 random characters cannot.
+  make.onclick = () => {
+    const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+    const limit = 256 - (256 % alphabet.length);
+    let key = "";
+    while (key.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < limit && key.length < 20) key += alphabet[b % alphabet.length];
+    mkey.type = "text"; mkey.value = key; made.hidden = false;
+  };
+  f.append(document.createElement("span"), make, document.createElement("span"), made);
   const save = document.createElement("button"); save.textContent = "Save and restart";
   save.onclick = () => {
     if (on.checked && (!ssid.value.trim() || !peer.value.trim())) { log("Wi-Fi needs a network name and a host"); return; }
@@ -3160,18 +3952,83 @@ function renderWifi(box) {
   box.appendChild(w);
 }
 
+// Two fields for a new Bluetooth code. `value()` gives the code, or null after showing what is wrong.
+function bleCodeFields() {
+  const f = document.createElement("div"); f.className = "form";
+  const field = label => {
+    const l = document.createElement("label"); l.textContent = label;
+    const i = document.createElement("input"); i.type = "password"; i.inputMode = "numeric"; i.maxLength = 6; i.autocomplete = "new-password";
+    f.append(l, i); return i;
+  };
+  const one = field("New code (6 digits)"), two = field("The same code again");
+  const refused = el("p", { className: "hint", hidden: true });
+  const value = () => {
+    const bad = !/^[0-9]{6}$/.test(one.value) ? "The code must be 6 digits."
+      : one.value === "123456" ? "Choose a code other than 123456."
+      : one.value !== two.value ? "The two codes are not the same." : "";
+    refused.textContent = bad; refused.hidden = !bad;
+    return bad ? null : Number(one.value);
+  };
+  return { f, refused, value, first: one, clear: () => { one.value = two.value = ""; } };
+}
+
+// A node attached directly that still has the factory code: the person chooses their own now. Over Bluetooth the
+// node does nothing else until then.
+function openOwnCode() {
+  closeOwnCode();
+  const bluetooth = !(transport instanceof SerialTransport);
+  const sc = el("div", { className: "scrim", id: "own-code", style: "z-index:94", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
+  const c = bleCodeFields();
+  const later = el("button", { type: "button", textContent: bluetooth ? "Disconnect" : "Later" });
+  later.onclick = () => { closeOwnCode(); if (bluetooth) $("btn-disconnect").click(); };
+  const save = el("button", { type: "button", className: "primary", textContent: "Save code" });
+  save.onclick = () => { const pin = c.value(); if (pin !== null) transport?.send(Cmd.setBlePin(pin)); };
+  d.append(el("h3", { textContent: "Choose your own Bluetooth code" }),
+    el("p", { style: "margin:0", textContent: "This node still has the factory code 123456, which everyone knows. Choose your own 6-digit code and write it down: the node never shows it." }),
+    c.f, c.refused, el("div", { className: "foot", style: "gap:8px" }, later, save));
+  sc.append(d); document.body.append(sc); c.first.focus();
+}
+function closeOwnCode() { document.getElementById("own-code")?.remove(); }
+
+// The code a phone or computer must type to use the node over Bluetooth. Changed while connected to the node, or from
+// afar by an administrator (the reply says whether the node has its own code; the node never sends the code).
+function renderBleCode(box) {
+  const target = state.target;
+  const known = target ? (state.remoteBle?.from === target ? state.remoteBle : null) : state.ble;
+  const w = document.createElement("div"); w.className = "warn";
+  w.innerHTML = "<b>Bluetooth code</b><p class=\"hint\">A phone or computer must type this code to use the node over Bluetooth. Write it down: the node never shows it. A forgotten code is replaced over USB, or over the network by an administrator.</p>";
+  const status = el("p", { className: "hint", textContent: !known ? "Whether the node has its own code is not known yet." : known.own ? "The node has its own code." : "The node still has the factory code 123456." });
+  const c = bleCodeFields();
+  const save = el("button", { textContent: "Save code" });
+  save.onclick = async () => {
+    const pin = c.value();
+    if (pin === null) return;
+    if (!await askConfirm("Save this Bluetooth code on the node? Other paired phones are forgotten and must type the new code.")) return;
+    const cmd = Cmd.setBlePin(pin);
+    transport?.send(target ? Cmd.remote(state.nextReq++ & 0xffff, target, cmd) : cmd);
+    log("Bluetooth code sent");
+    c.clear();
+  };
+  const buttons = el("div", { className: "row" }); buttons.append(save);
+  c.f.append(document.createElement("span"), buttons);
+  w.append(status, c.f, c.refused);
+  box.appendChild(w);
+}
+
 function renderAdmins(box) {
   const w = document.createElement("div"); w.className = "warn";
-  w.innerHTML = "<b>Administrators of this node</b> (at most 4). They can see status and change radio settings over the network. One address per line.";
+  w.innerHTML = "<b>Administrators of this node</b><p class=\"hint\">At most 4. They can see status and change radio settings over the network. One address per line: the address of the device you manage this node from, not its own.</p>";
   const ta = document.createElement("textarea");
   ta.rows = 3; ta.style.width = "100%"; ta.style.marginTop = "8px"; ta.style.fontFamily = "ui-monospace, Consolas, monospace";
   ta.value = state.admins.join("\n");
   const b = document.createElement("button"); b.textContent = "Save administrators"; b.style.marginTop = "6px";
+  const refused = el("p", { className: "hint", hidden: true, textContent: "Not saved: at most 4 lines, each an address of 32 characters (0-9 and a-f)." });
   b.onclick = () => {
-    const list = ta.value.split(/\s+/).map(x => x.trim().toLowerCase()).filter(x => /^[0-9a-f]{32}$/.test(x)).slice(0, 4);
-    transport?.send(Cmd.setAdmins(list));
+    const list = [...new Set(ta.value.split(/\s+/).filter(Boolean).map(x => x.toLowerCase()))];
+    refused.hidden = list.length <= 4 && list.every(x => /^[0-9a-f]{32}$/.test(x));
+    if (refused.hidden) transport?.send(Cmd.setAdmins(list));
   };
-  w.append(ta, b);
+  w.append(ta, b, refused);
   box.appendChild(w);
 }
 
@@ -3207,6 +4064,225 @@ function idName(id) {
   return p + "…";
 }
 function snrText(v) { return v === undefined ? "–" : (v > 0 ? "+" : "") + v + " dB"; }
+
+// ---------- DHT check: does the backbone DHT work as intended? ----------
+// Asks the host (PC or server) to check its DHT: do the contacts answer, can the other hosts find the
+// records this host publishes, do they agree, and does a lookup from here succeed. The host answers
+// with one line per finding (level 0 information, 1 good, 2 warning, 3 problem).
+
+const DHT_TIMEOUT_MS = 60000;
+const DHT_LEVELS = ["Info", "OK", "Check", "Problem"];
+const dhtCheck = { run: null };
+
+function dhtStart() {
+  const old = dhtCheck.run;
+  if (old) clearTimeout(old.timer);
+  const req = state.nextReq++ & 0xffff;
+  const run = { req, lines: [], done: false, started: new Date() };
+  run.timer = setTimeout(() => dhtFinish(run, true), DHT_TIMEOUT_MS);
+  dhtCheck.run = run;
+  transport?.send(Cmd.dhtCheck(req));
+  if (state.view === "diag") renderChat();
+}
+
+function dhtFinish(run, timedOut) {
+  clearTimeout(run.timer);
+  run.done = true;
+  if (timedOut && !run.lines.length) run.lines.push({ level: 3, text: "No answer. Only a host (the PC program or a server) has a DHT; a radio connected directly does not." });
+  if (state.view === "diag") renderChat();
+}
+
+/** One line of the report from the host; true if it belonged to the running check. */
+function dhtOnLine(ev) {
+  const run = dhtCheck.run;
+  if (!run || run.done || run.req !== ev.req) return false;
+  run.lines.push({ level: ev.level, text: ev.text });
+  if (ev.last) dhtFinish(run, false);
+  else if (state.view === "diag") renderChat();
+  return true;
+}
+
+/** The worst level in a report (0 if empty). */
+function dhtWorst(run) { return run.lines.reduce((m, l) => Math.max(m, l.level), 0); }
+
+function dhtPanel(w) {
+  const run = dhtCheck.run;
+  const busy = !!(run && !run.done);
+  const go = el("button", { textContent: busy ? "Checking…" : "Check the DHT", className: "primary" });
+  go.disabled = busy; go.onclick = dhtStart;
+  const row = el("div", { className: "row" }); row.style.marginTop = "8px"; row.append(go); w.append(row);
+  if (!run) return;
+  if (run.done) {
+    const worst = dhtWorst(run);
+    w.append(el("b", {}, worst >= 3 ? "The DHT has a problem." : worst === 2 ? "The DHT works, with things to look at." : "The DHT works."));
+  }
+  for (const l of run.lines) {
+    const d = el("div", { className: l.level >= 3 ? "" : "muted" }, `${DHT_LEVELS[l.level] || ""}: ${l.text}`);
+    if (l.level >= 3) d.style.color = "#d1453b"; else if (l.level === 2) d.style.color = "#b8860b";
+    w.append(d);
+  }
+}
+
+// ---------- topology crawl: who hears whom, asked of the repeaters one at a time ----------
+// Starts at one repeater you administer, asks it for its neighbour list over remote control (one small
+// reply), then asks each neighbour you also administer, and so on. One question at a time with a pause
+// between them, so the crawl costs little airtime. A node that does not answer (not an administrator, out
+// of reach) is listed as such. The result is every link with the SNR as each side hears it.
+
+const CRAWL_TIMEOUT_MS = 40000;
+const CRAWL_ASYMMETRY_DB = 6;
+const crawl = { run: null, form: { start: "", max: 8, depth: 3, interval: 15 } };
+
+function crawlResolve(prefix) {
+  for (const a of [...state.contacts.keys(), state.me || ""]) if (a && a.startsWith(prefix)) return a;
+  return "";
+}
+
+function crawlStart(start, max, depth, interval) {
+  crawlStop();
+  const run = { start, max, depth, interval, nodes: new Map(), queue: [{ addr: start, depth: 0 }], seen: new Set([start]), edges: [],
+    unknown: new Set(), current: null, finished: false, started: new Date() };
+  crawl.run = run;
+  log(`Network crawl from ${label(start)}: at most ${max} nodes, ${depth} hops deep, one question every ${interval} s`);
+  crawlNext(run);
+  renderChat();
+}
+
+function crawlStop() {
+  const run = crawl.run;
+  if (!run || run.finished) return;
+  if (run.current) { clearTimeout(run.current.timer); run.nodes.get(run.current.addr).state = "stopped"; run.current = null; }
+  crawlFinish(run);
+}
+
+function crawlFinish(run) {
+  clearTimeout(run.wait);
+  run.finished = true; run.current = null;
+  if (state.view === "diag") renderChat();
+}
+
+function crawlNext(run) {
+  if (crawl.run !== run || run.finished) return;
+  if (!run.queue.length || run.nodes.size >= run.max) return crawlFinish(run);
+  const { addr, depth } = run.queue.shift();
+  const req = state.nextReq++ & 0xffff;
+  const node = { addr, depth, state: "waiting", items: [] };
+  run.nodes.set(addr, node);
+  run.current = { addr, req, timer: setTimeout(() => {
+    node.state = "silent";
+    run.current = null;
+    crawlSchedule(run);
+  }, CRAWL_TIMEOUT_MS) };
+  transport?.send(Cmd.remote(req, addr, Cmd.getNeighbors()));
+  if (state.view === "diag") renderChat();
+}
+
+function crawlSchedule(run) {
+  if (state.view === "diag") renderChat();
+  run.wait = setTimeout(() => crawlNext(run), run.interval * 1000);
+}
+
+/** A reply from a node over remote control; true if the crawl was waiting for it. */
+function crawlOnReply(from, inner) {
+  const run = crawl.run, cur = run && run.current;
+  if (!cur || cur.addr !== from) return false;
+  const node = run.nodes.get(from);
+  if (inner.type === "error") {
+    node.state = "refused"; node.text = inner.text;
+  } else if (inner.type === "neighbors") {
+    node.items = inner.part === 0 ? inner.items : node.items.concat(inner.items);
+    if (!inner.last) return true;
+    node.state = "ok";
+    for (const n of node.items) {
+      const to = crawlResolve(n.prefix);
+      run.edges.push({ from, to, prefix: n.prefix, snr: n.snr, rssi: n.rssi, age: n.age, count: n.count });
+      if (!to) { run.unknown.add(n.prefix); continue; }
+      if (!run.seen.has(to) && node.depth < run.depth) { run.seen.add(to); run.queue.push({ addr: to, depth: node.depth + 1 }); }
+    }
+  } else return false;
+  clearTimeout(cur.timer);
+  run.current = null;
+  crawlSchedule(run);
+  return true;
+}
+
+/**
+ * The links found: one row per pair of nodes. `ab` is how well a hears b, `ba` how well b hears a (undefined if
+ * b was not asked or does not list a). A large difference, or a link heard only one way, is worth a look.
+ */
+function crawlLinks(run) {
+  const asked = new Set([...run.nodes.values()].filter(n => n.state === "ok").map(n => n.addr));
+  const heard = new Map();
+  for (const e of run.edges) if (e.to) heard.set(e.from + ">" + e.to, e);
+  const rows = [], done = new Set();
+  for (const e of run.edges) {
+    const a = e.from, b = e.to || e.prefix;
+    const key = [a, b].sort().join("|");
+    if (done.has(key)) continue;
+    done.add(key);
+    const ab = e, ba = e.to ? heard.get(b + ">" + a) : undefined;
+    const row = { a, b, ab: ab.snr, ba: ba ? ba.snr : undefined, aName: label(a), bName: e.to ? label(b) : nodeName(b) || b };
+    row.note = !e.to ? "node not known here"
+      : ba ? (Math.abs(ab.snr - ba.snr) >= CRAWL_ASYMMETRY_DB ? "uneven: one side hears it much better" : "")
+      : asked.has(b) ? "heard one way only" : "";
+    rows.push(row);
+  }
+  return rows.sort((x, y) => (y.note ? 1 : 0) - (x.note ? 1 : 0) || x.aName.localeCompare(y.aName));
+}
+
+function crawlSummary(run) {
+  const ns = [...run.nodes.values()];
+  const links = crawlLinks(run);
+  return { asked: ns.length, answered: ns.filter(n => n.state === "ok").length, silent: ns.filter(n => n.state === "silent" || n.state === "refused").length,
+    links: links.length, odd: links.filter(l => l.note && l.note !== "node not known here").length, unknown: run.unknown.size };
+}
+
+function crawlCsv() {
+  const run = crawl.run;
+  return { name: "network-crawl", text: rtCsv(["node_a", "node_b", "a_hears_b_snr_db", "b_hears_a_snr_db", "note"],
+    crawlLinks(run).map(l => [l.a, l.b, l.ab ?? "", l.ba ?? "", l.note])) };
+}
+
+function crawlPanel(w, table) {
+  const f = crawl.form, run = crawl.run;
+  const busy = !!(run && !run.finished);
+  const row = el("div", { className: "row" }); row.style.marginTop = "8px";
+  const sel = el("select"); sel.style.flex = "1";
+  for (const a of state.contacts.keys()) sel.append(new Option(label(a), a));
+  if (!f.start) f.start = sel.value || ""; else if ([...state.contacts.keys()].includes(f.start)) sel.value = f.start;
+  sel.onchange = () => { f.start = sel.value; };
+  const mx = el("input", { type: "number", min: 1, max: 40, value: f.max, title: "Most nodes to ask" }); mx.style.width = "70px";
+  mx.oninput = () => { f.max = Math.max(1, Math.min(40, +mx.value || 1)); };
+  const dp = el("input", { type: "number", min: 1, max: 8, value: f.depth, title: "How many hops away from the first node to go" }); dp.style.width = "60px";
+  dp.oninput = () => { f.depth = Math.max(1, Math.min(8, +dp.value || 1)); };
+  const iv = el("input", { type: "number", min: 5, max: 300, value: f.interval, title: "Seconds between questions" }); iv.style.width = "70px";
+  iv.oninput = () => { f.interval = Math.max(5, Math.min(300, +iv.value || 15)); };
+  const go = el("button", { textContent: busy ? "Stop" : "Start", className: "primary" });
+  go.onclick = () => {
+    if (busy) return crawlStop();
+    if (!/^[0-9a-f]{32}$/.test(f.start || "")) return log("Choose a node to start from");
+    crawlStart(f.start, f.max, f.depth, f.interval);
+  };
+  const exp = el("button", { textContent: "Export CSV" });
+  exp.disabled = !run || !run.edges.length; exp.onclick = () => rtExport(crawlCsv());
+  row.append(sel); w.append(row);
+  const r2 = el("div", { className: "row" }); r2.style.marginTop = "6px";
+  r2.append("At most", mx, "nodes,", dp, "hops, one question every", iv, "s", go, exp); w.append(r2);
+  if (!run) return;
+  const s = crawlSummary(run);
+  const sum = el("div"); sum.style.marginTop = "10px";
+  sum.append(el("b", {}, `${s.asked} nodes asked, ${s.answered} answered, ${s.links} links found${busy ? " (still going)" : ""}`));
+  if (s.silent) sum.append(el("div", { className: "muted" }, `${s.silent} did not answer: you must be an administrator of a node, and it must be in reach.`));
+  if (s.odd) sum.append(el("div", { className: "muted" }, `${s.odd} links look uneven or one-way: check the antennas or the settings at that end.`));
+  if (s.unknown) sum.append(el("div", { className: "muted" }, `${s.unknown} neighbours are not known here (no announce heard), so they were not asked.`));
+  w.append(sum);
+  w.append(table(["Node", "Answer", "Neighbours"], [...run.nodes.values()].map(n => [
+    label(n.addr), n.state === "ok" ? "answered" : n.state === "waiting" ? "waiting…" : n.state === "refused" ? "refused: " + n.text : n.state === "stopped" ? "stopped" : "no answer",
+    n.state === "ok" ? n.items.length : "–"])));
+  const links = crawlLinks(run);
+  if (links.length) w.append(table(["Node", "Node", "First hears second", "Second hears first", "Note"], links.map(l => [
+    l.aName, l.bName, snrText(l.ab), l.ba === undefined ? "–" : snrText(l.ba), l.note])));
+}
 
 // ---------- ping test: repeated trace routes with statistics (range and route check) ----------
 // Each ping is one trace route (command 0x20): the answer says which repeaters carry it and the SNR for
@@ -3476,6 +4552,16 @@ function renderDiag(box) {
     "(tick the position box) and to check a route over time. A ping costs airtime, so keep the interval at 10 seconds or more.");
   pingPanel(pw, table);
 
+  // DHT check
+  const dw = sec("DHT check", "Checks the backbone DHT from this host: do the contacts answer, can the other hosts find the records this host publishes, " +
+    "do they agree where an address is, and does a lookup succeed. Needs a host (the PC program or a server); costs a few internet requests, no radio airtime.");
+  dhtPanel(dw);
+
+  // Network crawl
+  const cw = sec("Network crawl", "Maps who hears whom: asks a repeater you administer for its neighbours, then the neighbours you also administer, and so on, " +
+    "one small question at a time. Shows every link with the signal as each side hears it, and flags links that are uneven or one-way.");
+  crawlPanel(cw, table);
+
   // Neighbours
   const nw = sec("Direct neighbours", "Nodes heard without intermediate hops (announces and forwarded packets). Updated every 10 seconds.");
   if (!state.neighbors.length) nw.append(el("div", { className: "muted" }, "None heard yet."));
@@ -3515,7 +4601,10 @@ function renderDiag(box) {
   };
   const r1 = el("div", { className: "row" }); r1.style.marginTop = "8px"; r1.append(ps, lat, lon, geo);
   const lbl = el("label"); lbl.style.display = "block"; lbl.style.marginTop = "6px"; lbl.append(tel, " Share telemetry (battery, uptime, energy status)");
-  sw.append(r1, lbl, save);
+  const dev = el("input", { type: "checkbox" }); dev.checked = devGpsOn();
+  dev.onchange = () => { store.set("device-gps", dev.checked); devGps.sent = 0; devGpsApply(); };
+  const dl = el("label"); dl.style.display = "block"; dl.style.marginTop = "6px"; dl.append(dev, " Use this device's position when the radio has none");
+  sw.append(r1, lbl, dl, el("p", { className: "fine", textContent: "For the map and for sharing: when the radio has no GPS, or no radio is connected. The browser asks for permission." }), save);
 
   // Site of a fixed node
   const stw = sec("Site — for a fixed node", "For a radio or host on a roof or mast. Sent in the announces, so maps and coverage pictures use the real antenna height, gain and power. " +
@@ -3847,7 +4936,7 @@ function setView(v) {
     }
     if (v === "radio") {
       transport.send(Cmd.getRadio()); transport.send(Cmd.getAdmins()); transport.send(Cmd.getRegions()); transport.send(Cmd.getStats());
-      if (!(transport instanceof WsTransport)) transport.send(Cmd.getWifi());
+      if (!(transport instanceof WsTransport)) { transport.send(Cmd.getWifi()); transport.send(Cmd.getBlePin()); }
     }
     if (v === "diag") {
       const poll = () => { transport?.send(Cmd.getNeighbors()); transport?.send(Cmd.getStats()); };
@@ -3855,6 +4944,11 @@ function setView(v) {
       state.statsTimer = setInterval(poll, 10000);
     }
     if (v === "range") { transport.send(Cmd.getRangeTest()); transport.send(Cmd.getRadio()); }
+    if (v === "experimental") {
+      // Only the battery tab needs the status; asking costs nothing on air.
+      const poll = () => { if (xp.tab === "battery") transport?.send(Cmd.getStats()); };
+      poll(); state.statsTimer = setInterval(poll, 10000);
+    }
     if (v === "network") {
       let n = 0;
       const poll = () => { transport?.send(Cmd.getStats()); if (n++ % 3 === 0) transport?.send(Cmd.getNeighbors()); };
@@ -4404,11 +5498,37 @@ function renderExperimental(box) {
   if (!SR) { wrap.append(el("p", { textContent: "This page needs a newer maarse-client." })); return; }
   wrap.append(el("p", { className: "muted", textContent: "These tools are new. They only read from the radio and never change how messages are sent. Numbers can be rough." }));
   const tabs = el("div", { className: "xp-tabs" });
-  for (const [k, label] of [["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`]]) {
-    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { xp.tab = k; xp.msg = ""; renderChat(); } }));
+  for (const [k, label] of [["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
+    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { xp.tab = k; xp.msg = ""; if (k === "battery") transport?.send(Cmd.getStats()); renderChat(); } }));
   }
   wrap.append(tabs);
-  if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else xpRecordingsTab(wrap);
+  if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
+}
+// Battery of the radio: what the radio itself says (the WisMesh Tag gives the time left and what draws current,
+// see maarse-core/src/battery.rs). The Android app shows the same.
+function xpBatteryTab(wrap) {
+  const v = statValue, hours = m => { const h = Math.floor(m / 60); return h >= 48 ? `about ${Math.floor(h / 24)} d ${h % 24} h` : h >= 1 ? `about ${h} h` : "under an hour"; };
+  const pct = v(85), mv = v(49), ext = v(82) === 1, basis = v(120), left = v(119), fall = v(125);
+  const parts = [["Basic running", v(121)], ["Listening", v(122)], ["Sending", v(123)], ["GPS", v(124)]];
+  const total = parts.reduce((s, [, x]) => s + (x || 0), 0);
+  wrap.append(el("h3", { textContent: "Radio battery" }));
+  if (pct === undefined && !mv) { wrap.append(el("p", { className: "muted", textContent: "No battery value from the radio yet." })); return; }
+  const line = el("div", { className: "xp-bar" }, el("b", { textContent: pct === undefined ? "–" : pct + " %" }));
+  if (mv) line.append(el("span", { className: "muted", textContent: (mv / 1000).toFixed(2) + " V" }));
+  if (ext) line.append(el("span", { textContent: "charging or on USB power" }));
+  wrap.append(line);
+  const time = ext || basis === 1 ? "on power" : left !== undefined ? hours(left) : "not known";
+  const info = el("div", { className: "xp-bar" }, el("span", { className: "muted", textContent: "Time left" }), el("b", { textContent: time }));
+  if (!ext && left !== undefined) info.append(el("span", { className: "muted", textContent: basis === 2 ? "measured" : "estimate" }));
+  if (!ext && fall !== undefined) info.append(el("span", { className: "muted", textContent: `${(fall / 10).toFixed(1)} % per hour` }));
+  wrap.append(info);
+  wrap.append(el("h3", { textContent: "What uses power" }));
+  if (!total) { wrap.append(el("p", { className: "muted", textContent: "The radio does not say what uses power. This needs a WisMesh Tag with new firmware." })); return; }
+  for (const [name, x = 0] of parts) {
+    wrap.append(el("div", { className: "sn-mrow" }, el("span", { textContent: name }), el("span", { textContent: name === "GPS" && !x ? "off" : `${(x / 10).toFixed(1)} mA · ${Math.round(x * 100 / total)} %` })),
+      el("div", { className: "sn-meter" }, el("div", { style: `width:${x * 100 / total}%` })));
+  }
+  wrap.append(el("p", { textContent: `about ${(total / 10).toFixed(1)} mA` }), el("p", { className: "muted", textContent: "Estimated from typical values and time on air: the radio cannot measure current. The time left is estimated until the battery voltage has been followed for an hour off power, and measured after that." }));
 }
 function xpSpectrumTab(wrap) {
   const d = xp.dom = {};
@@ -6903,6 +8023,7 @@ const HS_FIELDS = [
   ["Routing role", [
     ["--role", "select", "Role", "Anchor is the default for a host on a computer. A client forwards nothing, a repeater passes messages on for others, and an anchor also splits long routes (12 hops on each side of the backbone). Relay and Auto are roles for a radio, set under Radio.",
       [["", "Default (anchor)"], ["client", "Client (forwards nothing)"], ["repeater", "Repeater"], ["anchor", "Anchor"]]],
+    ["--send-every", "text", "Send by itself every (hours)", "How often this node announces itself on the radio, 0.25 to 64. Empty: 6 hours for a repeater or anchor, 12 for a client. It answers scans whatever this says."],
   ]],
   ["Backbone (TCP)", [
     ["--listen", "text", "Listen on", "Default 127.0.0.1:4242. Choose a reachable interface for remote peers."],
@@ -8597,6 +9718,8 @@ $("btn-radio").onclick = () => setView("radio");
 $("btn-range").onclick = () => { state.target = null; setView("range"); };
 $("btn-experimental").onclick = () => { state.target = null; setView("experimental"); };
 $("btn-firmware").onclick = () => setView("firmware");
+$("btn-wardriving").onclick = () => { state.target = null; setView("wardriving"); };
+$("st-wd").onclick = () => { state.target = null; openSettings("wardriving"); };
 $("btn-file").onclick = () => $("file").click();
 $("btn-voice").onclick = () => rec.on ? voiceStop() : voiceStart();
 $("file").onchange = async () => {
@@ -8873,7 +9996,7 @@ var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "cha
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
   range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
-  notifs: "settings", appearance: "settings", shortcuts: "settings" };
+  notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];
 const narrowScreen = () => window.matchMedia("(max-width: 760px)").matches;
 
@@ -9104,7 +10227,7 @@ function favButton(kind, a) {
 function siteTitle(a) { const c = pages.cache.get(pageKey(a, "index")); return c ? pageTitle(c.markup) : ""; }
 function renderAnnounces(box) {
   $("chat-title").textContent = "Announces";
-  $("chat-sub").textContent = "Nodes announce themselves every few minutes; newest first";
+  $("chat-sub").textContent = "Nodes announce themselves every few hours (on the internet every ten minutes); newest first";
   state.annTab = "users"; // page servers live under Pages now
   const tabs = el("div", { className: "filters" }); tabs.style.margin = "4px 0 8px";
   for (const [k, t] of [["users", "Nodes and repeaters"]]) {
@@ -9313,8 +10436,11 @@ function nodeRows() {
   return rows;
 }
 const NODE_FILTERS = [["all", "All"], ["contacts", "Contacts"], ["people", "People"], ["repeaters", "Repeaters"], ["meshcore", "MeshCore"], ["pos", "With position"]];
+// MeshCore nodes can fill the list: they can be left out everywhere but under their own filter. Remembered.
+const showMcNodes = () => store.get("showMeshcoreNodes", true);
 function nodeVisible(r) {
   const f = state.nodeFilter, q = state.nodeQuery.trim().toLowerCase();
+  if (r.net === "c" && f !== "meshcore" && !showMcNodes()) return false;
   if (q && !r.name.toLowerCase().includes(q) && !r.id.startsWith(q) && !r.kind.toLowerCase().includes(q)) return false;
   if (f === "contacts") return r.net === "m" && r.contact;
   if (f === "people") return r.kind === "Person" || r.kind === "Chat";
@@ -9338,8 +10464,15 @@ function renderNode(box) {
   const search = el("div", { className: "search" }); search.innerHTML = '<svg class="i s"><use href="#i-search"/></svg>'; search.append(input);
   const ann = el("button", { className: "sm", textContent: "Announce now", title: "Tell the network you are here" }); ann.disabled = !transport; ann.onclick = doAnnounce;
   const anns = el("button", { className: "sm", textContent: "Announces", title: "Who announces themselves, live" }); anns.onclick = () => { state.target = null; setView("announces"); };
-  bar.append(chips, el("span", { className: "grow" }), search, anns, ann);
-  if (mc.ready) {
+  bar.append(chips);
+  if (mc.known && state.nodeFilter !== "meshcore") {
+    const box = el("input", { type: "checkbox", id: "show-meshcore", checked: showMcNodes(), style: "width:auto;margin:0" });
+    box.onchange = () => { store.set("showMeshcoreNodes", box.checked); renderChat(); };
+    bar.append(el("label", { style: "display:inline-flex;flex-direction:row;gap:6px;align-items:center;white-space:nowrap;margin:0" }, box, el("span", { textContent: "Show MeshCore" })));
+  }
+  bar.append(el("span", { className: "grow" }), search, anns, ann);
+  const mcHere = mc.ready && (showMcNodes() || state.nodeFilter === "meshcore");
+  if (mcHere) {
     const sc = meshcoreAccess.scan || {};
     const scan = el("button", { className: "sm", textContent: sc.active ? "Scanning…" : "Scan now", disabled: !!(sc.waiting || sc.active), title: "Scan for MeshCore nodes now" });
     scan.onclick = () => { mc.scanAskedAt = Date.now(); mc.sig = ""; mcAsk("scan", () => mcAsk("nodes")); mcRefreshUi(); };
@@ -9349,7 +10482,7 @@ function renderNode(box) {
   const wrap = el("div", { className: "tw", id: "nodes-tw" });
   box.classList.add("flush");
   box.append(bar);
-  if (mc.ready) { const st = mcScanStatus(); if (st) box.append(el("div", { style: "padding:0 16px" }, st)); if (mc.advertNote) box.append(el("div", { className: "mc-status done", style: "padding:4px 16px", textContent: mc.advertNote })); }
+  if (mcHere) { const st = mcScanStatus(); if (st) box.append(el("div", { style: "padding:0 16px" }, st)); if (mc.advertNote) box.append(el("div", { className: "mc-status done", style: "padding:4px 16px", textContent: mc.advertNote })); }
   box.append(wrap);
   renderNodesTable();
 }
@@ -9564,17 +10697,51 @@ function decorateHead() {
   renderDetail();
 }
 
+// ---------- this device's position, standing in for a radio without GPS (a choice) ----------
+const devGps = { watch: null, pos: null, sent: 0 };
+const devGpsOn = () => store.get("device-gps", false) === true;
+const radioHasFix = () => { const a = statValue(116), b = statValue(117); return a !== undefined && b !== undefined && !!(a || b); };
+// Starts or stops watching, as chosen. While watching, our shared position follows (at most every 10 minutes).
+function devGpsApply() {
+  if (devGpsOn() && devGps.watch === null && navigator.geolocation) {
+    devGps.watch = navigator.geolocation.watchPosition(devGpsFix,
+      e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 10000 });
+  } else if (!devGpsOn() && devGps.watch !== null) {
+    navigator.geolocation.clearWatch(devGps.watch);
+    devGps.watch = null; devGps.pos = null;
+    if (state.view === "map") paintMap();
+  }
+}
+// A fix counts from when it was made, not from when the browser handed it over: it may be an older one.
+function devGpsFix(p) {
+  if (!devGpsOn()) return;
+  const now = Date.now(), made = p.timestamp > 1e12 && p.timestamp < now ? p.timestamp : now;
+  devGps.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: made };
+  devGpsShare();
+  if (state.view === "map") paintMap();
+}
+function devGpsShare() {
+  const sh = state.sharing, p = devGps.pos;
+  // Only our own node, only while sharing is on, not for a fixed node, and never over a radio's own fix.
+  if (!sh || !sh.prec || !p || !transport || state.target || radioHasFix() || (state.site && state.site.heightDm) || Date.now() - devGps.sent < 600000) return;
+  devGps.sent = Date.now();
+  transport.send(Cmd.setSharing(sh.prec, Math.round(p.lat * 1e7), Math.round(p.lon * 1e7), sh.telemetry));
+  transport.send(Cmd.getSharing());
+}
+
 // ---------- map: an offline grid, no tiles and no internet ----------
 // Nodes that share a position in their announce are drawn: dot = person, rounded square = repeater or backbone, grey dot = unknown kind, teal square = sensor
 // (red ring = alarm, amber = quiet). Positions are rounded by their owners (10 km or 1 km), shown as a faint circle.
 const MAPV = { cx: 0, cy: 0, s: 3, fitted: false };
 const kmOf = (lat, lon, lat0) => ({ x: (lon) * 111.32 * Math.cos(lat0 * Math.PI / 180), y: -lat * 110.57 });
 function mapPoints() {
+  devGpsApply();
   const pts = [];
   const sh = state.sharing;
   const glat = statValue(116), glon = statValue(117);
   // A GPS fix from the radio is exact: it wins over the rounded shared position.
   if (glat !== undefined && glon !== undefined && (glat || glon)) pts.push({ id: "me", name: "You (GPS)", kind: "Me", lat: glat / 1e7, lon: glon / 1e7, prec: 3 });
+  else if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) pts.push({ id: "me", name: "You (this device)", kind: "Me", device: true, lat: devGps.pos.lat, lon: devGps.pos.lon, prec: 3 });
   else if (sh && sh.prec > 0 && (sh.lat || sh.lon)) pts.push({ id: "me", name: "You", kind: "Me", lat: sh.lat, lon: sh.lon, prec: sh.prec });
   for (const k of state.nodeInfo.values()) {
     if (!k.position) continue;
@@ -9672,7 +10839,7 @@ function paintMap() {
     else if (p.kind === "Backbone" || p.kind === "Repeater") shape = `<rect x="${X - r}" y="${Y - r}" width="${2 * r}" height="${2 * r}" rx="2" fill="var(--accent)"/>`;
     else if (p.kind === "Node") shape = `<circle cx="${X}" cy="${Y}" r="${r}" fill="var(--muted)"/>`;
     else shape = `<circle cx="${X}" cy="${Y}" r="${r}" fill="${personColour(p.id)}"/>`;
-    const lab = esc(p.name.replace(/^~/, "").slice(0, 16));
+    const lab = esc(p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16));
     s += `<g data-pt="${p.id}" style="cursor:pointer">${shape}${sel ? `<circle cx="${X}" cy="${Y}" r="13" class="ring"/>` : ""}<text x="${X + 10}" y="${Y + 4}" class="lb">${lab}</text></g>`;
   }
   c.innerHTML = s + "</svg>";
@@ -9687,7 +10854,7 @@ function paintMapList() {
   const q = state.mapQuery.trim().toLowerCase(), pts = mapPoints().filter(mapShown);
   paintMapChips();
   for (const p of pts) {
-    box.append(listRow({ glyph: initialOf(p.name), title: p.name, sub: p.kind === "Me" ? "Your shared position" : t(p.kind) + " · " + (p.hops == null ? "" : p.hops === 0 ? t("direct") : t(plural(p.hops, "hop"))),
+    box.append(listRow({ glyph: initialOf(p.kind === "Me" ? t("You") : p.name), title: p.kind === "Me" ? t(p.name) : p.name, sub: p.kind === "Me" ? t(p.device ? "This device's position" : "Your shared position") : t(p.kind) + " · " + (p.hops == null ? "" : p.hops === 0 ? t("direct") : t(plural(p.hops, "hop"))),
       active: state.mapSel === p.id, onClick: () => { state.mapSel = p.id; mapFocus(p); paintMap(); paintMapList(); paintMapCard(); } }));
   }
   const total = state.nodeInfo.size, drawn = mapPoints().filter(p => p.kind !== "Me").length;
@@ -9698,8 +10865,8 @@ function paintMapCard() {
   slot.replaceChildren();
   const p = state.mapSel && mapPoints().find(x => x.id === state.mapSel);
   if (!p) return;
-  const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.name) }),
-    el("div", { className: "grow" }, el("b", { textContent: p.name, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: p.kind === "Me" ? "Your shared position (" + PRECISION[p.prec] + ")" : p.kind + " · " + reachText(p.id) })),
+  const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.kind === "Me" ? t("You") : p.name) }),
+    el("div", { className: "grow" }, el("b", { textContent: p.kind === "Me" ? t(p.name) : p.name, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: p.device ? t("This device's position") : p.kind === "Me" ? "Your shared position (" + PRECISION[p.prec] + ")" : p.kind + " · " + reachText(p.id) })),
     (() => { const x = el("button", { className: "ghost icon", title: "Close", type: "button" }); x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>'; x.onclick = () => { state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); }; return x; })()));
   if (p.kind !== "Me") card.append(el("div", { className: "btnrow" }, dbtn("Message", () => messageNode({ net: "m", id: p.id, name: p.name }), "primary"), dbtn("Open", () => { openNode(p.id); })));
   card.append(el("div", { className: "muted", style: "font-size:12px", textContent: PRECISION[p.prec] + " · " + p.lat.toFixed(p.prec === 3 ? 4 : 2) + ", " + p.lon.toFixed(p.prec === 3 ? 4 : 2) }));
@@ -9837,7 +11004,7 @@ function mapFeatures() {
     let h = 0; for (const ch of p.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const rad = p.prec === 1 ? 10000 : p.prec === 2 ? 1000 : 0;
     feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: {
-      id: p.id, lab: p.name.replace(/^~/, "").slice(0, 16), cat, sel: state.mapSel === p.id ? 1 : 0,
+      id: p.id, lab: p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16), cat, sel: state.mapSel === p.id ? 1 : 0,
       icon: cat === "sensor" ? "sq-sensor" : "sq-repeater", flag: sn ? (sn.alarm ? "ring-alarm" : snQuiet(sn) ? "ring-quiet" : "") : "",
       col: cat === "me" ? accent : cat === "unknown" ? muted : cat === "mc" ? mc : `hsl(${h % 360}, 45%, 48%)`,
       r0: rad ? rad / (78271.517 * Math.cos(p.lat * Math.PI / 180)) : 0 } });
@@ -10090,6 +11257,7 @@ function renderNetwork(box) {
     }
     dash.append(ch);
     if (state.backbones?.length) { const bc = backboneCard(); bc.style.gridColumn = "span 2"; dash.append(bc); }
+    dash.append(scanCard());
     const nbc = el("div", { className: "card" });
     nbc.append(el("h4", {}, "Neighbours", el("span", { className: "tag", textContent: "heard directly" })));
     if (!state.neighbors.length) nbc.append(el("p", { className: "cardnote", textContent: "No direct neighbours heard yet." }));
@@ -10196,6 +11364,7 @@ function renderShellView(box) {
   if (v === "notifs") { renderNotifsPage(box); return true; }
   if (v === "appearance") { renderAppearancePage(box); return true; }
   if (v === "shortcuts") { renderShortcuts(box); return true; }
+  if (v === "wardriving") { renderWarDriving(box); return true; }
   return false;
 }
 
@@ -10577,10 +11746,9 @@ const SN_KINDS = { temperature: ["Temperature", "°C"], humidity: ["Humidity", "
   light: ["Light", "lx"], co2: ["CO2", "ppm"], accel: ["Acceleration", "mg"], custom: ["Value", ""] };
 const SN_BOARDS = {
   xiao_nrf52840: { name: "Seeed XIAO nRF52840 + Wio-SX1262", pins: [[0, "D0"], [6, "D6"], [7, "D7"]], i2c: [6, 7], i2cText: "D6 = SDA, D7 = SCL", adc: null,
-    note: "The radio uses the other pins. A BME280 takes D6 and D7.", holds: true },
+    note: "The radio uses the other pins. A BME280 takes D6 and D7.", holds: true, available: false },
   heltec_v4: { name: "Heltec WiFi LoRa 32 V4", pins: [3, 4, 6, 38, 39, 40, 41].map(p => [p, "GPIO" + p]), i2c: [47, 48], i2cText: "GPIO47 = SDA, GPIO48 = SCL",
     adc: [4, "GPIO4"], note: "Power a sensor from Ve (off while asleep) or 3V3.", holds: false },
-  wismesh: { name: "RAK WisMesh Tag", pins: [], i2c: null, adc: null, note: "No free pins: battery and chip temperature only.", holds: true },
 };
 // The boards and sensors come from the host (GET /api/sensors/catalog), so the Android app and this client always offer the same.
 function snBoards() {
@@ -10590,7 +11758,7 @@ function snBoards() {
     adcs: b.analog.map(a => [a.id, a.label]), adc: b.analog.length ? [b.analog[0].id, b.analog[0].label] : null, note: b.note, grove: b.grove, available: b.available, wake: b.wake };
   return o;
 }
-const snBoard = d => { const all = snBoards(); return all[d.setup.board] || all.xiao_nrf52840; };
+const snBoard = d => { const all = snBoards(); return all[d.setup.board] || all.heltec_v4; };
 async function snLoadCatalog() {
   if (SN.catalog) return SN.catalog;
   try { SN.catalog = await snApi("GET", "/api/sensors/catalog"); } catch {}
@@ -10903,7 +12071,7 @@ function snCopyDialog() {
 const snSrc = (chan, kind, input, name) => ({ chan, kind, name: name || SN_KINDS[kind]?.[0] || "Value", input });
 function snNewSetup(tpl) {
   const t = JSON.parse(JSON.stringify(SN.catalog?.templates?.find(x => x.id === (tpl || "blank"))?.setup || { name: "", sources: [{ chan: 1, kind: "voltage", name: "Battery", input: { type: "battery" } }], rules: [] }));
-  return { v: 1, board: "xiao_nrf52840", interval_s: 900, sleep: true, report_to: { owners: [0], channel: false }, alarm_to: { owners: [0], channel: false }, channel: "", ...t };
+  return { v: 1, board: "heltec_v4", interval_s: 900, sleep: true, report_to: { owners: [0], channel: false }, alarm_to: { owners: [0], channel: false }, channel: "", ...t };
 }
 
 // ----- the designer -----
@@ -11013,7 +12181,7 @@ function snRenderA() {
   const d = SN.design, a = $("sn-a"); a.replaceChildren();
   const b = snBoard(d);
   const board = el("div", { className: "sn-card" }, el("h3", { textContent: "This sensor" }));
-  const bsel = snSel(Object.entries(snBoards()).map(([k, v]) => [k, v.name + (v.available === false ? " (sensor firmware coming)" : "")]), d.setup.board || "xiao_nrf52840", v => { d.setup.board = v; snRenderA(); snRecompile(); }, "");
+  const bsel = snSel(Object.entries(snBoards()).map(([k, v]) => [k, v.name + (v.available === false ? " (sensor firmware coming)" : "")]), d.setup.board || "heltec_v4", v => { d.setup.board = v; snRenderA(); snRecompile(); }, "");
   for (const o of bsel.options) if (snBoards()[o.value]?.available === false && o.value !== d.setup.board) o.disabled = true;
   board.append(bsel, el("p", { className: "hint", textContent: b.note }));
   if (b.grove) board.append(el("details", { className: "sn-details" }, el("summary", { textContent: "Plugging in Grove sensors" }), el("p", { className: "hint", textContent: b.grove })));

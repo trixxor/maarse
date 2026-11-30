@@ -174,6 +174,10 @@ pub enum Command {
     /// 0x47: has the node its own Bluetooth code? The reply is `BlePin`; the
     /// code itself is never sent.
     GetBlePin,
+    /// 0x48: ask the nodes in direct radio reach to answer. The node replies `ScanStarted`; each answer is a
+    /// `ScanAnswer`. A node scans at most once in ten seconds, and answers arrive within a few seconds. A node from
+    /// before scans does not reply.
+    Scan,
     /// 0x45: check the backbone DHT from this host's point of view (contacts, records, a lookup). Answered with
     /// one `DhtLine` per line of the report, the last one marked. Only a host has a DHT; a radio node ignores it.
     DhtCheck { req: u16 },
@@ -381,6 +385,8 @@ pub mod alert_trust {
 
 /// Flag in `Command::SetIdentity`: the user has confirmed the replacement.
 pub const IDENTITY_CONFIRM: u8 = 1;
+/// `Event::ScanAnswer::up_snr` when the answer was to another node.
+pub const NO_UP_SNR: i8 = -128;
 
 /// Sharing settings (10 bytes): precision (u8, see
 /// [`crate::appdata::Precision`]) | latitude (i32, 1e-7°) | longitude (i32)
@@ -618,6 +624,11 @@ pub enum Event {
     /// 0xc1: whether the node has its own Bluetooth code, or still the factory
     /// code (reply to `SetBlePin` and `GetBlePin`).
     BlePin { own: bool },
+    /// 0xc2: a node answered a scan (this node's or somebody else's): its address and role, how well we heard it,
+    /// and how well it heard us if the answer was to us ([`NO_UP_SNR`] otherwise). RSSI 0 = unknown.
+    ScanAnswer { addr: Address, role: u8, snr: i8, rssi: i16, up_snr: i8 },
+    /// 0xc3: reply to `Scan`: whether the question went out now (not if the node scanned moments ago).
+    ScanStarted { sent: bool },
     /// 0xc0: one line of a DHT check (`DhtCheck`): level 0 information, 1 good, 2 warning, 3 problem.
     DhtLine { req: u16, level: u8, last: bool, text: Text },
     /// 0xbe: GPS details, in the layout of [`crate::gpsinfo`].
@@ -833,8 +844,9 @@ pub struct RadioConfig {
     /// Duty cycle in permille (100 = 10 %).
     pub duty_permille: u16,
     pub preamble: u16,
-    /// How often the node announces once it has heard a repeater or an
-    /// anchor, in quarter hours (0 = the default, 12 h; up to about 64 h).
+    /// How often the node sends by itself (its announce) once it has heard a
+    /// repeater or an anchor, in quarter hours (0 = the default: 6 h for a node
+    /// that forwards, 12 h for a client; up to about 64 h).
     /// Until then it announces every 15 minutes, so it is found quickly after
     /// a start. Byte 15, which older nodes and clients leave at 0.
     pub announce_quarters: u8,
@@ -842,18 +854,23 @@ pub struct RadioConfig {
 
 impl RadioConfig {
     pub const LEN: usize = 16;
-    /// Announce interval when `announce_quarters` is 0: 12 hours.
+    /// A client's announce interval when `announce_quarters` is 0: 12 hours.
     pub const DEFAULT_ANNOUNCE_S: u32 = 12 * 3600;
+    /// The same for repeaters, anchors and relays: 6 hours.
+    pub const FORWARDER_ANNOUNCE_S: u32 = 6 * 3600;
     /// Announce interval after a start, until a repeater or anchor is heard.
     pub const BOOT_ANNOUNCE_S: u32 = 15 * 60;
 
-    /// The announce interval in seconds once a repeater has been heard.
-    pub fn announce_interval_s(&self) -> u32 {
+    /// The announce interval in seconds once a repeater has been heard, for a
+    /// node that forwards for others or not.
+    pub fn announce_interval_s(&self, forwards: bool) -> u32 {
         match self.announce_quarters {
+            0 if forwards => Self::FORWARDER_ANNOUNCE_S,
             0 => Self::DEFAULT_ANNOUNCE_S,
             q => q as u32 * 900,
         }
     }
+
     /// Må:rse default in the EU: 869.525 MHz (the 10 % band), 125 kHz, SF9, 4/5, 22 dBm.
     pub const EU_DEFAULT: RadioConfig = RadioConfig {
         freq_hz: 869_525_000,
@@ -1280,6 +1297,7 @@ impl Command {
             Command::ConfirmRadio => w.start(0x44),
             Command::SetBlePin { pin } => w.start(0x46).b(&pin.to_le_bytes()),
             Command::GetBlePin => w.start(0x47),
+            Command::Scan => w.start(0x48),
             Command::GetRadio => w.start(0x0b),
             Command::Remote { req, dest, frame } => w.start(0x0c).b(&req.to_le_bytes()).b(&dest.0).b(frame),
             Command::SetAdmins { admins } => {
@@ -1422,6 +1440,7 @@ impl Command {
                 Command::SetBlePin { pin }
             }
             0x47 => Command::GetBlePin,
+            0x48 => Command::Scan,
             0x22 => Command::SetSharing(Sharing::from_bytes(r.take(Sharing::LEN)?).ok_or(FrameError::TooShort)?),
             0x23 => Command::GetSharing,
             0x24 => Command::SetName { name: r.text()? },
@@ -1644,6 +1663,10 @@ impl Event {
             Event::Gps { data } => w.start(0xbe).b(data),
             Event::DhtLine { req, level, last, text } => w.start(0xc0).b(&req.to_le_bytes()).b(&[*level, *last as u8]).b(text),
             Event::BlePin { own } => w.start(0xc1).b(&[*own as u8]),
+            Event::ScanStarted { sent } => w.start(0xc3).b(&[*sent as u8]),
+            Event::ScanAnswer { addr, role, snr, rssi, up_snr } => {
+                w.start(0xc2).b(&addr.0).b(&[*role, *snr as u8]).b(&rssi.to_le_bytes()).b(&[*up_snr as u8])
+            }
             Event::Sweep { seq, start_khz, step_khz, rssi } => {
                 w.start(0xbf).b(&seq.to_le_bytes()).b(&start_khz.to_le_bytes()).b(&step_khz.to_le_bytes()).b(rssi)
             }
@@ -1924,6 +1947,8 @@ impl Event {
             0xbe => Event::Gps { data: r.text()? },
             0xc0 => Event::DhtLine { req: r.u16()?, level: r.u8()?, last: r.u8()? != 0, text: r.text()? },
             0xc1 => Event::BlePin { own: r.u8()? != 0 },
+            0xc3 => Event::ScanStarted { sent: r.u8()? != 0 },
+            0xc2 => Event::ScanAnswer { addr: r.addr()?, role: r.u8()?, snr: r.u8()? as i8, rssi: r.u16()? as i16, up_snr: r.u8()? as i8 },
             0xbf => Event::Sweep { seq: r.u16()?, start_khz: r.u32()?, step_khz: r.u16()?, rssi: r.text()? },
             0xb9 => Event::SweepRecState { state: r.u8()?, elapsed_s: r.u16()?, duration_s: r.u16()?, sweeps: r.u16()?, bytes: r.u16()? },
             0xbb => Event::Site(crate::appdata::Site::from_bytes(r.text()?.as_slice()).ok_or(FrameError::TooShort)?),
@@ -2117,6 +2142,14 @@ mod tests {
     fn the_bluetooth_code_is_set_but_never_read_back() {
         roundtrip_cmd(Command::SetBlePin { pin: 42 });
         roundtrip_cmd(Command::GetBlePin);
+        roundtrip_cmd(Command::Scan);
+        assert_eq!(Command::Scan.encode()[2..], [0x48]);
+        let answer = Event::ScanAnswer { addr: Address([7; 16]), role: 1, snr: -7, rssi: -101, up_snr: NO_UP_SNR };
+        let frame = answer.encode();
+        assert_eq!(frame.len(), 2 + 1 + 21);
+        assert_eq!(Event::decode(&frame[2..]), Ok(answer));
+        let started = Event::ScanStarted { sent: true }.encode();
+        assert_eq!(Event::decode(&started[2..]), Ok(Event::ScanStarted { sent: true }));
         let frame = Event::BlePin { own: true }.encode();
         assert_eq!(&frame[2..], &[0xc1, 1]);
         assert_eq!(Event::decode(&frame[2..]), Ok(Event::BlePin { own: true }));
@@ -2251,8 +2284,11 @@ mod tests {
             announce_quarters: 8,
             ..RadioConfig::EU_DEFAULT
         }));
-        assert_eq!(RadioConfig::EU_DEFAULT.announce_interval_s(), 12 * 3600);
-        assert_eq!(RadioConfig { announce_quarters: 8, ..RadioConfig::EU_DEFAULT }.announce_interval_s(), 2 * 3600);
+        assert_eq!(RadioConfig::EU_DEFAULT.announce_interval_s(false), 12 * 3600);
+        assert_eq!(RadioConfig::EU_DEFAULT.announce_interval_s(true), 6 * 3600);
+        for forwards in [false, true] {
+            assert_eq!(RadioConfig { announce_quarters: 8, ..RadioConfig::EU_DEFAULT }.announce_interval_s(forwards), 2 * 3600);
+        }
         assert!(RadioConfig::EU_DEFAULT.validate().is_ok());
         assert!(
             RadioConfig {

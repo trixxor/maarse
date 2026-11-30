@@ -462,6 +462,7 @@ private val HOST_FIELDS = listOf(
     Field("--mailbox", Kind.TEXT, "My mailbox", "Address of a node that stores mail for me (32 hex characters)."),
     Field("--no-relay", Kind.BOOL_OFF, "Relay for hosts behind NAT"),
     Field("--no-bordercast", Kind.BOOL_OFF, "Bordercast", "Only put path requests from the backbone on the radio when needed."),
+    Field("--send-every", Kind.TEXT, "Send by itself every (hours)", "How often this node announces itself on the radio, 0.25 to 64. Empty: 6 hours for a repeater or anchor, 12 for a client. It answers scans whatever this says."),
     Field("--history-days", Kind.TEXT, "History (days)", "Default 90."),
     Field("--bulletin-key", Kind.LIST, "Trusted bulletin keys", "One per line (128 hex characters)."),
     Field("--alert-root", Kind.LIST, "Alert root keys", "Alerts signed under these roots are shown as verified."),

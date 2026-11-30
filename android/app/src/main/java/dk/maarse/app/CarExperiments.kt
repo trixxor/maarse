@@ -119,6 +119,26 @@ private class SignalTool : CarTool(tr("Signal per neighbour"), tr("How well each
     }
 }
 
+/** "Scan nearby": who answers now, and how well they hear us. */
+private class ScanTool : CarTool(tr("Scan nearby"), tr("Who can be reached from here")) {
+    private var asked = false
+    override val every = 1000L
+    override fun poll() {
+        if (!asked) { asked = true; ScanNearby.start() }
+    }
+
+    override fun board(): CarBoard {
+        val scan = ScanNearby.state.value
+        val rows = scan.hits.map { hit ->
+            val name = Node.nodes.value[hit.addr]?.let { Node.label(hit.addr) } ?: hit.addr.take(8)
+            val up = hit.upSnr?.let { " · " + tr("It hears us {0} dB", it) } ?: ""
+            CarBoard.Row(CarInbox.spokenName(name), tr("We hear it {0} dB", hit.snr) + up, level(hit.upSnr ?: hit.snr))
+        }
+        val empty = scan.note?.let { tr(it) } ?: tr(if (scan.scanning) "Scanning…" else "Nothing answered")
+        return CarBoard(title, rows.ifEmpty { listOf(CarBoard.Row(title, empty)) })
+    }
+}
+
 private class GpsTool(private val map: CarMapController) : CarTool(tr("GPS"), tr("Satellites, height and speed")) {
     override val every = 2000L
     override fun poll() { Node.send(Cmd.getGps()); Node.send(Cmd.getStats()) }
@@ -240,7 +260,7 @@ class CarExperimentsScreen(carContext: CarContext, private val map: CarMapContro
         val ping = PingTool("")
         val crawl = CrawlTool("")
         return listOf(
-            tool(SpectrumTool()), tool(RecordingTool()), tool(SignalTool()), tool(GpsTool(map)), tool(PowerTool()),
+            tool(ScanTool()), tool(SpectrumTool()), tool(RecordingTool()), tool(SignalTool()), tool(GpsTool(map)), tool(PowerTool()),
             Entry(ping.title, ping.about) { CarPickNodeScreen(carContext, ping.title, repeatersOnly = false) { CarToolScreen(carContext, map, PingTool(it)) } },
             Entry(crawl.title, crawl.about) { CarPickNodeScreen(carContext, crawl.title, repeatersOnly = true) { CarToolScreen(carContext, map, CrawlTool(it)) } },
             tool(DhtTool()),

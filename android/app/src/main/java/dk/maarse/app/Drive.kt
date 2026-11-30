@@ -66,9 +66,10 @@ object Drive {
     /** A trip's points as a table that any spreadsheet reads. */
     fun report(points: List<WarDrive.Point>, utc: TimeZone = TimeZone.getDefault()): String {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply { timeZone = utc }
-        return "time,latitude,longitude,snr_db,quality,rssi_dbm,node\n" + points.joinToString("") { p ->
-            "%s,%.6f,%.6f,%d,%s,%d,%s\n".format(Locale.ROOT, time.format(Date(p.t)), p.lat, p.lon, p.snr,
-                CarMap.quality(p.snr).name.lowercase(Locale.ROOT), p.rssi, p.node)
+        return "time,latitude,longitude,snr_db,quality,rssi_dbm,node,snr_up_db\n" + points.joinToString("") { p ->
+            val quality = p.snr?.let { CarMap.quality(it).name.lowercase(Locale.ROOT) } ?: "silent"
+            "%s,%.6f,%.6f,%s,%s,%s,%s,%s\n".format(Locale.ROOT, time.format(Date(p.t)), p.lat, p.lon, p.snr ?: "",
+                quality, p.rssi ?: "", p.node ?: "", p.snrUp ?: "")
         }
     }
 

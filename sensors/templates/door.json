@@ -13,7 +13,7 @@
     "name": "Door contact",
     "input": {
      "type": "gpio_in",
-     "pin": 0,
+     "pin": 6,
      "pull": "up",
      "invert": false
     }

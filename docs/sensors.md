@@ -15,6 +15,11 @@ nRF52840 and the Heltec V4, but sleep current, the BME280 on a real board,
 and the deep-sleep wake on the ESP32 have not been measured or run. See
 "What is not verified" at the end.
 
+**XIAO nRF52840: sensor setups are switched off** (2026-11-30, working copy) to
+make room in its flash. It still reports battery and the temperature of its chip.
+The rows about it below describe what it did and will do again; see
+[sensors/README.md](../sensors/README.md#xiao-nrf52840-switched-off-for-now).
+
 ## What a person sees
 
 - **Nodes > Sensors** (web client and Android): your sensors with their last
@@ -152,6 +157,12 @@ Only pins that are free on the board are offered.
 | Heltec WiFi LoRa 32 V4 | GPIO 3, 4, 6, 38, 39, 40, 41 | GPIO47 = SDA, GPIO48 = SCL (the OLED has its own bus) | GPIO4 (ADC1, 0 - 2.5 V) |
 | Seeed XIAO ESP32S3 + Wio-SX1262 | D0 to D7 (GPIO 1 to 6, 43, 44) | D4 = SDA, D5 = SCL | D0 to D5 (not ready: the firmware cannot read sensors yet) |
 | RAK WisMesh Tag | not a sensor board | – | – |
+
+**XIAO nRF52840** (working copy, 2026-11-30): listed but greyed out, like the
+XIAO ESP32S3. A sensor command for it is answered with "This board has no sensor
+setups", and a setup stored on it is kept in flash but not run: such a node stops
+sending sensor messages and alarms after the update, and no longer sleeps between
+readings. The pins in the first row are for when it reads sensors again.
 
 **RAK WisMesh Tag** (since 0.9.13): the firmware no longer has sensor
 setups on the tag, which is a finished product without free pins. It still

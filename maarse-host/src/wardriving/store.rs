@@ -72,6 +72,9 @@ pub struct Point {
     pub node: Option<String>,
     pub snr: Option<i32>,
     pub rssi: Option<i32>,
+    /// How well the node heard us (dB), when it answered our scan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snr_up: Option<i32>,
     pub radio: Radio,
     pub equipment: Equipment,
     pub app: String,
@@ -220,6 +223,7 @@ fn measure(p: &Point, got: u64) -> Option<(u128, Measured)> {
         || !finite(p.equipment.gain_dbi)
         || !finite(p.acc_m)
         || p.acc_m.is_some_and(|a| a < 0.0)
+        || (heard.is_none() && p.snr_up.is_some())
     {
         return None;
     }
@@ -231,7 +235,7 @@ fn out_of_range(p: &Point, now_ms: u64) -> Option<&'static str> {
     if !LATITUDES.contains(&p.lat) || !LONGITUDES.contains(&p.lon) {
         return Some("outside");
     }
-    if p.snr.is_some_and(|v| !SNR_DB.contains(&v)) || p.rssi.is_some_and(|v| !RSSI_DBM.contains(&v)) {
+    if p.snr.is_some_and(|v| !SNR_DB.contains(&v)) || p.snr_up.is_some_and(|v| !SNR_DB.contains(&v)) || p.rssi.is_some_and(|v| !RSSI_DBM.contains(&v)) {
         return Some("signal");
     }
     if p.t > now_ms.saturating_add(MAX_AHEAD_MS) || p.t < now_ms.saturating_sub(MAX_AGE_MS) {
@@ -447,11 +451,13 @@ fn csv_row(p: &Point) -> String {
         p.equipment.placement.clone(),
         p.pos.clone(),
         csv_text(&p.equipment.note),
+        // Added after the first columns, so older readers keep working.
+        or_empty(p.snr_up),
     ]
     .join(",")
 }
 
-const CSV_HEADER: &str = "date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note";
+const CSV_HEADER: &str = "date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note,snr_up_db";
 
 impl Store {
     /// The cells of one radius that reach into the area `[min lon, min lat, max lon, max lat]`, counting only the
@@ -1094,6 +1100,7 @@ pub(crate) mod tests {
             node: Some(hex_id(0xa1)),
             snr: Some(-4),
             rssi: Some(-97),
+            snr_up: None,
             radio: Radio { freq_khz: 869_618, bw_hz: 62_500, sf: 8, cr: 5, tx_dbm: 22 },
             equipment: Equipment { board: Some(3), antenna: "builtin".into(), gain_dbi: Some(3.0), placement: "inside".into(), note: String::new() },
             app: "android 0.5.0".into(),
@@ -1101,7 +1108,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn silent(id: u64, trip: u64) -> Point {
-        Point { kind: "silent".into(), node: None, snr: None, rssi: None, ..point(id, trip) }
+        Point { kind: "silent".into(), node: None, snr: None, rssi: None, snr_up: None, ..point(id, trip) }
     }
 
     fn open(folder: &Folder) -> Store {
@@ -1527,9 +1534,32 @@ pub(crate) mod tests {
         assert_eq!(count(&open(&folder)), 4);
     }
 
+    #[test]
+    fn a_heard_point_may_say_how_well_the_node_heard_us() {
+        let folder = Folder::new();
+        let mut store = open(&folder);
+        let (_, key) = store.register(None).unwrap();
+        let batch = vec![
+            Point { snr_up: Some(-3), ..point(1, 1) },
+            Point { snr_up: Some(40), ..point(2, 2) },
+            Point { snr_up: Some(1), ..silent(3, 3) },
+            point(4, 4),
+        ];
+        let added = store.add(&key, batch, NOW).unwrap();
+        assert_eq!(added.accepted, vec![hex_id(1), hex_id(4)]);
+        assert_eq!(added.refused, vec![(hex_id(2), "signal"), (hex_id(3), "format")]);
+        let csv = store.csv(2026, 11).unwrap();
+        let rows: Vec<&str> = csv.lines().skip(1).collect();
+        assert!(rows.iter().any(|r| r.ends_with(",-3")) && rows.iter().any(|r| r.ends_with(",")), "{rows:?}");
+        // What a client sends without it is read as before, and sent back without it.
+        let wire = serde_json::to_string(&point(5, 5)).unwrap();
+        assert!(!wire.contains("snr_up"));
+        assert_eq!(serde_json::from_str::<Point>(&wire).unwrap().snr_up, None);
+    }
+
     const DENMARK: [f64; 4] = [7.5, 54.4, 15.5, 58.0];
     /// The header of the open data, as the wire format gives it.
-    const HEADER: &str = "date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note";
+    const HEADER: &str = "date,latitude,longitude,kind,node,snr_db,rssi_dbm,freq_khz,bw_hz,sf,cr,tx_dbm,board,antenna,gain_dbi,placement,position_source,note,snr_up_db";
 
     /// The centre of a 250 m cell, so that points a few metres apart are certainly in the same cell.
     fn middle() -> (f64, f64) {
@@ -1705,7 +1735,7 @@ pub(crate) mod tests {
         assert_eq!(lines.next(), Some(HEADER));
         assert_eq!(
             lines.next(),
-            Some(format!("2026-11-18,56.9877,10.1235,heard,{},-4,-97,869618,62500,8,5,22,3,builtin,2.12,inside,radio,", hex_id(0xa1)).as_str())
+            Some(format!("2026-11-18,56.9877,10.1235,heard,{},-4,-97,869618,62500,8,5,22,3,builtin,2.12,inside,radio,,", hex_id(0xa1)).as_str())
         );
         assert_eq!((lines.next(), lines.next()), (Some(""), None));
         let keys: serde_json::Value = serde_json::from_str(&cells).unwrap();
@@ -1762,7 +1792,7 @@ pub(crate) mod tests {
         store.add(&key, vec![p], NOW).unwrap();
         let csv = store.csv(2026, 11).unwrap();
         assert_eq!(csv.lines().count(), 2, "{csv}");
-        assert!(csv.ends_with(",radio,\"'=cmd|' /C calc'!A0,\"\"x\"\" next\"\r\n"), "{csv}");
+        assert!(csv.ends_with(",radio,\"'=cmd|' /C calc'!A0,\"\"x\"\" next\",\r\n"), "{csv}");
     }
 
     #[test]

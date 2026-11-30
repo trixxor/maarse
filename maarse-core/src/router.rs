@@ -179,6 +179,15 @@ pub const HELLO_MAX_CLIENT_MS: u64 = 30 * 60_000;
 /// How long a neighbor's hello information (role, bridge choice) counts
 /// for the bridge rules: a little over the longest hello interval.
 pub const INFO_WINDOW_MS: u64 = 35 * 60_000;
+/// Quiet mode: how long a repeater or anchor that does not move counts, as it sends by itself only every few hours
+/// (two intervals of 6 h and an hour).
+pub const FIXED_WINDOW_MS: u64 = 13 * 3600 * 1000;
+/// Quiet mode: an important change is said in one hello, at most this often.
+pub const EVENT_HELLO_EVERY_MS: u64 = 60_000;
+/// How long a neighbour that failed to forward has to answer the scan that follows.
+const DOUBT_MS: u64 = crate::scan::ANSWER_MAX_MS + 2_000;
+/// Askers waiting for our next answers.
+const MAX_WAITING_ASKERS: usize = 8;
 /// Mobile destinations a node remembers (routes to them go stale fast).
 const MAX_MOBILE: usize = 16;
 /// How long a dropped inward path request is remembered: a second request
@@ -344,6 +353,22 @@ impl Energy {
     }
 }
 
+/// Quiet mode's own bookkeeping.
+#[derive(Clone, Debug, Default)]
+struct QuietState {
+    started: bool,
+    /// The scan after a start, until it has gone.
+    boot_scan_ms: Option<u64>,
+    /// When we next look for changes.
+    check_ms: u64,
+    /// What the last hello or the start said, and the recipients with mail it named.
+    signature: u32,
+    named: heapless::Vec<PathId, 4>,
+    /// A change waits to be said.
+    event: bool,
+    last_hello_ms: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Send the packet after `delay_ms`. The layer below handles duty cycle and CAD.
@@ -371,6 +396,8 @@ pub enum Action {
     /// [`Router::expect_signature`]), not yet counted: check it and call
     /// [`Router::accept`].
     SignedAck { msg_id: u64, signature: Signature },
+    /// A node answered a scan (ours or somebody else's). `up_snr_db` is how well it heard us, if it answered us.
+    ScanAnswer { from: Address, role: Role, snr_db: i8, up_snr_db: Option<i8> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -559,6 +586,9 @@ pub struct RouterStats {
     pub key_requests: u32,
     /// Path requests an anchor answered for the target (`proxy_reply`).
     pub proxy_replies: u32,
+    /// Scans and scan answers we sent.
+    pub scans: u32,
+    pub scan_answers: u32,
 }
 
 /// Routing engine with `R` routes and a duplicate filter of `D` packets.
@@ -643,6 +673,18 @@ pub struct Router<const R: usize, const D: usize> {
     bridges_known: heapless::Vec<(PathId, u64, u8), MAX_BRIDGES>,
     /// Send hellos (Trickle timer). Off by default.
     pub hello: bool,
+    /// Quiet mode (with `hello` on): no timed hellos. One scan after a start, one hello after an important change,
+    /// and what fixed neighbours said counts for [`FIXED_WINDOW_MS`]. Off by default.
+    pub quiet: bool,
+    quiet_state: QuietState,
+    /// Askers we have not answered yet (path ID, SNR we heard them with), and when we answer next.
+    askers: heapless::Vec<(PathId, i8), MAX_WAITING_ASKERS>,
+    answer_at_ms: u64,
+    last_answer_ms: Option<u64>,
+    /// Answers saved up, and when the last one was earned (see `scan::ANSWER_BURST`).
+    answers_saved: u8,
+    answer_earned_ms: u64,
+    last_scan_ms: Option<u64>,
     hello_iv_ms: u64,
     hello_at_ms: u64,
     hello_sig: u32,
@@ -799,6 +841,14 @@ impl<const R: usize, const D: usize> Router<R, D> {
             uncovered: heapless::Vec::new(),
             bridges_known: heapless::Vec::new(),
             hello: false,
+            quiet: false,
+            quiet_state: QuietState::default(),
+            askers: heapless::Vec::new(),
+            answer_at_ms: 0,
+            last_answer_ms: None,
+            answers_saved: crate::scan::ANSWER_BURST,
+            answer_earned_ms: 0,
+            last_scan_ms: None,
             hello_iv_ms: HELLO_MIN_MS,
             hello_at_ms: 0,
             hello_sig: u32::MAX,
@@ -1028,7 +1078,19 @@ impl<const R: usize, const D: usize> Router<R, D> {
             }
             let _ = self.dead_hops.push((dead, now_ms + DEAD_HOP_MS));
         }
-        let Some(bypass) = self.bypass_header(&header, now_ms) else {
+        let dead = header.path.as_ref().and_then(|p| p.get(header.hops as usize)).copied();
+        let bypass = self.bypass_header(&header, now_ms);
+        // Quiet mode would go on believing in it for hours: ask who is there, and forget it if it does not answer.
+        if self.is_quiet()
+            && let Some(dead) = dead
+        {
+            let before = self.stats.scans;
+            self.scan_if_quiet(now_ms, out);
+            if self.stats.scans != before {
+                self.neighbors.doubt(dead, now_ms);
+            }
+        }
+        let Some(bypass) = bypass else {
             return;
         };
         self.stats.local_repairs += 1;
@@ -1097,13 +1159,31 @@ impl<const R: usize, const D: usize> Router<R, D> {
 
     /// Do we hear a repeater or anchor directly? Sent in our announces
     /// (role field flag) so neighbors can apply the edge bridge rule.
+    /// How long what a neighbour said counts: `short`, but [`FIXED_WINDOW_MS`] in quiet mode for a repeater or an
+    /// anchor, while neither of us moves. (maarse-sim: remembering relays and clients that long too gave a town more
+    /// relays and 3 % more airtime, tools/sim-experiments/quiet.mjs.)
+    fn window(&self, moving: bool, role: Option<Role>, short: u64) -> u64 {
+        if self.is_quiet() && !self.mobile && !moving && matches!(role, Some(Role::Repeater | Role::Anchor)) { FIXED_WINDOW_MS } else { short }
+    }
+
+    /// Quiet mode, which the `quiet-only` feature builds in for good.
+    fn is_quiet(&self) -> bool {
+        cfg!(feature = "quiet-only") || self.quiet
+    }
+
+    /// Was the neighbour heard recently enough? (0 = never.)
+    fn recent(&self, n: &crate::diag::Neighbor, short: u64, now_ms: u64) -> bool {
+        n.last_ms != 0 && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, short)
+    }
+
     pub fn hears_repeater(&self, now_ms: u64) -> bool {
         self.neighbors.iter().any(|n| self.is_repeater_neighbor(n.id, now_ms))
     }
 
     fn is_repeater_neighbor(&self, id: PathId, now_ms: u64) -> bool {
         self.neighbors.get(id).is_some_and(|n| {
-            matches!(n.role, Some(Role::Repeater | Role::Anchor)) && now_ms.saturating_sub(n.last_ms) < EDGE_WINDOW_MS
+            // `last_ms` may be 0 in a node that has only just started.
+            matches!(n.role, Some(Role::Repeater | Role::Anchor)) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, EDGE_WINDOW_MS)
         })
     }
 
@@ -1126,7 +1206,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn bridge_neighbor(&self, now_ms: u64) -> Option<PathId> {
         self.neighbors
             .iter()
-            .filter(|n| n.role == Some(Role::Relay) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS)
+            .filter(|n| n.role == Some(Role::Relay) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS))
             .map(|n| n.id)
             .min()
     }
@@ -1156,11 +1236,8 @@ impl<const R: usize, const D: usize> Router<R, D> {
     /// The hello, with or without the time (the time is left out of the
     /// Trickle signature, or every second would count as a change).
     fn hello_payload_with(&self, now_ms: u64, time: bool) -> heapless::Vec<u8, 17> {
-        let clock = time.then(|| self.clock.now(now_ms)).flatten().filter(|(_, s)| *s < crate::clock::MAX_STRATUM);
-        let flags = crate::appdata::role_flags(self.hears_repeater(now_ms), 0)
-            | if self.mobile { crate::appdata::ROLE_MOBILE } else { 0 }
-            | if clock.is_some() { crate::appdata::HELLO_TIME } else { 0 }
-            | ((self.mail_class.min(3) << crate::appdata::ROLE_MAIL_SHIFT) & crate::appdata::ROLE_MAIL_MASK);
+        let clock = time.then(|| self.hello_clock(now_ms)).flatten();
+        let flags = self.hello_flags(now_ms) | if clock.is_some() { crate::appdata::HELLO_TIME } else { 0 };
         let [hi, lo] = self.chosen_bridge(now_ms).unwrap_or(0xFFFF).to_be_bytes();
         let mut v: heapless::Vec<u8, 17> = heapless::Vec::new();
         let _ = v.extend_from_slice(&[self.role.as_u8(), flags, hi, lo]);
@@ -1173,6 +1250,18 @@ impl<const R: usize, const D: usize> Router<R, D> {
             let _ = v.extend_from_slice(&id.to_be_bytes());
         }
         v
+    }
+
+    /// The time we pass on in hellos, while we know it well enough.
+    fn hello_clock(&self, now_ms: u64) -> Option<(u32, u8)> {
+        self.clock.now(now_ms).filter(|(_, s)| *s < crate::clock::MAX_STRATUM)
+    }
+
+    /// The flags of our hello, without the time flag.
+    fn hello_flags(&self, now_ms: u64) -> u8 {
+        crate::appdata::role_flags(self.hears_repeater(now_ms), 0)
+            | if self.mobile { crate::appdata::ROLE_MOBILE } else { 0 }
+            | ((self.mail_class.min(3) << crate::appdata::ROLE_MAIL_SHIFT) & crate::appdata::ROLE_MAIL_MASK)
     }
 
     /// What our hello says, in one number: a change resets the Trickle
@@ -1206,6 +1295,12 @@ impl<const R: usize, const D: usize> Router<R, D> {
         iv / 2 + (self.hello_seed >> 8) as u64 % (iv / 2).max(1)
     }
 
+    /// Random time in [low, high).
+    fn random_between(&mut self, low: u64, high: u64) -> u64 {
+        let span = high.saturating_sub(low);
+        low + self.hello_jitter(span * 2) - span
+    }
+
     /// Trickle: reset to the shortest interval when what we would say has
     /// changed; send when the timer is due, then double the interval.
     fn hello_step(&mut self, now_ms: u64, out: &mut Actions) {
@@ -1221,20 +1316,14 @@ impl<const R: usize, const D: usize> Router<R, D> {
         if now_ms < self.hello_at_ms {
             return;
         }
-        let payload = self.hello_payload(now_ms);
-        let header = Header::new(PacketType::Hello, self.addr);
-        if let Ok(packet) = encode(&header, &payload) {
-            let id = packet_id(PacketType::Hello, &self.addr, &payload) ^ now_ms;
-            self.stats.hellos += 1;
-            let _ = out.push(Action::Transmit { packet, delay_ms: 0, id });
-        }
+        self.send_hello(now_ms, out);
         self.hello_iv_ms = (self.hello_iv_ms * 2).min(self.hello_max_ms(now_ms));
         let j = self.hello_jitter(self.hello_iv_ms);
         self.hello_at_ms = now_ms + j;
     }
 
     /// A neighbor's hello: its role, coverage, bridge choice and motion.
-    fn on_hello(&mut self, pkt: &Packet, snr_db: i8, now_ms: u64) {
+    fn on_hello(&mut self, pkt: &Packet, snr_db: i8, now_ms: u64, out: &mut Actions) {
         let h = &pkt.header;
         let p = pkt.payload;
         if h.hops != 0 || p.len() < 4 || h.dest == self.addr {
@@ -1243,28 +1332,246 @@ impl<const R: usize, const D: usize> Router<R, D> {
         let id = h.dest.path_id();
         self.neighbors.heard(id, Some(h.dest), snr_db, self.rx_rssi, now_ms);
         self.dead_hops.retain(|(d, _)| *d != id);
+        if p[0] & crate::scan::SCAN_FLAG != 0 {
+            if let Some(frame) = crate::scan::decode(p) {
+                self.on_scan(h.dest, frame, snr_db, now_ms, out);
+            }
+            return;
+        }
         let Some(role) = Role::from_u8(p[0]) else { return };
-        let hears = p[1] & crate::appdata::ROLE_HEARS_REPEATER != 0;
-        self.neighbors.set_role(id, role, Some(hears));
-        self.neighbors.set_bridges(id, (p[1] & crate::appdata::ROLE_BRIDGES_MASK) >> crate::appdata::ROLE_BRIDGES_SHIFT);
-        let choice = u16::from_be_bytes([p[2], p[3]]);
-        self.neighbors.set_bridge_choice(id, (choice != 0xFFFF).then_some(choice));
-        self.note_coverage(h.dest, hears);
-        self.note_heard_hops(h.dest, 0, now_ms);
-        self.note_mobile(h.dest, p[1] & crate::appdata::ROLE_MOBILE != 0, now_ms);
-        self.neighbors.set_mail_class(id, (p[1] & crate::appdata::ROLE_MAIL_MASK) >> crate::appdata::ROLE_MAIL_SHIFT);
         let mut rest = &p[4..];
+        let mut time = None;
         if p[1] & crate::appdata::HELLO_TIME != 0 && rest.len() >= 5 {
-            let unix = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
-            self.clock.offer(id, unix, rest[4], now_ms);
+            time = Some((u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]), rest[4]));
             rest = &rest[5..];
         }
-        if rest.chunks_exact(2).any(|c| u16::from_be_bytes([c[0], c[1]]) == self.id) {
-            self.mail_hint = true;
+        self.note_hello_fields(h.dest, role, p[1], u16::from_be_bytes([p[2], p[3]]), time, now_ms);
+        self.note_mail_waiting(rest);
+    }
+
+    /// What a neighbour says about itself, from a hello or a scan frame.
+    fn note_hello_fields(&mut self, addr: Address, role: Role, flags: u8, bridge: u16, time: Option<(u32, u8)>, now_ms: u64) {
+        let id = addr.path_id();
+        let hears = flags & crate::appdata::ROLE_HEARS_REPEATER != 0;
+        let mobile = flags & crate::appdata::ROLE_MOBILE != 0;
+        self.neighbors.set_hello(id, crate::diag::HelloSaid {
+            role,
+            hears_repeater: hears,
+            bridges: (flags & crate::appdata::ROLE_BRIDGES_MASK) >> crate::appdata::ROLE_BRIDGES_SHIFT,
+            bridge_choice: (bridge != 0xFFFF).then_some(bridge),
+            mobile,
+            mail_class: (flags & crate::appdata::ROLE_MAIL_MASK) >> crate::appdata::ROLE_MAIL_SHIFT,
+        });
+        self.note_coverage(addr, hears);
+        self.note_heard_hops(addr, 0, now_ms);
+        self.note_mobile(addr, mobile, now_ms);
+        if let Some((unix, stratum)) = time {
+            self.clock.offer(id, unix, stratum, now_ms);
         }
         if hears && role == Role::Relay {
             self.note_bridge(id, 0, now_ms);
         }
+    }
+
+    /// A post office's list of recipients with mail waiting.
+    fn note_mail_waiting(&mut self, ids: &[u8]) {
+        if ids.chunks_exact(2).any(|c| u16::from_be_bytes([c[0], c[1]]) == self.id) {
+            self.mail_hint = true;
+        }
+    }
+
+    /// A scan frame heard directly: somebody asks, or somebody answers.
+    fn on_scan(&mut self, from: Address, frame: crate::scan::Frame, snr_db: i8, now_ms: u64, out: &mut Actions) {
+        let Some(role) = Role::from_u8(frame.role) else { return };
+        self.note_hello_fields(from, role, frame.flags, frame.bridge, frame.time, now_ms);
+        match frame.kind {
+            crate::scan::Kind::Ask => self.plan_answer(from.path_id(), snr_db, now_ms),
+            crate::scan::Kind::Answer(askers) => {
+                let up_snr_db = askers.iter().find(|(id, _)| *id == self.id).map(|(_, s)| *s);
+                if let Some(snr) = up_snr_db {
+                    self.neighbors.set_up_snr(from.path_id(), snr);
+                }
+                self.note_mail_waiting(frame.mail);
+                let _ = out.push(Action::ScanAnswer { from, role, snr_db, up_snr_db });
+            }
+        }
+    }
+
+    /// Queues an asker; nodes that forward answer after a random wait.
+    fn plan_answer(&mut self, asker: PathId, snr_db: i8, now_ms: u64) {
+        // `hello` off: we are only somebody else's radio, which answers for itself.
+        if !self.hello || !self.role.forwards() {
+            return;
+        }
+        let first = self.askers.is_empty();
+        if let Some(a) = self.askers.iter_mut().find(|a| a.0 == asker) {
+            a.1 = snr_db;
+        } else {
+            let _ = self.askers.push((asker, snr_db));
+        }
+        if first {
+            let wait = self.random_between(crate::scan::ANSWER_MIN_MS, crate::scan::ANSWER_MAX_MS);
+            self.answer_at_ms = self.answer_allowed_ms(now_ms + wait);
+        }
+    }
+
+    /// `at`, or later if our last answer is too recent.
+    fn answer_allowed_ms(&self, at: u64) -> u64 {
+        self.last_answer_ms.map_or(at, |last| at.max(last + crate::scan::ANSWER_EVERY_MS))
+    }
+
+    /// Sends the answer that is due, for up to four askers.
+    fn answer_step(&mut self, now_ms: u64, out: &mut Actions) {
+        if self.askers.is_empty() || now_ms < self.answer_at_ms {
+            return;
+        }
+        let earned = now_ms.saturating_sub(self.answer_earned_ms) / crate::scan::ANSWER_REFILL_MS;
+        if earned > 0 {
+            self.answers_saved = earned.saturating_add(self.answers_saved as u64).min(crate::scan::ANSWER_BURST as u64) as u8;
+            // A full store earns nothing more; otherwise the rest of a period counts towards the next.
+            self.answer_earned_ms = if self.answers_saved == crate::scan::ANSWER_BURST {
+                now_ms
+            } else {
+                self.answer_earned_ms + earned * crate::scan::ANSWER_REFILL_MS
+            };
+        }
+        if self.answers_saved == 0 {
+            // Too much asking: these askers go unanswered.
+            self.askers.clear();
+            return;
+        }
+        self.answers_saved -= 1;
+        let n = self.askers.len().min(crate::scan::MAX_ASKERS);
+        let served: heapless::Vec<(PathId, i8), { crate::scan::MAX_ASKERS }> = self.askers.iter().take(n).copied().collect();
+        for _ in 0..n {
+            self.askers.remove(0);
+        }
+        let mut mail: heapless::Vec<u8, 8> = heapless::Vec::new();
+        for id in &self.mail_waiting {
+            let _ = mail.extend_from_slice(&id.to_be_bytes());
+        }
+        self.send_scan_frame(crate::scan::Kind::Answer(served), &mail, now_ms, out);
+        self.stats.scan_answers += 1;
+        self.last_answer_ms = Some(now_ms);
+        // The rest are served by the next answer.
+        self.answer_at_ms = now_ms + crate::scan::ANSWER_EVERY_MS;
+    }
+
+    fn send_scan_frame(&mut self, kind: crate::scan::Kind, mail: &[u8], now_ms: u64, out: &mut Actions) {
+        let frame = crate::scan::Frame {
+            role: self.role.as_u8(),
+            flags: self.hello_flags(now_ms),
+            bridge: self.chosen_bridge(now_ms).unwrap_or(0xFFFF),
+            time: self.hello_clock(now_ms),
+            kind,
+            mail,
+        };
+        let mut payload = heapless::Vec::new();
+        crate::scan::encode(&frame, &mut payload);
+        self.emit_hello(&payload, now_ms, out);
+    }
+
+    fn send_hello(&mut self, now_ms: u64, out: &mut Actions) {
+        let payload = self.hello_payload(now_ms);
+        self.stats.hellos += 1;
+        self.emit_hello(&payload, now_ms, out);
+    }
+
+    fn emit_hello(&mut self, payload: &[u8], now_ms: u64, out: &mut Actions) {
+        let header = Header::new(PacketType::Hello, self.addr);
+        if let Ok(packet) = encode(&header, payload) {
+            let id = packet_id(PacketType::Hello, &self.addr, payload) ^ now_ms;
+            let _ = out.push(Action::Transmit { packet, delay_ms: 0, id });
+        }
+    }
+
+    /// Asks the nodes in direct reach to answer. At most once in
+    /// [`crate::scan::SCAN_EVERY_MS`]; earlier calls do nothing.
+    pub fn scan(&mut self, now_ms: u64) -> Actions {
+        let mut out = Actions::new();
+        self.scan_into(now_ms, &mut out);
+        out
+    }
+
+    fn scan_into(&mut self, now_ms: u64, out: &mut Actions) {
+        if self.last_scan_ms.is_some_and(|t| now_ms < t + crate::scan::SCAN_EVERY_MS) {
+            return;
+        }
+        self.last_scan_ms = Some(now_ms);
+        self.stats.scans += 1;
+        self.send_scan_frame(crate::scan::Kind::Ask, &[], now_ms, out);
+    }
+
+    /// Quiet mode scans on its own where it needs to know who is in reach.
+    fn scan_if_quiet(&mut self, now_ms: u64, out: &mut Actions) {
+        if self.is_quiet() && self.hello {
+            self.scan_into(now_ms, out);
+        }
+    }
+
+    /// Called after our own announce: a post office with mail waiting says so once (quiet mode).
+    pub fn after_announce(&mut self, now_ms: u64) -> Actions {
+        let mut out = Actions::new();
+        if self.is_quiet() && self.hello && self.mail_class > 0 && !self.mail_waiting.is_empty() {
+            self.send_event_hello(now_ms, &mut out);
+        }
+        out
+    }
+
+    /// What quiet mode says a hello about: our role, whether we move, whether we bridge and the bridge we chose.
+    fn event_signature(&self, now_ms: u64) -> u32 {
+        let bridge = self.chosen_bridge(now_ms).map_or(0, |b| b as u32 + 1);
+        (bridge << 8) | ((self.is_edge_bridge(now_ms) as u32) << 4) | ((self.mobile as u32) << 3) | self.role.as_u8() as u32
+    }
+
+    fn send_event_hello(&mut self, now_ms: u64, out: &mut Actions) {
+        self.quiet_state.signature = self.event_signature(now_ms);
+        self.quiet_state.named = self.mail_waiting.clone();
+        self.quiet_state.event = false;
+        self.quiet_state.last_hello_ms = Some(now_ms);
+        self.send_hello(now_ms, out);
+    }
+
+    /// Quiet mode's hellos: the scan after a start, then one hello per important change.
+    fn quiet_step(&mut self, now_ms: u64, out: &mut Actions) {
+        if !self.quiet_state.started {
+            self.quiet_state.started = true;
+            self.quiet_state.signature = self.event_signature(now_ms);
+            self.quiet_state.named = self.mail_waiting.clone();
+            let wait = self.random_between(crate::scan::BOOT_SCAN_MIN_MS, crate::scan::BOOT_SCAN_MAX_MS);
+            self.quiet_state.boot_scan_ms = Some(now_ms + wait);
+        }
+        self.neighbors.forget_doubted(now_ms.saturating_sub(DOUBT_MS));
+        self.quiet_state.check_ms = now_ms + HELLO_MIN_MS;
+        if let Some(t) = self.neighbors.earliest_doubt() {
+            self.quiet_state.check_ms = self.quiet_state.check_ms.min(t + DOUBT_MS);
+        }
+        if self.quiet_state.boot_scan_ms.is_some_and(|at| now_ms >= at) {
+            self.quiet_state.boot_scan_ms = None;
+            self.scan_into(now_ms, out);
+        }
+        // Until the boot scan has gone, the scan itself says what we are.
+        if self.quiet_state.boot_scan_ms.is_some() {
+            return;
+        }
+        let new_mail = self.mail_class > 0 && self.mail_waiting.iter().any(|id| !self.quiet_state.named.contains(id));
+        if new_mail || self.event_signature(now_ms) != self.quiet_state.signature {
+            self.quiet_state.event = true;
+        }
+        if self.quiet_state.event {
+            let allowed = self.quiet_state.last_hello_ms.map_or(now_ms, |t| t + EVENT_HELLO_EVERY_MS);
+            if now_ms >= allowed {
+                self.send_event_hello(now_ms, out);
+            } else {
+                self.quiet_state.check_ms = self.quiet_state.check_ms.min(allowed);
+            }
+        }
+    }
+
+    /// When quiet mode has to look again.
+    fn quiet_deadline(&self) -> u64 {
+        let at = self.quiet_state.check_ms;
+        self.quiet_state.boot_scan_ms.map_or(at, |b| at.min(b))
     }
 
     /// The best post office among our neighbors: highest class, then best
@@ -1272,7 +1579,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn best_post_office(&self, now_ms: u64) -> Option<(PathId, Option<Address>, u8)> {
         self.neighbors
             .iter()
-            .filter(|n| n.mail_class > 0 && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS)
+            .filter(|n| n.mail_class > 0 && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS))
             .max_by_key(|n| (n.mail_class, n.snr))
             .map(|n| (n.id, n.addr, n.mail_class))
     }
@@ -1326,6 +1633,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
             }
             let _ = self.mobile_dests.push((addr, now_ms));
         }
+        self.neighbors.set_mobile(addr.path_id(), Some(addr), mobile);
     }
 
     /// A neighbour (by path ID) said it moves.
@@ -1379,7 +1687,9 @@ impl<const R: usize, const D: usize> Router<R, D> {
         if self.hears_repeater(now_ms) {
             return None;
         }
-        self.bridges_known.iter().filter(|b| now_ms.saturating_sub(b.1) < BRIDGE_WINDOW_MS).min_by_key(|b| (b.2, b.0)).map(|b| b.0)
+        // Bridges do not move (a moving node never acts as one).
+        let window = self.window(false, Some(Role::Anchor), BRIDGE_WINDOW_MS);
+        self.bridges_known.iter().filter(|b| now_ms.saturating_sub(b.1) < window).min_by_key(|b| (b.2, b.0)).map(|b| b.0)
     }
 
     /// Recent neighbors (not repeaters or anchors) that hear a repeater
@@ -1387,20 +1697,20 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn covered_neighbors(&self, now_ms: u64) -> usize {
         self.neighbors
             .iter()
-            .filter(|n| !matches!(n.role, Some(Role::Repeater | Role::Anchor)) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS)
+            .filter(|n| !matches!(n.role, Some(Role::Repeater | Role::Anchor)) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS))
             .count()
     }
 
     /// Has a recent neighbor chosen us as its edge bridge?
     pub fn bridge_named(&self, now_ms: u64) -> bool {
-        self.neighbors.iter().any(|n| n.bridge_choice == Some(self.id) && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS)
+        self.neighbors.iter().any(|n| n.bridge_choice == Some(self.id) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS))
     }
 
     /// Is there a recent neighbor without coverage that has no bridge yet?
     pub fn unserved_neighbor(&self, now_ms: u64) -> bool {
         self.neighbors.iter().any(|n| {
             !matches!(n.role, Some(Role::Repeater | Role::Anchor))
-                && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS
+                && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS)
                 && n.hears_repeater == Some(false)
                 && n.bridge_choice.is_none()
         })
@@ -1411,7 +1721,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn bridges_heard(&self, now_ms: u64) -> u8 {
         self.neighbors
             .iter()
-            .filter(|n| n.role == Some(Role::Relay) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < INFO_WINDOW_MS)
+            .filter(|n| n.role == Some(Role::Relay) && n.hears_repeater == Some(true) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, INFO_WINDOW_MS))
             .count()
             .min(3) as u8
     }
@@ -1420,10 +1730,9 @@ impl<const R: usize, const D: usize> Router<R, D> {
     /// `counted`, only a neighbor that reports fewer than `enough` bridges
     /// (a client asks for 1: none yet; a bridge for 2: it is the only one).
     pub fn needs_bridge(&self, now_ms: u64, enough: u8) -> bool {
-        let fresh = |t: u64| t != 0 && now_ms.saturating_sub(t) < INFO_WINDOW_MS;
         self.neighbors.iter().any(|n| {
             !matches!(n.role, Some(Role::Repeater | Role::Anchor))
-                && fresh(n.last_ms)
+                && self.recent(n, INFO_WINDOW_MS, now_ms)
                 && n.hears_repeater == Some(false)
                 && n.bridges.is_none_or(|b| b < enough)
         })
@@ -1436,7 +1745,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn forwarding_neighbors(&self, now_ms: u64) -> usize {
         self.neighbors
             .iter()
-            .filter(|n| matches!(n.role, Some(Role::Relay | Role::Repeater | Role::Anchor)) && now_ms.saturating_sub(n.last_ms) < EDGE_WINDOW_MS)
+            .filter(|n| matches!(n.role, Some(Role::Relay | Role::Repeater | Role::Anchor)) && now_ms.saturating_sub(n.last_ms) < self.window(n.mobile, n.role, EDGE_WINDOW_MS))
             .count()
     }
 
@@ -1446,7 +1755,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn has_uncovered_neighbor(&self, now_ms: u64) -> bool {
         let fresh = |t: u64| t != 0 && now_ms.saturating_sub(t) < EDGE_WINDOW_MS;
         self.neighbors.iter().any(|n| {
-            if matches!(n.role, Some(Role::Repeater | Role::Anchor)) || !fresh(n.last_ms) {
+            if matches!(n.role, Some(Role::Repeater | Role::Anchor)) || !self.recent(n, EDGE_WINDOW_MS, now_ms) {
                 return false;
             }
             match n.hears_repeater {
@@ -1469,8 +1778,9 @@ impl<const R: usize, const D: usize> Router<R, D> {
         let ack = self.awaiting.iter().map(|a| a.sent_ms + t);
         let rep = self.replies.iter().map(|r| r.reply_at_ms);
         let carry = (!self.carried.is_empty() || !self.carry_done.is_empty()).then_some(self.next_carry_ms);
-        let hello = self.hello.then_some(self.hello_at_ms);
-        fwd.chain(req).chain(ack).chain(rep).chain(carry).chain(hello).min()
+        let hello = self.hello.then(|| if self.is_quiet() { self.quiet_deadline() } else { self.hello_at_ms });
+        let answer = (!self.askers.is_empty()).then_some(self.answer_at_ms);
+        fwd.chain(req).chain(ack).chain(rep).chain(carry).chain(hello).chain(answer).min()
     }
 
     /// Called when `next_deadline` is reached: retransmits hops that have not
@@ -1478,8 +1788,13 @@ impl<const R: usize, const D: usize> Router<R, D> {
     pub fn tick(&mut self, now_ms: u64) -> Actions {
         let mut out = Actions::new();
         if self.hello {
-            self.hello_step(now_ms, &mut out);
+            if self.is_quiet() {
+                self.quiet_step(now_ms, &mut out);
+            } else {
+                self.hello_step(now_ms, &mut out);
+            }
         }
+        self.answer_step(now_ms, &mut out);
         if (!self.carried.is_empty() || !self.carry_done.is_empty()) && now_ms >= self.next_carry_ms {
             self.next_carry_ms = now_ms + CARRY_EVERY_MS;
             self.carry_step(now_ms, &mut out);
@@ -2257,6 +2572,9 @@ impl<const R: usize, const D: usize> Router<R, D> {
     }
 
     fn request_path(&mut self, dest: Address, token: [u8; 16], now_ms: u64, out: &mut Actions) {
+        if !self.neighbors.iter().any(|n| n.role.is_some_and(Role::forwards) && self.recent(n, EDGE_WINDOW_MS, now_ms)) {
+            self.scan_if_quiet(now_ms, out);
+        }
         if self.pending.is_full() {
             self.pending.remove(0);
         }
@@ -2429,9 +2747,13 @@ impl<const R: usize, const D: usize> Router<R, D> {
             return out;
         }
         if pkt.header.ptype == PacketType::Hello {
-            self.on_hello(&pkt, snr_db, now_ms);
+            self.on_hello(&pkt, snr_db, now_ms, &mut out);
             if self.hello {
-                self.hello_step(now_ms, &mut out);
+                if self.is_quiet() {
+                    self.quiet_step(now_ms, &mut out);
+                } else {
+                    self.hello_step(now_ms, &mut out);
+                }
             }
             return out;
         }
@@ -2471,7 +2793,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 Action::Acked { .. } | Action::CarryAcked { .. } => self.stats.acked += 1,
                 Action::RouteLearned { .. } => self.stats.routes_learned += 1,
                 Action::Cancel { .. } => self.stats.floods_cancelled += 1,
-                Action::Transmit { .. } | Action::SignedAck { .. } => {}
+                Action::Transmit { .. } | Action::SignedAck { .. } | Action::ScanAnswer { .. } => {}
             }
         }
         out
@@ -4521,5 +4843,275 @@ mod tests {
             a.send_direct(Address([5; 16]), &big, [0; 16], 0).err(),
             Some(SendError::TooLarge)
         );
+    }
+
+    // ---------- quiet mode and scan ----------
+
+    fn quiet(n: u8, role: Role) -> R {
+        let mut r = node(n, role);
+        r.hello = true;
+        r.quiet = true;
+        r
+    }
+
+    /// Ticks `r` at every deadline up to `until`; what it sent, with the time.
+    fn run_until(r: &mut R, from: u64, until: u64) -> Vec<(u64, Buf)> {
+        let mut sent = Vec::new();
+        let mut now = from;
+        for _ in 0..200_000 {
+            let Some(d) = r.next_deadline() else { break };
+            if d > until {
+                break;
+            }
+            now = d.max(now);
+            sent.extend(transmits(&r.tick(now)).into_iter().map(|p| (now, p)));
+        }
+        sent
+    }
+
+    fn scan_kind(packet: &[u8]) -> Option<crate::scan::Kind> {
+        let p = Packet::decode(packet).unwrap();
+        if p.header.ptype != PacketType::Hello {
+            return None;
+        }
+        crate::scan::decode(p.payload).map(|f| f.kind)
+    }
+
+    /// A quiet node that has started and done its boot scan.
+    fn started(n: u8, role: Role) -> R {
+        let mut r = quiet(n, role);
+        let _ = run_until(&mut r, 0, 40_000);
+        r
+    }
+
+    #[test]
+    fn quiet_sends_one_boot_scan_then_nothing_for_a_day() {
+        let mut r = quiet(2, Role::Repeater);
+        let sent = run_until(&mut r, 0, 24 * 3_600_000);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!((5_000..=35_000).contains(&sent[0].0), "at {}", sent[0].0);
+        assert_eq!(scan_kind(&sent[0].1), Some(crate::scan::Kind::Ask));
+    }
+
+    #[test]
+    fn a_repeater_answers_a_scan_with_how_well_it_heard() {
+        let mut a = started(2, Role::Client);
+        let mut r = started(3, Role::Repeater);
+        let ask = transmits(&a.scan(100_000));
+        assert_eq!(ask.len(), 1);
+        assert!(transmits(&r.on_receive(&ask[0], -7, 100_000)).is_empty(), "not at once");
+        let sent = run_until(&mut r, 100_000, 103_000);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].0 >= 100_500);
+        assert_eq!(scan_kind(&sent[0].1), Some(crate::scan::Kind::Answer([(2, -7)].into_iter().collect())));
+        let out = a.on_receive(&sent[0].1, 4, 103_000);
+        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 4, up_snr_db: Some(-7) }), "{out:?}");
+        let n = a.neighbors.get(3).unwrap();
+        assert_eq!((n.role, n.up_snr, n.addr), (Some(Role::Repeater), Some(-7), Some(r.addr)));
+        // Somebody else's answer is still a repeater we heard.
+        let mut other = started(9, Role::Client);
+        let out = other.on_receive(&sent[0].1, 1, 103_000);
+        assert!(out.iter().any(|x| *x == Action::ScanAnswer { from: r.addr, role: Role::Repeater, snr_db: 1, up_snr_db: None }));
+    }
+
+    #[test]
+    fn one_answer_serves_several_askers_and_at_most_one_per_five_seconds() {
+        let mut r = started(3, Role::Repeater);
+        for i in 10..15u8 {
+            let mut a = started(i, Role::Client);
+            let ask = transmits(&a.scan(100_000));
+            r.on_receive(&ask[0], 2, 100_000);
+        }
+        let sent = run_until(&mut r, 100_000, 120_000);
+        let askers: Vec<(u64, usize)> = sent
+            .iter()
+            .filter_map(|(t, p)| match scan_kind(p) {
+                Some(crate::scan::Kind::Answer(a)) => Some((*t, a.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(askers.iter().map(|a| a.1).collect::<Vec<_>>(), [4, 1]);
+        assert!(askers[1].0 - askers[0].0 >= 5_000, "{askers:?}");
+    }
+
+    #[test]
+    fn answers_stop_when_somebody_keeps_asking() {
+        let mut r = started(3, Role::Repeater);
+        let mut a = started(2, Role::Client);
+        // An asker every ten seconds for an hour.
+        let mut answers = 0;
+        for i in 0..360u64 {
+            let t = 100_000 + i * 10_000;
+            let ask = transmits(&a.scan(t));
+            r.on_receive(&ask[0], 5, t);
+            answers += run_until(&mut r, t, t + 9_999).iter().filter(|(_, p)| matches!(scan_kind(p), Some(crate::scan::Kind::Answer(_)))).count();
+        }
+        // The saved-up answers and one every 20 s from then on.
+        let most = crate::scan::ANSWER_BURST as usize + 3_600 / 20;
+        assert!((180..=most).contains(&answers), "{answers}");
+        // After a quiet spell it answers at once again.
+        let ask = transmits(&a.scan(10_000_000));
+        r.on_receive(&ask[0], 5, 10_000_000);
+        assert_eq!(run_until(&mut r, 10_000_000, 10_003_000).len(), 1);
+    }
+
+    #[test]
+    fn a_client_does_not_answer() {
+        let mut a = started(2, Role::Client);
+        let mut c = started(3, Role::Client);
+        let ask = transmits(&a.scan(100_000));
+        c.on_receive(&ask[0], 5, 100_000);
+        assert!(run_until(&mut c, 100_000, 200_000).is_empty());
+    }
+
+    #[test]
+    fn scan_is_limited_to_one_per_ten_seconds() {
+        let mut a = started(2, Role::Client);
+        assert_eq!(transmits(&a.scan(100_000)).len(), 1);
+        assert!(transmits(&a.scan(109_999)).is_empty());
+        assert_eq!(transmits(&a.scan(110_000)).len(), 1);
+    }
+
+    #[test]
+    fn a_scan_answer_with_our_mail_sets_the_hint() {
+        let mut a = started(2, Role::Client);
+        let mut po = started(3, Role::Repeater);
+        po.mail_class = crate::mail::CLASS_LARGE;
+        let _ = po.mail_waiting.push(2);
+        let _ = run_until(&mut po, 40_000, 99_000);
+        let ask = transmits(&a.scan(100_000));
+        po.on_receive(&ask[0], 5, 100_000);
+        let sent = run_until(&mut po, 100_000, 103_000);
+        a.on_receive(&sent[0].1, 5, 103_000);
+        assert!(a.take_mail_hint());
+    }
+
+    #[test]
+    fn an_event_sends_one_hello_at_most_once_a_minute() {
+        let mut r = started(2, Role::Client);
+        r.set_role(Role::Relay);
+        let first = run_until(&mut r, 100_000, 130_000);
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert_eq!(scan_kind(&first[0].1), None, "an ordinary hello, which older nodes read too");
+        r.set_role(Role::Repeater);
+        let second = run_until(&mut r, 130_000, 400_000);
+        assert_eq!(second.len(), 1, "{second:?}");
+        assert!(second[0].0 >= first[0].0 + 60_000);
+    }
+
+    #[test]
+    fn new_mail_waiting_sends_one_hello() {
+        let mut po = started(6, Role::Repeater);
+        po.mail_class = crate::mail::CLASS_LARGE;
+        let _ = po.mail_waiting.push(2);
+        let sent = run_until(&mut po, 100_000, 7_200_000);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let mut a = started(2, Role::Client);
+        a.on_receive(&sent[0].1, 5, sent[0].0);
+        assert!(a.take_mail_hint());
+    }
+
+    #[test]
+    fn after_announce_says_mail_is_waiting() {
+        let mut po = started(6, Role::Repeater);
+        assert!(transmits(&po.after_announce(100_000)).is_empty(), "nothing waiting");
+        po.mail_class = crate::mail::CLASS_LARGE;
+        let _ = po.mail_waiting.push(2);
+        assert_eq!(transmits(&po.after_announce(100_000)).len(), 1);
+        assert!(run_until(&mut po, 100_000, 400_000).is_empty(), "not said twice");
+    }
+
+    #[test]
+    fn quiet_remembers_a_fixed_repeater_for_thirteen_hours() {
+        let mut a = started(2, Role::Client);
+        a.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        assert!(a.hears_repeater(100_000 + 12 * 3_600_000));
+        assert!(!a.hears_repeater(100_000 + 13 * 3_600_000));
+    }
+
+    #[test]
+    fn a_moving_neighbour_keeps_the_short_time() {
+        let mut a = started(2, Role::Client);
+        a.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        a.neighbors.set_mobile(REP, None, true);
+        assert!(!a.hears_repeater(100_000 + EDGE_WINDOW_MS));
+    }
+
+    #[test]
+    fn a_moving_node_keeps_the_short_times() {
+        let mut a = started(2, Role::Client);
+        a.mobile = true;
+        a.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        assert!(a.hears_repeater(100_000));
+        assert!(!a.hears_repeater(100_000 + EDGE_WINDOW_MS));
+    }
+
+    #[test]
+    fn without_quiet_the_windows_are_as_before() {
+        let mut a = node(2, Role::Client);
+        a.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        assert!(a.hears_repeater(100_000 + EDGE_WINDOW_MS - 1));
+        assert!(!a.hears_repeater(100_000 + EDGE_WINDOW_MS));
+    }
+
+    #[test]
+    fn a_silent_next_hop_is_forgotten_and_scanned_for() {
+        let mut a = started(2, Role::Client);
+        a.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        let dest = Address([0x66; 16]);
+        a.add_route(dest, [REP].into_iter().collect(), 100_000);
+        let first = transmits(&a.send_direct(dest, b"hi", [5; 16], 100_000).unwrap().1);
+        assert_eq!(first.len(), 1);
+        // Four retries of a few seconds each.
+        let sent = run_until(&mut a, 100_000, 135_000);
+        assert!(a.neighbors.get(REP).is_none(), "no longer believed in");
+        assert!(sent.iter().any(|(_, p)| scan_kind(p) == Some(crate::scan::Kind::Ask)), "{sent:?}");
+    }
+
+    #[test]
+    fn a_next_hop_that_answers_the_scan_is_kept() {
+        let mut a = started(2, Role::Client);
+        let mut r = started(3, Role::Repeater);
+        let ask = transmits(&r.scan(99_000));
+        a.on_receive(&ask[0], 5, 99_000);
+        let dest = Address([0x66; 16]);
+        a.add_route(dest, [3].into_iter().collect(), 100_000);
+        let _ = a.send_direct(dest, b"hi", [5; 16], 100_000).unwrap();
+        // The repeater hears nothing of the packet, but answers the scan that follows the failure.
+        let mut now = 100_000;
+        let mut answered = false;
+        while now < 140_000 {
+            let Some(d) = a.next_deadline() else { break };
+            now = d.max(now);
+            for p in transmits(&a.tick(now)) {
+                if scan_kind(&p) == Some(crate::scan::Kind::Ask) {
+                    r.on_receive(&p, 5, now);
+                    let answer = run_until(&mut r, now, now + 3_000);
+                    a.on_receive(&answer[0].1, 5, answer[0].0);
+                    answered = true;
+                }
+            }
+        }
+        assert!(answered);
+        assert!(a.neighbors.get(3).is_some(), "it answered, so it is there");
+    }
+
+    #[test]
+    fn quiet_keeps_relays_and_clients_for_the_usual_time() {
+        let mut a = started(2, Role::Client);
+        a.note_role(REP, Role::Relay, Some(true), 0, 5, 100_000);
+        assert_eq!(a.forwarding_neighbors(100_000), 1);
+        assert_eq!(a.forwarding_neighbors(100_000 + EDGE_WINDOW_MS), 0);
+    }
+
+    #[test]
+    fn a_path_request_without_a_forwarder_scans() {
+        let mut a = started(2, Role::Client);
+        let out = transmits(&a.send_direct(Address([0x66; 16]), b"hi", [5; 16], 100_000).unwrap().1);
+        assert!(out.iter().any(|p| scan_kind(p) == Some(crate::scan::Kind::Ask)));
+        let mut b = started(4, Role::Client);
+        b.note_role(REP, Role::Repeater, None, 0, 5, 100_000);
+        let out = transmits(&b.send_direct(Address([0x66; 16]), b"hi", [5; 16], 100_000).unwrap().1);
+        assert!(out.iter().all(|p| scan_kind(p).is_none()), "it knows a repeater");
     }
 }

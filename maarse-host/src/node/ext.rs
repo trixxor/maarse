@@ -166,6 +166,11 @@ impl Node {
                     self.send_client(id, &ev);
                 }
             }
+            Command::Scan => {
+                self.client_scan = Some(std::time::Instant::now());
+                let sent = self.scan();
+                self.send_client(id, &Event::ScanStarted { sent });
+            }
             Command::GetSharing => self.send_client(id, &Event::Sharing(self.ext.sharing)),
             Command::SetSharing(s) => {
                 self.ext.sharing = s;
@@ -176,6 +181,9 @@ impl Node {
                 self.broadcast(&Event::Sharing(s));
                 // The change shows in the next announce; send one now.
                 self.announce();
+                if s.precision > 0 {
+                    self.moved_to(s.lat_e7, s.lon_e7);
+                }
             }
             Command::GetName => self.send_client(id, &Event::Name { name: text(self.ext.name.as_bytes()) }),
             Command::GetSite => self.send_client(id, &Event::Site(self.ext.site.clone())),

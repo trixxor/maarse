@@ -1446,6 +1446,8 @@ const Cmd = {
   // via: 0 the node's choice, 1 radio only, 2 internet links only (hosts with both; others ignore it)
   traceRoute: (req, destHex, via = 0) => via ? frame(0x20, u16(req), unhex(destHex), [via]) : frame(0x20, u16(req), unhex(destHex)),
   getNeighbors: () => frame(0x21),
+  // Ask the nodes in direct radio reach to answer; the node replies scanStarted.
+  scan: () => frame(0x48),
   setSharing: (prec, latE7, lonE7, tel) => frame(0x22, [prec], u32(latE7), u32(lonE7), [tel ? 1 : 0]),
   getSharing: () => frame(0x23),
   setName: (name) => frame(0x24, enc.encode(name)),
@@ -1529,6 +1531,9 @@ function decodeEvent(f) {
     case 0x94: { const l = []; for (let o = 1; o + 16 <= f.length; o += 16) l.push(a(o)); return { type: "admins", list: l }; }
     case 0x95: return { type: "regions", strict: !!f[1], names: txt(2) };
     case 0x9b: return { type: "board", board: f[1] | f[2] << 8 };
+    // A node answered a scan; up is how well it heard us, null if the answer was to somebody else.
+    case 0xc2: return { type: "scanAnswer", addr: a(1), role: f[17], snr: s8(f[18]), rssi: s16(f, 19), up: s8(f[21]) === -128 ? null : s8(f[21]) };
+    case 0xc3: return { type: "scanStarted", sent: !!f[1] };
     case 0x9a: return { type: "ota", req: f[1] | f[2] << 8, state: f[3], next: rd32(f, 4), size: rd32(f, 8),
                         version: rd32(f, 12), current: rd32(f, 16), text: txt(20) };
     case 0x96: return { type: "fileLimit", dest: a(1), max: rd32(f, 17), viaLora: !!(f[21] & 1), mailbox: !!(f[21] & 2), air: rd32(f, 22) };
@@ -2492,7 +2497,6 @@ function onEvent(ev) {
       break;
     }
     case "trace": {
-      if (wd.pingReqs.delete(ev.req)) break;   // a war driving ping: only the answer on the air matters
       if (pingOnTrace(ev)) { state.traceReq.delete(ev.req); break; }
       const dest = state.traceReq.get(ev.req) || ev.dest; state.traceReq.delete(ev.req);
       if (state.traceAt?.[dest]) { (state.bbRtt ||= {})[dest] = Date.now() - state.traceAt[dest]; delete state.traceAt[dest]; if (state.view === "network") renderChat(); }
@@ -2500,6 +2504,8 @@ function onEvent(ev) {
       if (state.view === "diag") renderChat();
       break;
     }
+    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent); break;
+    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
@@ -2534,6 +2540,52 @@ function onEvent(ev) {
   }
 }
 
+// ---------- scan nearby: who answers now, and how well they hear us ----------
+const scanNearby = { scanning: false, hits: [], note: "", replied: false, timers: [] };
+const SCAN_ROLES = { 1: "Repeater", 2: "Relay", 3: "Anchor" };
+// One line per node, those that heard us first and best, then the others by how well we hear them.
+function scanMerge(list, hit) {
+  const before = list.find(x => x.addr === hit.addr), now = { ...hit, up: hit.up ?? before?.up ?? null };
+  return [...list.filter(x => x.addr !== hit.addr), now]
+    .sort((p, q) => (q.up != null) - (p.up != null) || (q.up ?? 0) - (p.up ?? 0) || q.snr - p.snr);
+}
+function scanRepaint() { if (state.view === "network" || state.view === "diag") renderChat(); }
+function scanStart() {
+  scanNearby.timers.forEach(clearTimeout);
+  Object.assign(scanNearby, { scanning: true, hits: [], note: "", replied: false });
+  transport?.send(Cmd.scan());
+  // A node answers at most every 5 s and waits up to 3 s, so everything has arrived after 9 s.
+  scanNearby.timers = [
+    setTimeout(() => { if (!scanNearby.replied) { scanNearby.scanning = false; scanNearby.note = "The radio did not reply. Its firmware may be too old to scan."; scanRepaint(); } }, 3000),
+    setTimeout(() => { if (scanNearby.scanning) { scanNearby.scanning = false; scanRepaint(); } }, 9000),
+  ];
+  scanRepaint();
+}
+function scanOnStarted(sent) {
+  scanNearby.replied = true;
+  if (!sent) { scanNearby.note = "Not sent: the radio scanned a moment ago, or has no LoRa to ask over."; scanRepaint(); }
+}
+function scanOnAnswer(ev) {
+  scanNearby.hits = scanMerge(scanNearby.hits, { addr: ev.addr, role: ev.role, snr: ev.snr, up: ev.up });
+  scanRepaint();
+}
+function scanCard() {
+  const card = el("div", { className: "card" });
+  const button = el("button", { type: "button", className: "primary", textContent: scanNearby.scanning ? "Scanning…" : "Scan nearby", onclick: scanStart });
+  button.disabled = scanNearby.scanning || !transport;
+  card.append(el("h4", {}, "Scan nearby"), el("p", { className: "cardnote", textContent: "Asks the repeaters and anchors in direct radio range to answer. Radios with older firmware do not answer." }), button);
+  if (scanNearby.note) card.append(el("p", { className: "cardnote", textContent: scanNearby.note }));
+  for (const hit of scanNearby.hits) {
+    const known = state.nodeInfo.has(hit.addr) || state.contacts.has(hit.addr);
+    const words = [t(SCAN_ROLES[hit.role] || "Node"), t("We hear it {0} dB").replace("{0}", hit.snr),
+      ...(hit.up == null ? [] : [t("It hears us {0} dB").replace("{0}", hit.up)])];
+    const name = el("b", { textContent: known ? label(hit.addr) : "#" + hit.addr.slice(0, 8), translate: false, style: known ? "cursor:pointer" : "" });
+    if (known) name.onclick = () => openNode(hit.addr);
+    card.append(el("div", {}, name, el("div", { className: "cardnote", textContent: words.join(" · "), translate: false })));
+  }
+  return card;
+}
+
 // ---------- war driving: where the radio hears the network, shared as open data ----------
 // <war-driving>
 // The rules, without the page and the radio, so that tools/war_driving_test.mjs can check them. They are the ones of
@@ -2542,7 +2594,7 @@ const WD = {
   SERVER: "https://nj01.dk.eu.maarse.dk",
   FRESH_S: 15,                // a signal heard longer ago was heard somewhere else
   FRESH_POSITION_MS: 10000,   // and an older position is not where it was heard
-  PING_MOVE_M: 200, PING_EVERY_MS: 30000, ASK_EVERY_MS: 5000, UPLOAD_EVERY_MS: 60000,
+  SCAN_MOVE_M: 200, SCAN_EVERY_MS: 15000, SILENT_MS: 9000, ASK_EVERY_MS: 5000, UPLOAD_EVERY_MS: 60000,
   FIELD_M: 577.35, FIELD_POINTS: 10, APART_M: 100,
   BATCH: 200, BODY_BYTES: 128 * 1024, NOTE_MAX: 60,
   FIXED_ROLES: [1, 3],        // repeater and anchor: radios that stay put
@@ -2613,17 +2665,14 @@ function wdPosition(radio, device, useDevice, now) {
   return null;
 }
 
-const wdPingDue = (last, here) => !last || wdMetres(last, here) >= WD.PING_MOVE_M;
+// Is it time for the next scan? [last] is where and when (at) the previous one was asked.
+const wdScanDue = (last, here, now) => !last || (now - last.at >= WD.SCAN_EVERY_MS && wdMetres(last, here) >= WD.SCAN_MOVE_M);
 
-// The nearest known repeater or anchor with a position, or null.
-function wdNearest(nodes, here) {
-  let best = null, far = Infinity;
-  for (const [addr, n] of nodes) {
-    if (!wdFixed(n) || !n.position || !(n.position.lat || n.position.lon)) continue;
-    const d = wdMetres(here, n.position);
-    if (d < far) { far = d; best = addr; }
-  }
-  return best;
+// The thinning is kept apart for each node (and for silence): [trip] maps a node, or "" for silence, to its fields.
+function wdKeepFor(trip, node, lat, lon) {
+  const key = node || "";
+  if (!trip.has(key)) trip.set(key, new Map());
+  return wdKeep(trip.get(key), lat, lon);
 }
 
 // The equipment as entered: { equipment } or { error }.
@@ -2636,9 +2685,12 @@ function wdEquipment(form) {
 }
 
 // One point as the server receives it, or null: without the radio's settings or the equipment nothing is made up.
-function wdPoint({ id, trip, t, at, node, snr, rssi, radio, equipment, board }) {
-  if (!at || !radio || !equipment || !/^[0-9a-f]{32}$/.test(node || "")) return null;
-  return { id, trip, t, lat: at.lat, lon: at.lon, pos: at.from, acc_m: at.acc, kind: "heard", node, snr, rssi,
+// With node null it is a silent point (a scan that nothing answered); snrUp is how well the node heard us.
+function wdPoint({ id, trip, t, at, node, snr, rssi, snrUp, radio, equipment, board }) {
+  const silent = node === null;
+  if (!at || !radio || !equipment || (!silent && !/^[0-9a-f]{32}$/.test(node || ""))) return null;
+  return { id, trip, t, lat: at.lat, lon: at.lon, pos: at.from, acc_m: at.acc, kind: silent ? "silent" : "heard", node,
+    snr: silent ? null : snr, rssi: silent ? null : rssi, ...(silent || snrUp == null ? {} : { snr_up: snrUp }),
     radio: { freq_khz: Math.floor(radio.freq / 1000), bw_hz: radio.bw, sf: radio.sf, cr: radio.cr, tx_dbm: radio.power },
     equipment: { board: board ?? null, antenna: equipment.antenna, gain_dbi: equipment.gain_dbi ?? null, placement: equipment.placement, note: equipment.note || "" },
     app: "web" };
@@ -2781,7 +2833,7 @@ const wdQueue = (() => {
 const wd = {
   active: false, trip: "", saved: 0, waiting: 0, seen: new Map(), fields: new Map(),
   radio: null, board: null, boardAsked: 0, gps: null,   // what the radio said on this connection
-  ping: null, pinged: 0, pingReqs: new Set(), timer: null, uploader: null, wake: null, chain: Promise.resolve(),
+  asked: null, timer: null, uploader: null, wake: null, chain: Promise.resolve(),
   upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
 };
 const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
@@ -2869,21 +2921,47 @@ async function wdTick() {
     if (!wd.radio || state.view !== "radio") await transport?.send(Cmd.getRadio());
     if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
     await transport?.send(Cmd.getNeighbors());
+    await wdScan();
     if (devGpsOn() && navigator.geolocation && !(devGps.pos && Date.now() - devGps.pos.at < WD.ASK_EVERY_MS))
       navigator.geolocation.getCurrentPosition(devGpsFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 });
   } catch (e) { log("War driving: " + e.message); }
   wdRefresh();
 }
 
-// With ping on, ask the nearest repeater to answer once we have moved on: at most every 30 s and after 200 m.
-async function wdPing(here) {
-  const now = Date.now();
-  if (!store.get("wd-ping", false) || now - wd.pinged < WD.PING_EVERY_MS || !wdPingDue(wd.ping, here)) return;
-  const to = wdNearest(state.nodeInfo, here);
-  if (!to) return;
-  const req = state.nextReq++ & 0xffff;
-  wd.pinged = now; wd.ping = { lat: here.lat, lon: here.lon }; wd.pingReqs.add(req);
-  try { await transport.send(Cmd.traceRoute(req, to)); } catch (e) { log("War driving: " + e.message); }
+// Saves one measurement, unless the trip already has enough of this node (or of silence) here. True when saved.
+async function wdSave(at, t, node, snr, rssi, snrUp) {
+  const point = wdPoint({ id: wdNewId(), trip: wd.trip, t, at, node, snr, rssi, snrUp,
+    radio: wd.radio, equipment: store.get("wd-equipment", null), board: wd.board });
+  if (!point || !wdKeepFor(wd.fields, node, point.lat, point.lon)) return false;
+  try { await wdQueue.add(point); }
+  catch (e) { log("War driving: " + e.message); wdStop("The trip stopped: this browser could not save a point."); return false; }
+  wd.saved++;
+  await wdCount();
+  return true;
+}
+
+// Scans once we have moved on. A scan that went out and was not answered in time was a silent place.
+async function wdScan() {
+  const now = Date.now(), a = wd.asked;
+  if (a && a.sent && !a.answered && now - a.at >= WD.SILENT_MS) {
+    a.answered = true;   // settled: never saved twice
+    await wdSave(a.place, a.at, null);
+  }
+  const here = wdHere();
+  if (!wd.active || !here || !store.get("wd-scan", true) || !wdScanDue(a, here, now)) return;
+  wd.asked = { at: now, lat: here.lat, lon: here.lon, place: here, sent: false, answered: false };
+  try { await transport?.send(Cmd.scan()); } catch (e) { log("War driving: " + e.message); }
+}
+// The radio says whether the scan went out; only then can a missing answer mean anything.
+function wdOnScanStarted(sent) { if (wd.asked) wd.asked.sent = sent; }
+// A repeater or anchor that is not a person answered: a measurement, also of how it hears us.
+async function wdOnScanAnswer(ev) {
+  if (!wd.active || !wdRadioNode()) return;
+  if (wd.asked) wd.asked.answered = true;   // anything that answers means the place is not silent
+  const at = wdHere();
+  // Who it is must be known: a person's own radio is never published.
+  if (!at || !ev.rssi || !wdFixed(state.nodeInfo.get(ev.addr))) return;
+  await wdSave(at, Date.now(), ev.addr, ev.snr, ev.rssi, ev.up);
 }
 
 // Called with every complete neighbour list from our own radio.
@@ -2891,16 +2969,8 @@ async function wdOnNeighbours(list) {
   if (!wd.active || !wdRadioNode()) return;
   const at = wdHere();
   if (!at) return;
-  wdPing(at);
   const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()), wd.seen);
-  if (!best) return;
-  const point = wdPoint({ id: wdNewId(), trip: wd.trip, t: Date.now(), at, node: best.addr, snr: best.snr, rssi: best.rssi,
-    radio: wd.radio, equipment: store.get("wd-equipment", null), board: wd.board });
-  if (!point || !wdKeep(wd.fields, point.lat, point.lon)) return;
-  try { await wdQueue.add(point); }
-  catch (e) { log("War driving: " + e.message); return wdStop("The trip stopped: this browser could not save a point."); }
-  wd.saved++;
-  await wdCount();
+  if (best) await wdSave(at, Date.now(), best.addr, best.snr, best.rssi);
 }
 
 // What the radio says about itself; only this connection's answers are used.
@@ -2911,7 +2981,7 @@ function wdOnStats(items) {
   if (lat !== undefined && lon !== undefined) wd.gps = lat || lon ? { lat: lat / 1e7, lon: lon / 1e7, at: Date.now() } : null;
 }
 function wdConnected(on) {
-  wd.radio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.pingReqs.clear();
+  wd.radio = null; wd.board = null; wd.boardAsked = 0; wd.gps = null; wd.asked = null;
   if (wd.active && (!on || !wdRadioNode())) wdStop("The trip stopped: the connection to the radio ended.");
   // A little later: the connection's own first questions go first (Bluetooth takes one write at a time).
   if (on && state.view === "wardriving") setTimeout(wdAsk, 1500);
@@ -2947,7 +3017,7 @@ async function wdStartPressed() {
   if (wd.problem || !await uiDialog({ title: "War driving", text: WD.WARNING, more: WD.DELAY, ok: "Start", safe: true })) return;
   if (wd.active) return;
   if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
-  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), ping: null, pinged: 0, shareMessage: "" });
+  Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, shareMessage: "" });
   store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
   devGpsApply();
   wdWake();
@@ -3047,8 +3117,8 @@ function renderWarDriving(box) {
   const trip = card("Trip", note("wd-away", "warn"),
     row(button("wd-start", "Start war driving", () => wdStartPressed(), "primary")),
     note("wd-problem", "cardnote wd-problem"), note("wd-counts", ""), note("wd-position"),
-    check("wd-ping", "Ping while war driving", store.get("wd-ping", false), on => store.set("wd-ping", on)),
-    text("Asks the nearest repeater to answer when you have moved on; uses airtime"),
+    check("wd-scan", "Scan while war driving", store.get("wd-scan", true), on => store.set("wd-scan", on)),
+    text("Asks who is in reach every 200 m, at most every 15 seconds; uses a little airtime. Where nothing answers, the place is saved as silent (older radios do not answer)."),
     check("wd-device", "Use this device's position when the radio has none", devGpsOn(), on => { store.set("device-gps", on); devGps.sent = 0; devGpsApply(); wdRefresh(); }),
     note("wd-screen"));
 
@@ -3792,9 +3862,10 @@ function renderRadio(box) {
   const power = row("Transmit power (dBm)", num(c.power));
   const duty = row("Duty cycle (%)", num((c.duty / 10).toFixed(1), "0.1"));
   const pre = row("Preamble (symbols)", num(c.preamble));
-  // Announce interval once a repeater is heard (0 on the wire = 12 h); every 15 min until then.
-  const ann = row("Announce every (hours)", num(((c.announce || 48) / 4).toString(), "0.25"));
-  ann.title = "After a start the node announces every 15 minutes until it hears a repeater, then at this interval. Default 12 h.";
+  // How often the node sends by itself once it has heard a repeater (0 on the wire = by its role); every 15 min until then.
+  const ann = row("Send by itself every (hours)", num(c.announce ? (c.announce / 4).toString() : "", "0.25"));
+  ann.placeholder = "Default";
+  ann.title = "Empty: 6 hours for a repeater, relay or anchor, 12 for a client. After a start the node announces every 15 minutes until it hears a repeater. It answers scans whatever this says.";
   preset.onchange = () => {
     const p = PRESETS[preset.value]; if (!p) return;
     freq.value = (p.freq / 1e6).toFixed(3); bw.value = p.bw; sf.value = p.sf; cr.value = p.cr;
@@ -3804,7 +3875,7 @@ function renderRadio(box) {
   save.onclick = async () => {
     const cfg = { freq: Math.round(parseFloat(freq.value) * 1e6), bw: +bw.value, sf: +sf.value, cr: +cr.value,
                   power: +power.value, duty: Math.round(parseFloat(duty.value) * 10), preamble: +pre.value,
-                  announce: (() => { const q = Math.round(parseFloat(ann.value) * 4); return q === 48 ? 0 : Math.max(1, Math.min(255, q || 48)); })() };
+                  announce: (() => { const q = Math.round(parseFloat(ann.value) * 4); return q > 0 ? Math.min(255, q) : 0; })() };
     if (state.target) {
       if (!await askConfirm("The remote node tries the new radio settings for " + RT_MINUTES + " minutes. It saves them only if you confirm in time (your own radio must hear it on the new settings); otherwise it goes back. Continue?")) return;
       rtStart(state.target, cfg); renderChat();
@@ -7952,6 +8023,7 @@ const HS_FIELDS = [
   ["Routing role", [
     ["--role", "select", "Role", "Anchor is the default for a host on a computer. A client forwards nothing, a repeater passes messages on for others, and an anchor also splits long routes (12 hops on each side of the backbone). Relay and Auto are roles for a radio, set under Radio.",
       [["", "Default (anchor)"], ["client", "Client (forwards nothing)"], ["repeater", "Repeater"], ["anchor", "Anchor"]]],
+    ["--send-every", "text", "Send by itself every (hours)", "How often this node announces itself on the radio, 0.25 to 64. Empty: 6 hours for a repeater or anchor, 12 for a client. It answers scans whatever this says."],
   ]],
   ["Backbone (TCP)", [
     ["--listen", "text", "Listen on", "Default 127.0.0.1:4242. Choose a reachable interface for remote peers."],
@@ -10155,7 +10227,7 @@ function favButton(kind, a) {
 function siteTitle(a) { const c = pages.cache.get(pageKey(a, "index")); return c ? pageTitle(c.markup) : ""; }
 function renderAnnounces(box) {
   $("chat-title").textContent = "Announces";
-  $("chat-sub").textContent = "Nodes announce themselves every few minutes; newest first";
+  $("chat-sub").textContent = "Nodes announce themselves every few hours (on the internet every ten minutes); newest first";
   state.annTab = "users"; // page servers live under Pages now
   const tabs = el("div", { className: "filters" }); tabs.style.margin = "4px 0 8px";
   for (const [k, t] of [["users", "Nodes and repeaters"]]) {
@@ -11185,6 +11257,7 @@ function renderNetwork(box) {
     }
     dash.append(ch);
     if (state.backbones?.length) { const bc = backboneCard(); bc.style.gridColumn = "span 2"; dash.append(bc); }
+    dash.append(scanCard());
     const nbc = el("div", { className: "card" });
     nbc.append(el("h4", {}, "Neighbours", el("span", { className: "tag", textContent: "heard directly" })));
     if (!state.neighbors.length) nbc.append(el("p", { className: "cardnote", textContent: "No direct neighbours heard yet." }));
@@ -11673,7 +11746,7 @@ const SN_KINDS = { temperature: ["Temperature", "°C"], humidity: ["Humidity", "
   light: ["Light", "lx"], co2: ["CO2", "ppm"], accel: ["Acceleration", "mg"], custom: ["Value", ""] };
 const SN_BOARDS = {
   xiao_nrf52840: { name: "Seeed XIAO nRF52840 + Wio-SX1262", pins: [[0, "D0"], [6, "D6"], [7, "D7"]], i2c: [6, 7], i2cText: "D6 = SDA, D7 = SCL", adc: null,
-    note: "The radio uses the other pins. A BME280 takes D6 and D7.", holds: true },
+    note: "The radio uses the other pins. A BME280 takes D6 and D7.", holds: true, available: false },
   heltec_v4: { name: "Heltec WiFi LoRa 32 V4", pins: [3, 4, 6, 38, 39, 40, 41].map(p => [p, "GPIO" + p]), i2c: [47, 48], i2cText: "GPIO47 = SDA, GPIO48 = SCL",
     adc: [4, "GPIO4"], note: "Power a sensor from Ve (off while asleep) or 3V3.", holds: false },
 };
@@ -11685,7 +11758,7 @@ function snBoards() {
     adcs: b.analog.map(a => [a.id, a.label]), adc: b.analog.length ? [b.analog[0].id, b.analog[0].label] : null, note: b.note, grove: b.grove, available: b.available, wake: b.wake };
   return o;
 }
-const snBoard = d => { const all = snBoards(); return all[d.setup.board] || all.xiao_nrf52840; };
+const snBoard = d => { const all = snBoards(); return all[d.setup.board] || all.heltec_v4; };
 async function snLoadCatalog() {
   if (SN.catalog) return SN.catalog;
   try { SN.catalog = await snApi("GET", "/api/sensors/catalog"); } catch {}
@@ -11998,7 +12071,7 @@ function snCopyDialog() {
 const snSrc = (chan, kind, input, name) => ({ chan, kind, name: name || SN_KINDS[kind]?.[0] || "Value", input });
 function snNewSetup(tpl) {
   const t = JSON.parse(JSON.stringify(SN.catalog?.templates?.find(x => x.id === (tpl || "blank"))?.setup || { name: "", sources: [{ chan: 1, kind: "voltage", name: "Battery", input: { type: "battery" } }], rules: [] }));
-  return { v: 1, board: "xiao_nrf52840", interval_s: 900, sleep: true, report_to: { owners: [0], channel: false }, alarm_to: { owners: [0], channel: false }, channel: "", ...t };
+  return { v: 1, board: "heltec_v4", interval_s: 900, sleep: true, report_to: { owners: [0], channel: false }, alarm_to: { owners: [0], channel: false }, channel: "", ...t };
 }
 
 // ----- the designer -----
@@ -12108,7 +12181,7 @@ function snRenderA() {
   const d = SN.design, a = $("sn-a"); a.replaceChildren();
   const b = snBoard(d);
   const board = el("div", { className: "sn-card" }, el("h3", { textContent: "This sensor" }));
-  const bsel = snSel(Object.entries(snBoards()).map(([k, v]) => [k, v.name + (v.available === false ? " (sensor firmware coming)" : "")]), d.setup.board || "xiao_nrf52840", v => { d.setup.board = v; snRenderA(); snRecompile(); }, "");
+  const bsel = snSel(Object.entries(snBoards()).map(([k, v]) => [k, v.name + (v.available === false ? " (sensor firmware coming)" : "")]), d.setup.board || "heltec_v4", v => { d.setup.board = v; snRenderA(); snRecompile(); }, "");
   for (const o of bsel.options) if (snBoards()[o.value]?.available === false && o.value !== d.setup.board) o.disabled = true;
   board.append(bsel, el("p", { className: "hint", textContent: b.note }));
   if (b.grove) board.append(el("details", { className: "sn-details" }, el("summary", { textContent: "Plugging in Grove sensors" }), el("p", { className: "hint", textContent: b.grove })));

@@ -13,7 +13,7 @@
     "name": "Mailbox flap",
     "input": {
      "type": "gpio_in",
-     "pin": 0,
+     "pin": 6,
      "pull": "up",
      "invert": true,
      "wake": true

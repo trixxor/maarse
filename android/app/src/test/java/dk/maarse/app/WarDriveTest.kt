@@ -30,11 +30,30 @@ class WarDriveTest {
         assertTrue(WarDrive.fixedNodes(listOf(neighbour("aaaaaaaa")), nodes).isEmpty())
     }
 
-    @Test fun pingOnlyAfterMoving200Metres() {
+    @Test fun scansAfter200MetresButAtMostEvery15Seconds() {
         val here = CarMap.Geo(56.0, 10.0)
-        assertTrue(WarDrive.pingDue(null, here))
-        assertFalse(WarDrive.pingDue(here, CarMap.Geo(56.0 + 0.150 / 111.2, 10.0)))
-        assertTrue(WarDrive.pingDue(here, CarMap.Geo(56.0 + 0.210 / 111.2, 10.0)))
+        fun north(metres: Double) = CarMap.Geo(56.0 + metres / 111_200.0, 10.0)
+        assertTrue("the first", WarDrive.scanDue(null, 0, here, 0))
+        assertFalse("not far enough", WarDrive.scanDue(here, 0, north(150.0), 60_000))
+        assertFalse("too soon, however far", WarDrive.scanDue(here, 0, north(900.0), 14_999))
+        assertTrue(WarDrive.scanDue(here, 0, north(210.0), 15_000))
+        assertFalse("standing still", WarDrive.scanDue(here, 0, here, 3_600_000))
+    }
+
+    @Test fun aSilentPointAndTheWayUpSurviveTheWireFormat() {
+        val silent = point.copy(node = null, snr = null, rssi = null)
+        val o = WarDrive.json(silent)
+        assertEquals("silent", o.getString("kind"))
+        assertTrue(o.isNull("node") && o.isNull("snr") && o.isNull("rssi"))
+        assertFalse(o.has("snr_up"))
+        assertEquals(silent, WarDrive.parse(org.json.JSONObject(o.toString())))
+        val both = point.copy(snrUp = -9)
+        assertEquals(-9, WarDrive.json(both).getInt("snr_up"))
+        assertEquals(both, WarDrive.parse(org.json.JSONObject(WarDrive.json(both).toString())))
+        // The report says what is not there.
+        val rows = Drive.report(listOf(silent, both), utc = java.util.TimeZone.getTimeZone("UTC")).lines()
+        assertTrue(rows[1], rows[1].endsWith(",,silent,,,"))
+        assertTrue(rows[2], rows[2].endsWith(",-9"))
     }
 
     private val point = WarDrive.Point(

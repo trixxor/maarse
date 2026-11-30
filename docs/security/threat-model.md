@@ -9,7 +9,7 @@
 | Asset | Where it lives |
 | --- | --- |
 | Message content | in packets, in post offices, in carriers, in history on hosts |
-| Identity keys (Ed25519 + X25519) | `maarse-data` on hosts, flash on boards, the app's data |
+| Identity keys (Ed25519 + X25519) | `maarse-data` on hosts, flash on boards (the settings page and its spare sector), the app's data |
 | The recovery phrase (24 words) | the user's own storage |
 | Who talks to whom, when and from where (metadata) | visible on the air and on the backbone, see below |
 | Availability of the network | radio channel, repeaters, backbone hosts |

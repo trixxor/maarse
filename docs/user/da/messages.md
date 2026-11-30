@@ -31,6 +31,12 @@ tale sendes som filer (se [Filer, billeder og tale](files.md)).
 Beskeder i en **kanal** går til alle i den, så ingen sender en kvittering.
 Der ser du kun *Sendt til kanalen*.
 
+Sender du mange beskeder hurtigt efter hinanden fra en radio, sender den dem
+én ad gangen, så de sidste kan være et stykke tid om at nå frem. Kan den ikke
+gemme flere, får beskeden mærket *Error: The queue is full* (webklienten:
+*Ikke leveret: The queue is full*): vent et øjeblik, og send den igen.
+(Gælder radiofirmware nyere end 0.9.14, som endnu ikke er udgivet.)
+
 ## Når den anden person er væk
 
 Telefoner løber tør for batteri, folk kommer uden for rækkevidde, og

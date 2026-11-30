@@ -3,6 +3,8 @@
 //! changed while it runs (`RADIO_CFG`).
 
 use crate::health;
+use core::cell::Cell;
+use core::pin::pin;
 use crate::bus::{Pkt, RADIO_ASLEEP, RADIO_CANCEL, RADIO_CFG, RADIO_RX, RADIO_SLEEP, RADIO_TX, REC_REQ, REC_ROWS, REC_START_DELAY_MS, RSTATS, RecReq, RecRow, SWEEP, SweepReq, TxReq};
 use core::sync::atomic::Ordering::Relaxed;
 use embassy_futures::select::{Either, Either6, select, select6};
@@ -22,7 +24,21 @@ struct Planned {
     req: TxReq,
     /// Priority, fixed when queued (`maarse_core::qos`).
     prio: u8,
+    /// Times the channel was busy or could not be checked, and times sending failed.
+    busy: u8,
+    failed: u8,
+    /// Already given a random moment after a reception that held it back.
+    spread: bool,
 }
+
+/// A packet that waited for a reception goes within this many milliseconds after it (random).
+const HOLD_SPREAD_MS: u64 = 400;
+
+/// A channel check that fails counts as busy this many times; after that the packet is sent, so that a
+/// radio whose check never works is not silenced.
+const CHECK_RETRIES: u8 = 3;
+/// A transmission that fails is tried this many more times.
+const TX_RETRIES: u8 = 2;
 
 /// Packets on the bulletin channel jump the queue, but only this many per
 /// minute: the channel key is public, so anyone can post junk there, and a
@@ -191,27 +207,27 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
             let busy = match lora.prepare_for_cad(mdltn).await {
                 Ok(()) => {
                     stage(3);
-                    lora.cad(mdltn).await.unwrap_or(false)
+                    lora.cad(mdltn).await.unwrap_or(q.busy < CHECK_RETRIES)
                 }
-                Err(_) => false,
+                Err(_) => q.busy < CHECK_RETRIES,
             };
             let now_ms = Instant::now().as_millis();
             let air = tx_cfg.airtime().airtime_us(q.req.packet.len());
             if busy {
                 RSTATS.cad_busy.fetch_add(1, Relaxed);
-                let back = 100 + jitter.next(500);
+                // The longer the channel stays busy, the further apart the tries (up to 4 s).
+                let back = 100 + jitter.next(500 << q.busy.min(3));
                 let _ = queue.push(Planned {
                     due: Instant::now() + Duration::from_millis(back),
-                    req: q.req,
-                    prio: q.prio,
+                    busy: q.busy.saturating_add(1),
+                    ..q
                 });
             } else if !duty.try_consume(now_ms, air) {
                 RSTATS.duty_deferred.fetch_add(1, Relaxed);
                 let wait = duty.wait_ms(now_ms, air).min(600_000);
                 let _ = queue.push(Planned {
                     due: Instant::now() + Duration::from_millis(wait),
-                    req: q.req,
-                    prio: q.prio,
+                    ..q
                 });
             } else {
                 led(true);
@@ -243,22 +259,20 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
                     }
                 } else {
                     RSTATS.tx_err.fetch_add(1, Relaxed);
+                    if q.failed < TX_RETRIES {
+                        let _ = queue.push(Planned {
+                            due: Instant::now() + Duration::from_millis(100 + jitter.next(500)),
+                            failed: q.failed + 1,
+                            ..q
+                        });
+                    }
                 }
             }
             continue;
         }
 
-        // Listen until a packet arrives, a new job, new settings
-        // or the next planned time.
-        let mut next = queue
-            .iter()
-            .map(|q| q.due)
-            .min()
-            .unwrap_or(now + Duration::from_secs(30));
-        if let Some(r) = &rec {
-            // While a recording sweeps only its sweeps matter: whatever waits to be sent waits.
-            next = if now >= r.began { r.next.min(r.end) } else { next.min(r.began) };
-        }
+        // Listen until a packet arrives, new settings or the next planned time.
+        let mut next = next_wake(&queue, rec.as_ref(), now);
         stage(6);
         if lora
             .prepare_for_rx(RxMode::Continuous, &p.mdltn, &p.rx)
@@ -269,18 +283,58 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
             continue;
         }
         stage(7);
-        // Listening ends at `next` at the latest (it can be minutes away when the duty cycle is used up).
-        health::RADIO.expect(health::now_s(), next.saturating_duration_since(Instant::now()).as_secs() as u32);
-        match select6(
-            lora.rx(&p.rx, &mut buf),
-            RADIO_TX.receive(),
-            RADIO_CFG.wait(),
-            Timer::at(next),
-            RADIO_SLEEP.wait(),
-            SWEEP.wait(),
-        )
-        .await
-        {
+        // Longer than any packet at these settings stays on the air.
+        let longest = Duration::from_micros(p.cfg.airtime().airtime_us(255) as u64 + 100_000);
+        // Until when a packet being received may still be arriving.
+        let hearing = Cell::new(now);
+        let event = {
+            let mut rx = pin!(lora.rx_noting(&p.rx, &mut buf, || hearing.set(Instant::now() + longest)));
+            loop {
+                // Leaving receive mode in the middle of a packet loses it: new jobs are queued while
+                // listening goes on, and a due packet waits for the one arriving, though never for long
+                // (noise can look like a preamble).
+                let wake = match rec {
+                    None => hearing.get().min(next + longest * 2).max(next),
+                    Some(_) => next,
+                };
+                // Listening ends at `wake` at the latest (it can be minutes away when the duty cycle is used up).
+                health::RADIO.expect(health::now_s(), wake.saturating_duration_since(Instant::now()).as_secs() as u32);
+                match select6(
+                    rx.as_mut(),
+                    RADIO_TX.receive(),
+                    RADIO_CFG.wait(),
+                    Timer::at(wake),
+                    RADIO_SLEEP.wait(),
+                    SWEEP.wait(),
+                )
+                .await
+                {
+                    Either6::Second(req) => {
+                        // Cancellations first: they were sent before this job.
+                        while let Ok(id) = RADIO_CANCEL.try_receive() {
+                            queue.retain(|q| q.req.id != id);
+                        }
+                        plan(&mut queue, req, &urgent, &mut boost);
+                        RSTATS.tx_queue.store(queue.len() as u32, Relaxed);
+                        next = next_wake(&queue, rec.as_ref(), Instant::now());
+                    }
+                    // A preamble may have arrived since the timer was set.
+                    Either6::Fourth(()) if rec.is_none() && Instant::now() < hearing.get().min(next + longest * 2) => {}
+                    event => break event,
+                }
+            }
+        };
+        if matches!(event, Either6::First(_)) {
+            // What waited for this packet gets a random moment before it goes: the packet may call it off, and
+            // others who waited for the same packet would otherwise all start at once. Only once, so that steady
+            // traffic cannot hold it back for ever.
+            let now = Instant::now();
+            for q in queue.iter_mut().filter(|q| q.due <= now && !q.spread) {
+                q.due = now + Duration::from_millis(20 + jitter.next(HOLD_SPREAD_MS));
+                q.spread = true;
+            }
+        }
+        match event {
             Either6::First(Ok((len, status))) => {
                 let len = len as usize;
                 RSTATS.received(len, status.rssi as i32, status.snr as i32);
@@ -299,7 +353,8 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
             Either6::First(Err(_)) => {
                 RSTATS.rx_err.fetch_add(1, Relaxed);
             }
-            Either6::Second(req) => plan(&mut queue, req, &urgent, &mut boost),
+            // Queued while listening, above.
+            Either6::Second(_) => {}
             Either6::Third(cfg) => {
                 let _ = lora.enter_standby().await;
                 if let Some(np) = params(lora, cfg) {
@@ -337,6 +392,17 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
             Either6::Fifth(false) => {}
             Either6::Sixth(req) => sweep(lora, &p, req).await,
         }
+    }
+}
+
+/// When listening has to end for the next thing to do: the earliest queued packet, else 30 s from now.
+fn next_wake(queue: &[Planned], rec: Option<&RecRun>, now: Instant) -> Instant {
+    let due = queue.iter().map(|q| q.due).min().unwrap_or(now + Duration::from_secs(30));
+    match rec {
+        // While a recording sweeps only its sweeps matter: whatever waits to be sent waits.
+        Some(r) if now >= r.began => r.next.min(r.end),
+        Some(r) => due.min(r.began),
+        None => due,
     }
 }
 
@@ -484,5 +550,5 @@ fn plan(queue: &mut heapless::Vec<Planned, QUEUE>, req: TxReq, urgent: &maarse_c
             _ => return,
         }
     }
-    let _ = queue.push(Planned { due, req, prio });
+    let _ = queue.push(Planned { due, req, prio, busy: 0, failed: 0, spread: false });
 }

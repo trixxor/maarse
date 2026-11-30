@@ -10,6 +10,8 @@
 //! 0xE9000          OTA meta page (manifest + bitmap of finished blocks)
 //! 0xEA000-0xEBFFF  mailbox
 //! 0xEC000          identity, radio, administrators
+//! 0xED000-0xEEFFF  known contacts, sensor sector
+//! 0xEF000          spare sector of the settings page
 //! 0xF4000-         the Adafruit bootloader (never touched)
 //! ```
 //!

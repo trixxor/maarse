@@ -31,6 +31,12 @@ pictures and voice go as files (see [Files, pictures and voice](files.md)).
 Messages in a **channel** go to everyone in it, so nobody sends a receipt.
 There you only see *Sent to the channel*.
 
+If you send many messages quickly from a radio, it sends them one at a time,
+so the later ones can take a while to arrive. If it cannot keep any more, the
+message is marked *Error: The queue is full* (web client: *Not delivered: The
+queue is full*): wait a moment and send it again.
+(Applies to radio firmware newer than 0.9.14, not yet released.)
+
 ## When the other person is away
 
 Phones run out of battery, people go out of range, and sometimes a radio

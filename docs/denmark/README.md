@@ -1129,20 +1129,21 @@ message. Reproduce with `SEEDS=4 node tools/sim-experiments/quiet.mjs`.
 
 | Scenario | Shown | Acknowledged | Airtime |
 | --- | --- | --- | --- |
-| National, 12 messages a minute | 88.9 to 94.9 % | 75.9 to 89.4 % | -32 % |
-| National, 30 a minute | 80.8 to 84.0 % | 63.8 to 68.4 % | -16 % |
-| National, traffic from two hours after the start | 88.7 to 96.0 % | 78.2 to 93.9 % | -79 % |
-| Car on the E45 | 92.9 % both | 89.9 to 90.0 % | -5 % |
-| Town with patchy coverage | 64.4 to 69.3 % | 53.2 to 56.2 % | +16 % |
-| Forest with a bridge on a hill | 99.4 to 98.6 % | 98.2 to 96.7 % | +3 % |
-| Mail to handhelds that were off for half an hour | 97.8 to 98.1 % | – | -56 % |
-| Journey with the internet down (3 networks) | 36.0 to 37.3 % | – | -30 % |
-| No messages: airtime per radio and day (1 network) | – | – | 1381 to 223 s (own packets 52 to 7 s) |
+| National, 12 messages a minute | 90.6 to 94.6 % | 78.4 to 88.6 % | -30 % |
+| National, 30 a minute | 80.8 to 83.0 % | 64.5 to 68.7 % | -15 % |
+| National, traffic from two hours after the start | 89.7 to 96.0 % | 79.1 to 93.7 % | -77 % |
+| Car on the E45 | 97.7 to 98.4 % | 96.4 to 97.8 % | -13 % |
+| Town with patchy coverage | 66.8 to 70.3 % | 56.3 to 58.0 % | +17 % |
+| Forest with a bridge on a hill | 99.3 to 98.6 % | 98.1 to 96.7 % | +3 % |
+| Mail to handhelds that were off for half an hour | 96.9 to 99.4 % | – | -55 % |
+| Journey with the internet down (3 networks) | 36.0 % both | – | -28 % |
+| No messages: airtime per radio and day (1 network) | – | – | 1281 to 177 s (own packets 53 to 7 s) |
 
-Mail arrived a median 0.5 minutes after switching on before and 0.4 after, and nine in ten within 4.8 minutes before
-and 1.6 after. The regression suite delivers about the same on the journey with the internet down, far from its stored
-baseline of 2026-11-16, with or without this change. Few networks make a scenario noisy: the car moved from +16 % to
--5 % airtime between 8 and 32 of them.
+Measured 2026-11-30 with the delivery and radio fixes in the router. Mail arrived a median 0.5 minutes after switching
+on before and 0.4 after, and nine in ten within 2.8 minutes before and 0.7 after. The regression suite delivers about
+the same on the journey with the internet down, far from its stored baseline of 2026-11-16, with or without this
+change. Few networks make a scenario noisy: the car's airtime change has come out between -13 % and +16 % in different
+runs.
 
 **Corrected 2026-11-30.** The table first published here used the simulator's older packet sizes (preamble 8, no
 session overhead) and showed larger savings on the car (-24 %) and higher delivery everywhere.

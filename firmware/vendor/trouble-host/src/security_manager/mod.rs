@@ -23,7 +23,9 @@ use embassy_sync::waitqueue::WakerRegistration;
 use embassy_time::{Instant, TimeoutError, WithTimeout};
 use heapless::VecView;
 pub use pairing::OobData;
-use rand_chacha::ChaCha12Rng;
+// Må:rse patch: upstream uses ChaCha12 for this generator. The firmware already carries ChaCha20 for its
+// own keys, and a second generator costs flash.
+use rand_chacha::ChaCha20Rng;
 use rand_core::SeedableRng;
 use types::Command;
 pub use types::{PassKey, Reason};
@@ -187,7 +189,7 @@ impl<P: PacketPool> TxPacket<P> {
 /// Inner mutable state of the security manager
 struct Inner {
     /// Random generator
-    rng: ChaCha12Rng,
+    rng: ChaCha20Rng,
     /// Persistent LESC keypair (generated once when RNG is seeded)
     secret_key: crypto::SecretKey,
     /// Corresponding public key
@@ -345,6 +347,7 @@ impl Inner {
         pairing_sm.handle_l2cap_command(command, payload, &mut ops, &mut self.rng)
     }
 
+    #[cfg(any(feature = "central", feature = "legacy-pairing", test))]
     fn handle_central<P: PacketPool>(
         &mut self,
         bonds: &mut VecView<BondInformation>,
@@ -607,13 +610,18 @@ impl Inner {
                 user_initiated,
             )?);
         } else {
-            self.pairing_sm = Some(Pairing::initiate_central(
-                local_address,
-                peer_address,
-                &mut ops,
-                local_io,
-                user_initiated,
-            )?);
+            #[cfg(any(feature = "central", feature = "legacy-pairing", test))]
+            {
+                self.pairing_sm = Some(Pairing::initiate_central(
+                    local_address,
+                    peer_address,
+                    &mut ops,
+                    local_io,
+                    user_initiated,
+                )?);
+            }
+            #[cfg(not(any(feature = "central", feature = "legacy-pairing", test)))]
+            return Err(Error::InvalidState);
         }
         Ok(())
     }
@@ -632,7 +640,7 @@ pub struct SecurityManager<'d> {
 impl<'d> SecurityManager<'d> {
     /// Create a new SecurityManager
     pub(crate) fn new(bonds: &'d RefCell<VecView<BondInformation>>) -> Self {
-        let mut rng = ChaCha12Rng::from_seed([0u8; 32]);
+        let mut rng = ChaCha20Rng::from_seed([0u8; 32]);
         let secret_key = crypto::SecretKey::new(&mut rng);
         let public_key = secret_key.public_key();
         Self {
@@ -676,7 +684,7 @@ impl<'d> SecurityManager<'d> {
     /// Seed the security manager's CSPRNG and regenerate the persistent LESC keypair.
     pub(crate) fn set_random_generator_seed(&self, random_seed: [u8; 32]) {
         let mut inner = self.inner.borrow_mut();
-        inner.rng = ChaCha12Rng::from_seed(random_seed);
+        inner.rng = ChaCha20Rng::from_seed(random_seed);
         inner.secret_key = crypto::SecretKey::new(&mut inner.rng);
         inner.public_key = inner.secret_key.public_key();
     }
@@ -864,6 +872,7 @@ impl<'d> SecurityManager<'d> {
         )
     }
 
+    #[cfg(any(feature = "central", feature = "legacy-pairing", test))]
     fn handle_central<P: PacketPool>(
         &self,
         pdu: Pdu<P::Packet>,
@@ -894,7 +903,14 @@ impl<'d> SecurityManager<'d> {
         let result = if role == LeConnRole::Peripheral {
             self.handle_peripheral(pdu, connections, storage)
         } else {
-            self.handle_central(pdu, connections, storage)
+            #[cfg(any(feature = "central", feature = "legacy-pairing", test))]
+            {
+                self.handle_central(pdu, connections, storage)
+            }
+            #[cfg(not(any(feature = "central", feature = "legacy-pairing", test)))]
+            {
+                Err(Error::InvalidState)
+            }
         };
 
         {
@@ -1313,7 +1329,7 @@ mod tests {
 
     use bt_hci::param::{ConnHandle, LeConnRole};
     use embassy_sync::blocking_mutex::raw::NoopRawMutex;
-    use rand_chacha::ChaCha12Rng;
+    use rand_chacha::ChaCha20Rng;
     use rand_core::SeedableRng;
 
     use super::*;
@@ -1330,7 +1346,7 @@ mod tests {
     }
 
     fn test_inner(peer_address: Address) -> Inner {
-        let mut rng = ChaCha12Rng::from_seed([7; 32]);
+        let mut rng = ChaCha20Rng::from_seed([7; 32]);
         let secret_key = crypto::SecretKey::new(&mut rng);
         let public_key = secret_key.public_key();
         Inner {

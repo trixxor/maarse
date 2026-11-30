@@ -2625,9 +2625,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         }
         let mut token = [0u8; 16];
         self.rng.fill_bytes(&mut token);
-        let (id, actions) = self.router.send_typed(PacketType::Deposit, po, &p, token, now_ms()).ok()?;
-        self.apply(actions);
-        Some(id)
+        // Written this way to keep one copy of the actions on the stack: with
+        // `?` this frame was 2 KB larger on the ESP32.
+        let mut sent = None;
+        if let Ok((id, actions)) = self.router.send_typed(PacketType::Deposit, po, &p, token, now_ms()) {
+            self.apply(actions);
+            sent = Some(id);
+        }
+        sent
     }
 
     /// Mobile mode: a node whose best repeater keeps changing is moving (a

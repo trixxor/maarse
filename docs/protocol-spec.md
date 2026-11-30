@@ -440,13 +440,23 @@ announce, probe) are not forwarded; at `Critical` nothing is forwarded.
    reverse of the chosen trail, payload `count (1) | trail (count × u16 BE)`
    (the forward path).
 5. The sender recognises the token (or one of its last two older tokens),
-   stores the forward path as the route, acknowledges any included message,
-   and sends queued messages along the route.
+   stores the forward path as the route, and sends queued messages along the
+   route. The reply counts as the acknowledgement only of the message that the
+   request with **that token** carried (source after 0.9.14, not yet released;
+   before, a late reply to an older or bare request could confirm a message it
+   never carried). A sender that no longer remembers which message an older
+   token carried (another message has been carried since) counts none and sends
+   the queued message along the route instead.
 
 Retries: an unanswered request is repeated after `PATH_RETRY_MS` = 20 000 ms
 with a new token (last token byte + 1), up to `PATH_RETRIES` = 2 times. A late
 reply to an older token is still accepted. After the last retry, queued
-messages are dropped (or carried, 5.10).
+messages are dropped (or carried, 5.10). At most `MAX_PENDING` = 8 searches
+are open. A new one replaces a search that no queued message waits for; if all
+are waited for, the new one is not started (source after 0.9.14; before, the
+oldest was dropped and its queued message stayed in the queue unsent). An
+acknowledgement that arrives while a resend of the same message still waits for
+a route removes that copy, and the search if nothing else waits for it.
 
 ### 5.3 Floods
 
@@ -528,6 +538,11 @@ reaches it (also repeats, because the first ack may have been lost) with an
 `Ack`: destination = `ack_token(packet_id)`, path = reverse of the received
 path. `Datagram` is never acknowledged end to end.
 
+The `Ack` of a repeated message is usually byte for byte the same as the first
+one. It counts whenever the sender is waiting for that message again (source
+after 0.9.14; before, a sender that had already seen those bytes ignored them,
+so the same long message could be delivered over and over and never confirmed).
+
 **Delivery proof** (2026-11-27). The token above can be computed
 by anyone who heard the message, so it proves nothing. A recipient therefore
 acknowledges a `Data` message only after it has opened it, and adds a proof:
@@ -549,6 +564,10 @@ Only the sender and the recipient can compute it. It is carried as
 A sender whose recipient announces `CAP_PROOF` counts nothing else as
 delivered: an acknowledgement without the right proof is ignored, so the
 retries and the post office go on. For other recipients nothing changes.
+The router keeps the expected proof with the message for as long as it waits
+for a route, for its acknowledgement or is carried (source after 0.9.14;
+releases up to 0.9.14 remember only the last 16, and with more messages
+outstanding accept an acknowledgement without proof for the older ones).
 Repeaters pass the bytes on unread. A repeated copy of an opened message gets
 the same answer. A message the recipient cannot open is not acknowledged and
 gets no path reply, also for senders without proofs; a message from a sender
@@ -597,7 +616,40 @@ again, and the receiver read the earlier stamps as content (stored mail that
 could not be opened, extra items in a mail bundle). The fix is in the source
 after 0.9.14 and is not yet part of a release; a receiver cannot repair what an
 older sender adds, so every sender of deposits has to be updated.
+An acknowledgement of an earlier copy still counts while the resend is looking
+for a route; the resend is then dropped (5.2).
 A node marked `mobile` ignores routes older than `MOBILE_ROUTE_MS` = 300 000 ms.
+
+#### 5.6.1 Many messages at once (sender behaviour, radios)
+
+Source after 0.9.14, not yet released. Tested automatically and tried on two
+radios on a desk (bursts of 10 and 50 messages one way, good link); not tried
+on radios over a poor link or several hops. Nothing changes in any packet, and a receiver needs no update.
+
+A radio paces the direct messages its client (or its sensor setup) sends
+(`Router::send_paced`). Per destination:
+
+* The next message is sent when the one before it has been acknowledged or
+  given up, or has waited a quarter of the ack timeout (`PACE_PATIENCE`, 5 s
+  by default; counted again after a resend).
+* At most `PACE_WINDOW` = 4 are unacknowledged on the air at a time.
+* At most `PACE_SPAN` = 6 are sent after the oldest unacknowledged one. A
+  receiver keeps the keys of only 8 skipped messages (section 6), so a resend
+  further behind than that could not be opened.
+* The others wait in order. `Sent` is reported when a message is accepted,
+  also while it waits. A waiting message has no ack timeout and is not resent
+  before its first send.
+* A radio keeps at most `PACE_MAX` = 24 paced messages (all destinations), and
+  without a route to a destination at most 8 for it. The next one is refused
+  with error `QUEUE_FULL` before it is sealed. Fragments, deposits and other
+  packets awaiting an acknowledgement never push a paced message out.
+* If the destination cannot be found (5.2), its waiting messages are given up
+  with the others (or carried, 5.10). One that is left at a post office while
+  it waits is not sent directly.
+
+There is no event for a message that is given up; the client sees no receipt.
+Resync, session probes, mail and file chunks are not paced. maarse-host and
+maarse-sim do not pace.
 
 ### 5.7 Local repair
 
@@ -636,6 +688,27 @@ its own route to the destination; the anchor remembers
 `(ack_token(id), reverse of the received path)` and relays the `Ack` back.
 Several anchors in a row work the same way, up to `MAX_HOPS` in total.
 
+**Resends through an anchor** (source after 0.9.14, not yet released). A packet
+with the same ID as one the anchor has forwarded is the sender's resend (5.6).
+The anchor forwards it again, and passes one `Ack` back for each time it
+forwarded the packet, also when the bytes are the same as an earlier one. To
+limit forwarding loops it forwards a copy only if
+
+* it still remembers the leg (16 at most; a full table drops an expired leg
+  first, then one already answered, then the oldest);
+* at least three quarters of `ack_timeout_ms` (15 s by default) have passed
+  since it last forwarded the packet;
+* it has forwarded fewer than `ANCHOR_REPEATS` = 8 further copies; and
+* the copy is not its own onward transmission heard again.
+
+These limits hold while the anchor's duplicate filter remembers the packet ID.
+A copy that arrives after the filter has forgotten it is forwarded like a new
+packet, and the count of further copies starts anew, so the limits do not end
+every possible loop.
+
+Anchors from releases up to 0.9.14 drop every resend, so every anchor on the
+way has to be updated.
+
 ### 5.9 Edge bridge
 
 Purpose: a relay that hears a repeater is often its group's only way into the
@@ -657,7 +730,16 @@ Enabled when `carry_copies > 0` (firmware: relays with 4 copies; off
 elsewhere). A `Data` message the router gives up on (path request failed, or
 no ack after all retries) is carried with `carry_copies` tokens
 ("binary spray and wait"), for `CARRY_TTL_MS` = 30 min, at most `CARRY_MAX` = 8
-messages.
+messages. When that time is over the message is given up: copies waiting for a
+route are dropped and it is not resent or carried again, while an
+acknowledgement of a copy already on its way still counts (source after
+0.9.14; before, an attempt that failed after the expiry started a new 30
+minutes). A message pushed out because the carry store is full is not covered
+by this and may be taken again with a new lifetime. Only the carrier's own
+attempts are bound by the time: when the application sends the same bytes of a
+message that is still carried, that is a new send, with its own resends, and the
+carried copy gets `carry_copies` tokens (if it had fewer) and a new lifetime
+from then.
 
 Every `CARRY_EVERY_MS` = 5 s the carrier looks at neighbours heard within
 `CARRY_FRESH_MS` = 30 s (at most two handoffs/notices per step):
@@ -1152,10 +1234,17 @@ After the offer is acknowledged, the sender sends each chunk (section 6.5) as
 a `Fragment` packet along the route; every chunk is acknowledged end to end.
 The receiver checks the 16-byte hash when all chunks are in. Implementation
 parameters (`maarse-crypto/src/files.rs`, used by firmware): `MAX_FILE` =
-8192 bytes, `MAX_CHUNKS` = 64, `WINDOW` = 4 chunks in flight,
-`CHUNK_TIMEOUT_MS` = 30 000, `STALL_TIMEOUT_MS` = 300 000. `maarse-host` uses
-its own values (`FILE_WINDOW` = 8, `CHUNK_TIMEOUT` = 20 s, `FILE_TIMEOUT` =
-600 s) and allows larger files over TCP.
+8192 bytes, `MAX_CHUNKS` = 64, `WINDOW` = 1 chunk in flight,
+`CHUNK_TIMEOUT_MS` = 30 000, `STALL_TIMEOUT_MS` = 300 000. A chunk without
+acknowledgement is sent again earlier, `EARLY_RESENDS` = 4 times in a row,
+after a quarter of the router's ack timeout times (1 + repeaters / 2) (about
+6 s at SF9 on a direct link), as long as that is shorter than 30 s and a route
+is known. Firmware up to 0.9.14 has `WINDOW` = 4 and only the 30 s resend; the
+packets are the same, so old and new nodes send files to each other.
+`maarse-host` uses its own values (over TCP `FILE_WINDOW` = 8 and
+`CHUNK_TIMEOUT` = 20 s; over LoRa `FILE_WINDOW_LORA` = 1 and a resend timeout
+from the measured round trip, 2.5 to 20 s; `FILE_TIMEOUT` = 600 s) and allows
+larger files over TCP.
 
 ---
 
@@ -1658,6 +1747,13 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x48 | Scan | – | ask the nodes in direct radio reach to answer (2026-11-30). Reply `ScanStarted`, then one `ScanAnswer` per answer within about 9 s. Earlier software does not reply |
 | 0x44 | ConfirmRadio | – | keep the radio settings on trial (allowed through `Remote`); reply `Radio` with the settings in use. Without a trial it only answers that, so a repeated confirmation is harmless |
 
+Radio firmware takes the next command from USB or Bluetooth only when the
+queue of each connected client has room for at least 4 frames, and waits at most
+1 s for that (source after 0.9.14). A client that sends commands faster than it
+reads replies is slowed down instead of losing replies; one that stops reading
+can still lose them. Other events (received messages, logs) are dropped when a
+client queue is full, as before.
+
 ### 9.3 Events
 
 | Code | Name | Content |
@@ -1805,6 +1901,25 @@ not receive packets.
 
 Modem mode frame `0x42` (host to radio, one byte, no content): a message arrived at the
 host; a board with a buzzer beeps. It does not end modem mode. Boards without a buzzer ignore it.
+
+While in modem mode (USB, Bluetooth or Wi-Fi) the radio sends only what the host gives it: no
+hellos, announces, path searches, resends or mail checks of its own. An announce already being
+prepared and packets already queued when modem mode begins still go out. A USB or Bluetooth modem
+with a sensor setup keeps reading it and running its rules, sends nothing for it and does not sleep.
+(Working copy after 0.9.14; before, only a Wi-Fi modem was quiet.)
+
+Sending and receiving (working copy after 0.9.14, in modem and node mode): the radio stays in
+receive mode while packets are queued for sending. A packet that is due waits while another one is
+being received, from its detected preamble for at most the airtime of a 255-byte packet plus
+100 ms, and never longer than twice that past its due time. A packet that waited for a reception
+then goes at a random moment within 400 ms after it, so that the received packet can call it off
+and waiting nodes do not all start at once. Before, queueing a packet could cut off the reception in
+progress. A channel check that fails now counts as busy (three times, then the
+packet is sent anyway), the wait between tries on a busy channel grows to at most 4 s, and a failed
+transmission is tried twice more.
+
+A remote command to a node whose key the radio does not have still fails, but the radio now asks
+the network for the key, so that a later try works (working copy after 0.9.14).
 
 Recording on the radio itself (2026-11-26 ). Command `0x3e` `SweepRecStart` (start kHz
 u32, step kHz u16, duration s u16 (1 to 600), interval u8 in tenths of a second with 0 = 1, threshold dB u8 with 0 = 6) makes

@@ -3,5 +3,11 @@ target = "thumbv7em-none-eabihf"
 
 # The app area is 388 KB and Bluetooth pairing needs about 50 KB of it: fold
 # identical functions and use the small AES.
+#
+# Inline threshold: `opt-level = "z"` inlines with threshold 5. Many small functions cost more flash
+# as calls than inlined, and 10 makes the image about 4 KB smaller. Measured on 2026-11-29 with
+# rustc 1.99.1: 6 to 10 give the same image, 12 to 20 gain less, 0 and 50 give a larger one than the
+# default. Measure again after a toolchain update. This is an option of LLVM itself: if a newer
+# compiler stops with "Unknown command line argument", remove the two entries.
 [target.thumbv7em-none-eabihf]
-rustflags = ["-Clink-arg=--icf=all", "--cfg", "aes_compact"]
+rustflags = ["-Clink-arg=--icf=all", "--cfg", "aes_compact", "-C", "llvm-args=-inline-threshold=10"]

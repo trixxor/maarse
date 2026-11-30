@@ -246,13 +246,24 @@ where
         packet_params: &PacketParams,
         receiving_buffer: &mut [u8],
     ) -> Result<(u8, PacketStatus), RadioError> {
+        self.rx_noting(packet_params, receiving_buffer, || {}).await
+    }
+
+    /// Like [`LoRa::rx`], and calls `heard` whenever a preamble or header arrives, so that the caller can
+    /// leave the radio alone until the packet has had time to end (Må:rse patch).
+    pub async fn rx_noting(
+        &mut self,
+        packet_params: &PacketParams,
+        receiving_buffer: &mut [u8],
+        mut heard: impl FnMut(),
+    ) -> Result<(u8, PacketStatus), RadioError> {
         if let RadioMode::Receive(listen_mode) = self.radio_mode {
             self.radio_kind.do_rx(listen_mode).await?;
             loop {
                 self.wait_for_irq().await?;
                 match self.radio_kind.process_irq_event(self.radio_mode, None, true).await {
                     Ok(Some(actual_state)) => match actual_state {
-                        IrqState::PreambleReceived => continue,
+                        IrqState::PreambleReceived => heard(),
                         IrqState::Done => {
                             let received_len = self.radio_kind.get_rx_payload(packet_params, receiving_buffer).await?;
                             let rx_pkt_status = self.radio_kind.get_rx_packet_status().await?;

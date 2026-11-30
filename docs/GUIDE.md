@@ -73,6 +73,8 @@ The web client (`maarse-client/index.html`) works over WebSocket (maarse-host), 
 
 Files on firmware nodes (`firmware/common/src/node/files.rs`, the logic in `maarse-crypto/src/files.rs`) use the same format as maarse-host, so the two can send files to each other. The node sends and receives one file at a time in each direction (two static buffers of 8 KB). A received file is sent to the client when it is complete and checked; if no client is connected, it stays in RAM until a client connects (it is overwritten by the next file and disappears on restart). Files are not put in the mailbox: one file would fill the 8 KB of flash completely.
 
+**One chunk at a time** (source after 0.9.14, not yet released; tried only on two radios on a desk). A firmware node sends the next chunk when the one before is acknowledged. Earlier firmware sent four in a row: a LoRa radio is half duplex and the recipient acknowledges a chunk at the moment the next one starts, so in recorded desk tests on a direct link the chunk that followed a received one was lost in 112 of 114 cases, and the sender then waited about 24 s. A chunk without acknowledgement is now sent again after about 6 s at SF9 on a direct link (half as much again for every repeater), four times in a row, then every 30 s; the router looks for a new route about 24 s after the last early attempt, so a broken route is repaired later than before (about 48 s instead of 24 s). Where the quarter of the ack timeout reaches 30 s (slow settings such as SF12, or long routes) only the 30 s resend applies. Only the sender needs the new firmware. In a software model of two radios (radio timing calibrated to the recordings, not a radio measurement) the median for 8000 B went from about 280 s to about 80 s.
+
 ## Web flasher
 
 `flash.html` (served by maarse-host and maarse-server at `/flash.html`, linked from the client's Firmware page) installs firmware over USB from Chrome or Edge, also on blank boards and boards with other firmware:
@@ -353,7 +355,9 @@ A maarse-host at home can work as one shared inbox that the phone, the laptop an
 - Routes are found with a flood through repeaters. The first message travels along in the request and is acknowledged with the reply.
 - Repeaters with worse SNR send first, and repeaters with low battery wait longer.
 - Flood suppression (a repeater stays quiet when a nearby neighbour with good SNR has sent the same thing), per-hop acknowledgement with retransmission, and end-to-end acknowledgement.
+- **Resends and "delivered"** (source after 0.9.14, not yet released or tried on hardware): anchors pass resends on instead of dropping them as copies; a reply to an earlier path search confirms only the message that search carried; a repeated acknowledgement counts for a message that is awaited again; a confirmed message is no longer sent again; the expected delivery proof is kept as long as the message is outstanding; and a queued message no longer loses its path search. No packet format changed (protocol-spec 5.2, 5.5, 5.8, 5.10).
 - **Route repair:** without an acknowledgement within 20 s the route is forgotten, and the message is sent again with a new path request (up to 2 times). Unanswered path requests are repeated after 20 s (45 s until 2026-11-26; in maarse-sim 20 s with the compact frame gave 2-6 % less airtime and up to 3.5 points more delivered), only 80 % of the path requests a repeater hears are forwarded, and a late reply to an older request still counts.
+- **Many messages at once** (radios; source after 0.9.14, not yet released; tried only on two radios on a desk, over a good link): messages to one recipient go one after the other. The next is sent when the one before is acknowledged, or after 5 s without an acknowledgement; at most 4 are unacknowledged at a time and at most 6 are sent after the oldest of those. A radio holds at most 24 (8 for a recipient it has no route to) and refuses more with "The queue is full". It also waits with the next command until the reply to it can be queued, and counts a packet it cannot hand to the radio task under "radio dropped". A message that is given up is still not reported (protocol-spec 5.6.1).
 - **Mobile nodes** (`mobile = true`) do not trust routes older than 30 s.
 - **Local repair:** a repeater whose next hop on a path stops answering (no forward after 4 tries) sends the packet straight to a node further along the path that it has heard in the last 2 minutes, or to the recipient itself, with the dead hop cut out. The dead hop is remembered for 5 minutes (or until heard again), so later packets skip it at once. The packet format is unchanged. `maarse-sim --kill N [--kill-at s]` switches N repeaters off mid-run, and `--repair off` compares with the old behaviour (120 nodes, 3 repeaters killed, 8 seeds: 99.2 % → 99.8 % acked, same airtime).
 - **Send priorities** (firmware radio queue, `maarse-core/src/qos.rs`): of the packets that are due, acks, path responses and carry notices go first, then direct messages and bulletins, then channel messages, then fragments (files, voice), and path requests and announces last. A full queue drops the least urgent packet. The flood slot follows the SF (`qos::slot_ms`, about 200 ms at SF9 and 1.3 s at SF12), and the ack timeout (20 s), path request retry interval (20 s) and hop timeout (3 s) grow with it (`qos::scale_timeout`: `base * slot / 200`, never below the base; `Router::set_slot`). The firmware applies this at startup and on every `SetRadio`. In `maarse-sim` (5 seeds each, delivered / acknowledged) the SF slot alone was worse, and only together with scaled timeouts did it help: 120 nodes on 30 km, SF11 79/48 % fixed, 77/43 % SF slot, 90/73 % SF slot + scaled timeouts; SF12 65/26, 59/18, 70/37 %. 200 nodes on 12 km, SF11 94/80, 97/93, 99/96 %; SF12 79/29, 74/47, 86/74 %. SF9 is unchanged (99.7-100 %). Try it with `--slot sf [--timeouts scaled]`.
@@ -385,7 +389,7 @@ A relay that can reach a repeater (say, someone who climbs a hill) is often the 
 
 ### Store-carry-forward ("carry") and the delivered notice
 
-With `carry_copies > 0` (on in firmware for the relay role with 4 copies; off for repeaters, clients and the host; `maarse-sim --carry N` to try it), a direct message the router gives up on is carried instead of dropped: the node keeps it with N tokens and hands half of them to new encounters ("binary spray and wait"), and to the destination when it is heard. Copies live 30 minutes. Details are in `maarse-core/src/router.rs` ("Carry").
+With `carry_copies > 0` (on in firmware for the relay role with 4 copies; off for repeaters, clients and the host; `maarse-sim --carry N` to try it), a direct message the router gives up on is carried instead of dropped: the node keeps it with N tokens and hands half of them to new encounters ("binary spray and wait"), and to the destination when it is heard. Copies live 30 minutes, after which the message is given up and not carried again (releases up to 0.9.14 could renew the time; the fix is in the source, not yet released). If the application sends the same bytes again while they are carried, that is a new send and the 30 minutes start from it. Details are in `maarse-core/src/router.rs` ("Carry").
 
 - **Carry packet** (type 11): a one-element path naming the receiving neighbour, payload `tokens (1) | ttl left in s (u16 BE) | from (PathId, u16 BE) | message`. The message stays end-to-end encrypted.
 - **Delivery proof** (2026-11-27): "delivered" now means the recipient opened the message. Its acknowledgement carries 8 bytes that only sender and recipient can compute, so a stranger cannot fake it (protocol-spec 5.5). A host sends nothing whose encryption state it cannot save to disk, and ignores a message it has already received.
@@ -622,6 +626,48 @@ only choose a new one: no messages, settings or administrators. USB works as bef
   LoRa, no unwanted restarts in 6 to 25 minutes of running, and on the Heltec a restart by the watchdog from a test build whose
   radio loop hangs on purpose. Not yet tested: the larger Bluetooth notifications, the Heltec display, the restart after a
   panic on nRF52840, an over-the-air update with the watchdog running, sensor sleep, and Wi-Fi.
+
+## Firmware: smaller nRF52840 image (2026-11-29, not released)
+
+Applies to the next firmware after 0.9.14, WisMesh Tag and XIAO nRF52840 only; the ESP32-S3 builds do not use the
+changed settings or code. **Built and measured on a PC; not yet tested on hardware.**
+
+- **Why:** the XIAO image had under 1 KB left of the 397,312 byte app area (396,544 to 396,800 bytes, depending on the
+  build folder), so further fixes did not fit.
+- **No change** to features, protocol, stored settings, Bluetooth pairings or over-the-air updates.
+- **Compiler:** inline threshold 10 instead of 5 (`firmware/nrf/.cargo/config.toml`). A build that sets the `RUSTFLAGS`
+  environment variable replaces these flags and gets a larger image.
+- **Bluetooth library** (`firmware/vendor/trouble-host`): the pairing code for the central role is no longer built in.
+  A radio only accepts connections, so it never takes that role. The pairing code's random generator is ChaCha20
+  instead of ChaCha12, still seeded from the Bluetooth controller at every start.
+- **To check on hardware:** pairing a new phone with the code, reconnecting with a stored pairing after a restart, a
+  wrong code, and an over-the-air update, on both nRF52840 boards.
+
+## Firmware: settings survive a power cut (2026-11-29, not released)
+
+Applies to the next firmware after 0.9.14, all boards. Tested with simulated flash on a PC; **not yet tested on hardware**.
+
+- **Before:** every save erased the only settings page and wrote it again. A power cut in between could leave the node
+  without its identity, and it then made a new one: a new address, no administrators, no mail keys.
+- **Now:** the settings are written first to a spare sector (nRF52840 `0xEF000`, ESP32-S3 `0x216000`) with a checksum and a
+  "pending" mark, then to the settings page, which is read back before the mark is cleared. After a power cut the node has the
+  old settings or the new ones, never a mix (`firmware/common/src/storage.rs`). The same covers identity, radio settings,
+  administrators, role, regions, name, Wi-Fi, Bluetooth pairing, mail keys and remote command counters. A save now erases two
+  sectors instead of one.
+- **Damaged settings page.** A page that holds radio settings, administrators, remote command counters or mail keys but no
+  identity (and no usable spare sector), or that cannot be read, is not overwritten: the node runs with a temporary identity
+  that changes at every restart and cannot save settings until the identity is set again from the web client (which replaces
+  the page; the Android app cannot do this, and the node logs nothing about it). A damaged page that holds only other
+  settings (such as name or Wi-Fi) is given a new identity.
+- **Update from older firmware.** Nothing is converted: the settings page keeps its format, and the spare sector is filled by
+  the first save. Identity and settings are kept.
+- **Downgrade.** Older firmware reads the same settings page and ignores the spare sector, so identity and settings are kept
+  (and the old risk returns). After upgrading again, what the older firmware saved applies. One exception: if power was cut in
+  the middle of a save, start the new firmware once before downgrading. The spare sector keeps a second copy of the identity
+  key and mail keys; older firmware does not update that copy, so it can hold older mail keys until the next save by the new
+  firmware. "Erase the whole flash" removes both.
+- **Not covered:** the sensor sector (recipe, owners, state, replay guard), the known contacts sector and the compaction of
+  the radio's mailbox are still erased and rewritten in place; a power cut during those writes can lose their contents.
 
 ## Plain status, node types and MeshCore in the node list (2026-11-27)
 
@@ -1234,9 +1280,9 @@ feed is disabled.
 - **nRF52840:** compiled for both boards (about 270 KB flash, 95 KB RAM). Bluetooth (Nordic UART) is included.
   - WisMesh Tag: app at 0x26000 (S140 v6).
   - XIAO: app at 0x27000 (S140 v7).
-  - Flash placement: app at most up to 0x88000, staging area for updates 0x88000–0xE8FFF, OTA meta page 0xE9000, mailbox at 0xEA000–0xEBFFF, settings at 0xEC000 (see "Firmware updates").
+  - Flash placement: app at most up to 0x88000, staging area for updates 0x88000–0xE8FFF, OTA meta page 0xE9000, mailbox at 0xEA000–0xEBFFF, settings at 0xEC000 with their spare sector at 0xEF000 (see "Firmware updates").
 - **ESP32-S3:** built for both boards with Espressif's Xtensa toolchain (about 550 KB app on the Heltec V4, of which about 220 KB for Bluetooth; the app partition is 2 MB). `--features check-esp32c6` still type-checks the code against the ESP32-C6.
-  - Settings and mailbox are in the partition `maarse` at 0x210000 (see `firmware/esp/partitions.csv`). The app is in `ota_0`/`ota_1` (see "Firmware updates").
+  - Settings (with their spare sector at 0x216000) and mailbox are in the partition `maarse` at 0x210000 (see `firmware/esp/partitions.csv`). The app is in `ota_0`/`ota_1` (see "Firmware updates").
   - Heltec V4: the default transmit power is 10 dBm, because the PA adds about 7–10 dB on top. The PA control (GPIO7/2/46) follows Meshtastic for the GC1109 version. If your board has the KCT8103L (newer V4), the control may need adjusting.
   - Bluetooth (Nordic UART) is included: esp-radio's BLE controller with TrouBLE as host, the same GATT service, frames and name (`Maarse-xxxx`) as on nRF. The controller uses a 72 KB heap (esp-alloc). Not tried on hardware, especially not the interplay with LoRa and USB.
 - **Missing:** files over LoRa on firmware and segmented paths over 12 hops.
@@ -1303,6 +1349,7 @@ All four can be sent via `Remote` (0x0c) to a node you are an administrator of; 
 0x00000  MBR            0x26000/0x27000  app (at most to 0x87FFF)  0xE9000  OTA meta page
 0x01000  S140           0x88000          staging (388 KB)           0xEA000  mailbox
                                                                     0xEC000  settings
+                                                                    0xEF000  settings, spare sector
                                                                     0xF4000  bootloader (never touched)
 ```
 
@@ -1333,6 +1380,7 @@ Every extra hop repeats all of it. **Original recommendation:** update neighbour
 6. ~~Remote update over LoRa~~ (shelved).
 7. ESP32-S3: the first USB flash with the new partition table keeps the identity; OTA to `ota_1`, then `ota_0`; an invalid image in the other partition makes the bootloader start the old one.
 8. Bluetooth/LoRa keep running during flash writes (the staging area is written while the radio is active).
+9. Settings survive a power cut: update from 0.9.14 keeps identity and settings; cutting power during repeated saves never gives a new identity; a downgrade and upgrade keep it too.
 
 **Rescue if something goes wrong:** nRF52840: double press on reset → the USB drive appears → drag `dist/maarse-<board>.uf2` over (the bootloader is never touched). ESP32-S3: hold BOOT down, press RESET, and flash with `espflash flash --erase-parts otadata --partition-table firmware/esp/partitions.csv <elf>` (or `esptool.py write_flash 0x0 dist/maarse-<board>.bin`).
 

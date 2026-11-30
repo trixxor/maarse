@@ -204,6 +204,7 @@ async fn main(spawner: Spawner) {
     let mut flash = storage::Flash::new(
         Nvmc::new(p.NVMC),
         storage::CFG_ADDR,
+        storage::SPARE_ADDR,
         storage::MAIL_START,
         MAIL_BUF.init([0xFF; maarse_fw_common::storage::MAIL_AREA]),
     )

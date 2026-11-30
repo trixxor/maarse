@@ -8,11 +8,14 @@
 //!
 //! * **Sending**: the client transfers the file with `FileBegin`/`FileData`/
 //!   `FileEnd` into a static buffer (one file at a time). The node sends
-//!   the offer, waits for the acknowledgement and then sends the chunks with a window of
-//!   [`WINDOW`]. Chunks are only sent while the radio's send queue is short, so a
+//!   the offer, waits for the acknowledgement and then sends one chunk at a time
+//!   ([`WINDOW`]): the next one goes when the acknowledgement is here, so it does not
+//!   collide with it. Chunks are only sent while the radio's send queue is short, so a
 //!   busy channel or the duty cycle limit slows the transfer down instead of
-//!   filling the queue. Chunks without acknowledgement are sent again after 30 s; without
-//!   progress for 5 minutes the file is abandoned.
+//!   filling the queue. A chunk without acknowledgement is sent again after about
+//!   6 s at SF9 on a direct link (longer on a longer route and at higher spreading
+//!   factors), four times in a row, and after that every 30 s; without progress for
+//!   5 minutes the file is abandoned.
 //! * **Receiving**: one file at a time is collected in another static buffer and
 //!   checked (SHA-256). Then it is sent to the client as `FileChunk`,
 //!   at the pace USB/Bluetooth can take them. If there is no client (the queues
@@ -32,7 +35,7 @@ use maarse_core::Address;
 use maarse_core::companion::{Event, MAX_TEXT, error_code, text};
 use maarse_core::content::{FileOffer, OFFER_FIXED};
 use maarse_crypto::files::{
-    AckResult, ChunkResult, Incoming, MAX_FILE, Outgoing, TickResult, Upload, WINDOW,
+    AckResult, ChunkResult, Incoming, MAX_FILE, Outgoing, TickResult, Upload, WINDOW, chunk_patience_ms,
 };
 use maarse_crypto::ratchet::MAX_FS_TEXT;
 use maarse_crypto::seal::MAX_DM_TEXT;
@@ -420,6 +423,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if let Some(out) = self.files.out.as_mut() {
             let file_id = out.file_id;
             let dest = out.dest;
+            // Without a route nothing can be sent: the router is looking for one.
+            let patience = self.router.routes().get(&dest).map_or(u64::MAX, |r| chunk_patience_ms(self.router.ack_timeout_ms, r.path.len()));
+            out.set_patience(patience);
             match out.tick(now) {
                 TickResult::Idle => self.file_pump(),
                 TickResult::ResendOffer => {

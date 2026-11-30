@@ -6,7 +6,8 @@
 //! * XIAO nRF52840: S140 v7 -> the app starts at 0x27000
 //! The app may go at most to 0x88000; 0x88000-0xE8FFF is the staging area for
 //! firmware updates and 0xE9000 its meta page (see src/ota.rs).
-//! 0xEA000-0xEBFFF is the mailbox, the page at 0xEC000 the node's identity.
+//! 0xEA000-0xEBFFF is the mailbox, the page at 0xEC000 the node's identity
+//! (its spare sector at 0xEF000, see src/storage.rs).
 use std::{env, fs, path::PathBuf};
 
 fn main() {

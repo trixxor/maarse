@@ -20,10 +20,20 @@ pub const MAX_FILE: usize = 8 * 1024;
 pub const MAX_CHUNKS: usize = 64;
 const _: () = assert!(MAX_FILE.div_ceil(CHUNK_DATA) <= MAX_CHUNKS);
 
-/// Chunks that may be in flight without acknowledgement.
-pub const WINDOW: usize = 4;
+/// Chunks that may be in flight without acknowledgement: one. A LoRa radio is
+/// half duplex, and the recipient acknowledges a chunk at the moment the next
+/// one would start: with several chunks in a row the next one is lost, or the
+/// acknowledgement is.
+pub const WINDOW: usize = 1;
 /// A chunk (or the offer) without acknowledgement is sent again after this time.
+/// A chunk is sent again sooner, [`EARLY_RESENDS`] times, if the caller has
+/// set a shorter patience ([`Outgoing::set_patience`]).
 pub const CHUNK_TIMEOUT_MS: u64 = 30_000;
+/// How many times in a row a chunk is given up after the patience instead of
+/// [`CHUNK_TIMEOUT_MS`]. After that the long timeout applies until a chunk is
+/// acknowledged, so that the router gets its turn to look for a new route (a
+/// resend restarts the router's own wait for the acknowledgement).
+pub const EARLY_RESENDS: u8 = 4;
 /// The transfer is abandoned if there has been no progress in this time.
 /// Measured from the latest acknowledgement, so a slow channel (duty cycle) does not
 /// abort a transfer that is making progress.
@@ -32,6 +42,14 @@ pub const STALL_TIMEOUT_MS: u64 = 300_000;
 /// Number of chunks in a file of `size` bytes.
 pub fn chunks_for(size: usize) -> u16 {
     size.div_ceil(CHUNK_DATA).max(1) as u16
+}
+
+/// How long a chunk waits for its acknowledgement before it is sent again, on a
+/// route with `hops` repeaters: a quarter of the router's ack timeout (which
+/// grows with the airtime of the radio settings, 6 s at SF9), and half as much
+/// again for every repeater.
+pub fn chunk_patience_ms(ack_timeout_ms: u32, hops: usize) -> u64 {
+    u64::from(ack_timeout_ms) * (2 + hops as u64) / 8
 }
 
 fn all_bits(n: u16) -> u64 {
@@ -135,6 +153,9 @@ pub struct Outgoing {
     offer_acked: bool,
     offer_sent: u64,
     last_progress: u64,
+    patience: u64,
+    /// Chunks given up after the patience since the last acknowledged one.
+    early: u8,
     /// (msg_id, what, sent at)
     in_flight: heapless::Vec<(u64, Slot, u64), { WINDOW + 1 }>,
 }
@@ -176,9 +197,18 @@ impl Outgoing {
             offer_acked: false,
             offer_sent: now,
             last_progress: now,
+            patience: CHUNK_TIMEOUT_MS,
+            early: 0,
             in_flight: heapless::Vec::new(),
         };
         Ok((o, offer))
+    }
+
+    /// How long a chunk waits for its acknowledgement the first
+    /// [`EARLY_RESENDS`] times (see [`chunk_patience_ms`]). [`CHUNK_TIMEOUT_MS`]
+    /// or more turns the early resend off, e.g. while there is no route.
+    pub fn set_patience(&mut self, ms: u64) {
+        self.patience = ms;
     }
 
     /// The offer has been sent (or sent again) with `msg_id`.
@@ -229,6 +259,7 @@ impl Outgoing {
                 AckResult::OfferAcked
             }
             Slot::Chunk(i) => {
+                self.early = 0;
                 if self.acked & (1 << i) == 0 {
                     self.acked |= 1 << i;
                     self.done += 1;
@@ -242,15 +273,22 @@ impl Outgoing {
         self.acked == all_bits(self.chunks)
     }
 
-    /// Forgets chunks without acknowledgement after [`CHUNK_TIMEOUT_MS`], so they
-    /// are sent again. The offer is sent again until it is acknowledged.
+    /// Forgets chunks without acknowledgement after the patience or
+    /// [`CHUNK_TIMEOUT_MS`] (see [`EARLY_RESENDS`]), so they are sent again. The
+    /// offer is sent again until it is acknowledged.
     pub fn tick(&mut self, now: u64) -> TickResult {
         if now.saturating_sub(self.last_progress) > STALL_TIMEOUT_MS {
             return TickResult::Failed;
         }
+        let early = self.early < EARLY_RESENDS && self.patience < CHUNK_TIMEOUT_MS;
+        let limit = if early { self.patience } else { CHUNK_TIMEOUT_MS };
+        let before = self.chunks_in_flight();
         self.in_flight.retain(|(_, s, sent)| {
-            matches!(s, Slot::Offer) || now.saturating_sub(*sent) < CHUNK_TIMEOUT_MS
+            matches!(s, Slot::Offer) || now.saturating_sub(*sent) < limit
         });
+        if early && self.chunks_in_flight() < before {
+            self.early += 1;
+        }
         if !self.offer_acked && now.saturating_sub(self.offer_sent) >= CHUNK_TIMEOUT_MS {
             return TickResult::ResendOffer;
         }
@@ -422,6 +460,69 @@ mod tests {
         assert_eq!(out.tick(2 * CHUNK_TIMEOUT_MS), TickResult::Idle);
         assert_eq!(out.next_chunk(), Some(0), "chunk 0 is sent again");
         assert_eq!(out.tick(CHUNK_TIMEOUT_MS + STALL_TIMEOUT_MS + 1), TickResult::Failed);
+    }
+
+    #[test]
+    fn the_next_chunk_waits_for_the_acknowledgement_of_the_one_before() {
+        let src = data(2000);
+        let (mut out, _) = Outgoing::new(1, [0; 32], Address([1; 16]), &src, b"", b"", 0).unwrap();
+        out.offer_sent(1, 0);
+        out.on_ack(1, 0);
+        assert_eq!(out.next_chunk(), Some(0));
+        out.chunk_sent(0, 10, 0);
+        assert_eq!(out.next_chunk(), None);
+        out.on_ack(10, 1_500);
+        assert_eq!(out.next_chunk(), Some(1));
+    }
+
+    #[test]
+    fn a_chunk_is_sent_again_early_a_few_times_and_then_waits_the_full_time() {
+        let src = data(2000);
+        let (mut out, _) = Outgoing::new(1, [0; 32], Address([1; 16]), &src, b"", b"", 0).unwrap();
+        out.offer_sent(1, 0);
+        out.on_ack(1, 0);
+        out.set_patience(6_000);
+        let mut now = 0;
+        let early = u64::from(EARLY_RESENDS);
+        for msg in 10..10 + early + 2 {
+            let wait = if msg < 10 + early { 6_000 } else { CHUNK_TIMEOUT_MS };
+            assert_eq!(out.next_chunk(), Some(0), "message {msg}");
+            out.chunk_sent(0, msg, now);
+            assert_eq!(out.tick(now + wait - 1), TickResult::Idle);
+            assert_eq!(out.next_chunk(), None, "message {msg} given up too early");
+            now += wait;
+            assert_eq!(out.tick(now), TickResult::Idle);
+        }
+        // An acknowledged chunk brings the early resends back.
+        out.chunk_sent(0, 100, now);
+        assert!(out.on_ack(100, now + 1_000).is_some());
+        out.chunk_sent(1, 101, now + 1_000);
+        out.tick(now + 7_000);
+        assert_eq!(out.next_chunk(), Some(1));
+    }
+
+    #[test]
+    fn no_early_resend_without_a_patience_shorter_than_the_timeout() {
+        let src = data(500);
+        for patience in [CHUNK_TIMEOUT_MS, u64::MAX] {
+            let (mut out, _) = Outgoing::new(1, [0; 32], Address([1; 16]), &src, b"", b"", 0).unwrap();
+            out.offer_sent(1, 0);
+            out.on_ack(1, 0);
+            out.set_patience(patience);
+            out.chunk_sent(0, 10, 0);
+            out.tick(CHUNK_TIMEOUT_MS - 1);
+            assert_eq!(out.next_chunk(), None);
+            out.tick(CHUNK_TIMEOUT_MS);
+            assert_eq!(out.next_chunk(), Some(0));
+        }
+    }
+
+    #[test]
+    fn patience_grows_with_the_airtime_and_the_route() {
+        // 20 s scaled to the 239 ms slot of SF9.
+        assert_eq!(chunk_patience_ms(23_900, 0), 5_975);
+        assert_eq!(chunk_patience_ms(23_900, 2), 11_950);
+        assert!(chunk_patience_ms(160_000, 0) > CHUNK_TIMEOUT_MS, "SF12: no early resend");
     }
 
     #[test]

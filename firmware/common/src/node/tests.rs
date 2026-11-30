@@ -63,6 +63,10 @@ struct Air {
     lose_data: usize,
     /// The packets lost that way (their later copies arrive).
     lost: Vec<Pkt>,
+    /// Every file chunk and path request of the first node, with the time.
+    sent_by_a: Vec<(Instant, PacketType, Pkt)>,
+    /// The first copy of the chunk this many new ones from now is lost.
+    lose_fragment: Option<usize>,
 }
 
 /// One test at a time, each starting with empty channels.
@@ -94,6 +98,23 @@ impl Air {
             self.queue.retain(|q| q.3 != id || q.1 == i);
         }
         while let Ok(t) = RADIO_TX.try_receive() {
+            if i == 0
+                && let Ok(p) = maarse_core::packet::Packet::decode(&t.packet)
+                && matches!(p.header.ptype, PacketType::Fragment | PacketType::PathRequest)
+            {
+                let new = !self.sent_by_a.iter().any(|s| s.2 == t.packet);
+                self.sent_by_a.push((Instant::now(), p.header.ptype, t.packet.clone()));
+                if p.header.ptype == PacketType::Fragment
+                    && new
+                    && let Some(n) = self.lose_fragment
+                {
+                    self.lose_fragment = n.checked_sub(1);
+                    if n == 0 {
+                        // Never reaches the other node.
+                        continue;
+                    }
+                }
+            }
             let at = Instant::now() + Duration::from_millis(u64::from(t.delay_ms) + 300);
             self.queue.push_back((at, 1 - i, t.packet, t.id));
         }
@@ -166,7 +187,7 @@ impl Air {
 /// Two radios that have heard each other and have a session both ways.
 fn talking() -> Air {
     MockDriver::get().advance(Duration::from_secs(3600));
-    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new() };
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None };
     let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
     air.command(0, Command::SetTime { unix: 1_795_000_000 });
     air.command(1, Command::SetTime { unix: 1_795_000_000 });
@@ -327,7 +348,7 @@ fn a_packet_the_radio_task_cannot_take_is_counted() {
 fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     let _alone = alone();
     MockDriver::get().advance(Duration::from_secs(3600));
-    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new() };
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None };
     let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
     air.command(0, Command::SetTime { unix: 1_795_000_000 });
     air.command(1, Command::SetTime { unix: 1_795_000_000 });
@@ -472,11 +493,72 @@ fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     assert!(air.acked(air.sent(5).unwrap()));
 
     restart_scenario(&mut air);
+    a_file_goes_one_chunk_at_a_time();
     #[cfg(feature = "sensor")]
     {
         a_modem_keeps_reading_its_sensor();
         a_sleeping_sensor_node_wakes_its_radio_in_modem_mode();
     }
+}
+
+/// The first node starts sending a file of `size` bytes to the second.
+fn send_file(air: &mut Air, size: usize) {
+    air.events = Default::default();
+    air.sent_by_a.clear();
+    let b = air.nodes[1].addr;
+    air.command(0, Command::FileBegin { req: 700, dest: b, size: size as u32, mime: text(b"text/plain"), name: text(b"t.txt") });
+    for (i, part) in std::vec![b'x'; size].chunks(200).enumerate() {
+        air.command(0, Command::FileData { req: 700, offset: (i * 200) as u32, data: text(part) });
+    }
+    air.command(0, Command::FileEnd { req: 700 });
+}
+
+/// `secs` pass, with the file timer once a second (the main loop has it,
+/// `Air::run` does not).
+fn file_seconds(air: &mut Air, secs: u64) {
+    for _ in 0..secs {
+        air.run(1);
+        for i in 0..2 {
+            air.nodes[i].file_tick();
+            air.collect(i);
+        }
+    }
+}
+
+fn file_arrived(air: &Air) -> bool {
+    (0..2).all(|i| air.events[i].iter().any(|e| matches!(e, Event::FileDone { ok: true, outgoing, .. } if *outgoing == (i == 0))))
+}
+
+/// A chunk goes when the one before it is acknowledged; a lost one is sent again
+/// after seconds, along the same route.
+fn a_file_goes_one_chunk_at_a_time() {
+    let mut air = talking();
+    // Six chunks; the first copy of the third is lost.
+    air.lose_fragment = Some(2);
+    send_file(&mut air, 1000);
+    file_seconds(&mut air, 30);
+    assert!(file_arrived(&air), "the file did not arrive within 30 s");
+    let sent = &air.sent_by_a;
+    assert!(sent.iter().all(|s| s.1 == PacketType::Fragment), "a new route was asked for");
+    assert_eq!(sent.len(), 7, "six chunks and one resend");
+    // An acknowledgement takes at least 600 ms to come back in this test.
+    for w in sent.windows(2) {
+        assert!(w[1].0 - w[0].0 >= Duration::from_millis(600), "sent before the acknowledgement");
+    }
+    assert!(sent[2].2 == sent[3].2, "the lost chunk comes next");
+    let waited = sent[3].0 - sent[2].0;
+    assert!(waited >= Duration::from_secs(5) && waited <= Duration::from_secs(8), "waited {} ms", waited.as_millis());
+
+    // The recipient goes away in the middle: a new route is still looked for, and
+    // the file arrives when it is back.
+    send_file(&mut air, 1000);
+    file_seconds(&mut air, 2);
+    air.b_hears = false;
+    file_seconds(&mut air, 60);
+    assert!(air.sent_by_a.iter().any(|s| s.1 == PacketType::PathRequest), "no new route was asked for");
+    air.b_hears = true;
+    file_seconds(&mut air, 120);
+    assert!(file_arrived(&air), "the file did not arrive after the pause");
 }
 
 /// The second node restarts (it keeps its identity and contacts, not its

@@ -1206,10 +1206,17 @@ After the offer is acknowledged, the sender sends each chunk (section 6.5) as
 a `Fragment` packet along the route; every chunk is acknowledged end to end.
 The receiver checks the 16-byte hash when all chunks are in. Implementation
 parameters (`maarse-crypto/src/files.rs`, used by firmware): `MAX_FILE` =
-8192 bytes, `MAX_CHUNKS` = 64, `WINDOW` = 4 chunks in flight,
-`CHUNK_TIMEOUT_MS` = 30 000, `STALL_TIMEOUT_MS` = 300 000. `maarse-host` uses
-its own values (`FILE_WINDOW` = 8, `CHUNK_TIMEOUT` = 20 s, `FILE_TIMEOUT` =
-600 s) and allows larger files over TCP.
+8192 bytes, `MAX_CHUNKS` = 64, `WINDOW` = 1 chunk in flight,
+`CHUNK_TIMEOUT_MS` = 30 000, `STALL_TIMEOUT_MS` = 300 000. A chunk without
+acknowledgement is sent again earlier, `EARLY_RESENDS` = 4 times in a row,
+after a quarter of the router's ack timeout times (1 + repeaters / 2) (about
+6 s at SF9 on a direct link), as long as that is shorter than 30 s and a route
+is known. Firmware up to 0.9.14 has `WINDOW` = 4 and only the 30 s resend; the
+packets are the same, so old and new nodes send files to each other.
+`maarse-host` uses its own values (over TCP `FILE_WINDOW` = 8 and
+`CHUNK_TIMEOUT` = 20 s; over LoRa `FILE_WINDOW_LORA` = 1 and a resend timeout
+from the measured round trip, 2.5 to 20 s; `FILE_TIMEOUT` = 600 s) and allows
+larger files over TCP.
 
 ---
 

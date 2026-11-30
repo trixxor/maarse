@@ -324,7 +324,8 @@ a recipient whose announce has the bit; older nodes skip the field by its
 length. The second byte (since 0.9.13; older nodes send one byte
 and read only the first): bit 0 `CAP2_MAILKEY` (takes the weekly mail key,
 section 8.1), bit 1 `CAP2_SIGNED_ACK` (signs for mail bundles, section 5.5;
-since 0.9.14).
+since 0.9.14), bit 2 `CAP2_FILE_CONFIRM` (says when it has a whole file,
+section 7.3; in the source, not yet released).
 
 **Announce scope.** Forwarders pass an announce on at most
 `ANNOUNCE_SCOPE` = 3 hops (`Router::announce_scope`), except an announce
@@ -1222,6 +1223,8 @@ The decrypted plaintext of a `Data` message starts with a content type byte:
 | 0x06 | `CALL` | call signalling or Opus audio; format belongs to the clients; TCP only |
 | 0x07 | `IP` | IP tunnel session setup (see `maarse-host/src/tunnel.rs`); TCP, or LoRa with `--tun-lora` |
 | 0x08 | `TEXT_Z` | text compressed with `maarse-core/src/textz.rs`; only to a recipient announcing `CAP_TEXTZ` |
+| 0x0B | `FILE_CANCEL` | file ID (u64 LE) \| who stopped it: 1 the sender, 2 the recipient (7.3) |
+| 0x0C | `FILE_REQUEST` | file ID (u64 LE) \| base (u16 LE) \| count (u8) \| missing (u32 LE, bit i = chunk base+i); base = the chunk count: all of it is here (7.3) |
 | 0x0E | `SENSOR` | readings or an alarm from a sensor node to an owner: `op (1)` then the body; see `docs/sensors.md` |
 
 `TEXT_Z` is a static codebook of about 230 common Danish and English
@@ -1269,6 +1272,22 @@ packets are the same, so old and new nodes send files to each other.
 `CHUNK_TIMEOUT` = 20 s; over LoRa `FILE_WINDOW_LORA` = 1 and a resend timeout
 from the measured round trip, 2.5 to 20 s; `FILE_TIMEOUT` = 600 s) and allows
 larger files over TCP.
+
+**When a file counts as delivered** (in the source, not yet released). An
+acknowledgement of a chunk says that the node received the packet, not that the
+file was taken: a recipient that refused the offer, or restarted in the middle,
+acknowledges chunks all the same. A recipient therefore sends `FILE_REQUEST`
+with base = the chunk count, as a direct message, when it has a whole file that
+came as fragments and its hash is right, and again if the offer is repeated. It
+sends `FILE_CANCEL` (by the recipient) when it will not take or keep a file: an
+offer it refuses, a wrong hash, and on a radio a transfer that stalled. A
+sender whose recipient announces `CAP2_FILE_CONFIRM` reports the file delivered
+only on that request, and failed if none has come 120 s after the last chunk was
+acknowledged (a host's file from its file mailbox stays there). To a recipient
+that does not announce it, the acknowledged chunks count as before. A node
+learns the announcement from announces it has heard since it started, so right
+after a restart it may still go by the chunks. (A pull transfer between hosts
+ends with the same request, sealed with the file key.)
 
 ---
 

@@ -22,6 +22,11 @@
 //!   overflow for 30 s), the file stays in RAM and is sent again
 //!   when a client connects (`GetInfo`). It is overwritten by the next file
 //!   received, and disappears on restart.
+//! * **Delivered** means the recipient has the file: it says so when the last chunk
+//!   is in (`content::FILE_REQUEST` from the number of chunks), and a recipient that
+//!   announces `CAP2_FILE_CONFIRM` is waited for. To one that does not, the
+//!   acknowledged chunks are all there is to go by. A recipient that cannot take or
+//!   keep a file says so (`FILE_CANCEL`).
 //! * **The mailbox** (8 KB flash) is not used for files: one file would fill
 //!   it completely and push ordinary messages out, and flash wears from large
 //!   writes. A file to a recipient who is offline therefore fails
@@ -69,6 +74,12 @@ const CLIENT_ROOM: usize = 4;
 /// Without room in the client queues for this long, it is assumed that no client is listening.
 const NO_CLIENT: Duration = Duration::from_secs(30);
 
+/// A recipient that says when it has a whole file has this long to say so after
+/// the last chunk was acknowledged.
+const CONFIRM_MS: u64 = 120_000;
+/// Recipients remembered as saying so (the oldest makes room).
+const CONFIRMERS: usize = 16;
+
 /// A received file that is being sent (or waiting to be sent) to the client.
 struct Stream {
     from: Address,
@@ -86,8 +97,16 @@ pub(super) struct Files {
     out: Option<Outgoing>,
     /// The encoded offer, if it must be sent again.
     offer: heapless::Vec<u8, 160>,
-    incoming: Option<Incoming>,
+    pub(super) incoming: Option<Incoming>,
     stream: Option<Stream>,
+    confirmers: heapless::Vec<Address, CONFIRMERS>,
+    /// All chunks of `out` are acknowledged: the recipient's word is due by then.
+    confirm_by: Option<u64>,
+    /// A word for the sender of a file (to, content), sent by the file timer:
+    /// sealing takes much stack and the receive path is deep.
+    answer: Option<(Address, heapless::Vec<u8, 16>)>,
+    /// The latest file received whole (said again if it is offered again).
+    received: Option<u64>,
 }
 
 impl Files {
@@ -102,7 +121,34 @@ impl Files {
             offer: heapless::Vec::new(),
             incoming: None,
             stream: None,
+            confirmers: heapless::Vec::new(),
+            confirm_by: None,
+            answer: None,
+            received: None,
         }
+    }
+
+    /// Does `node` say when it has a whole file (its announce)?
+    pub(super) fn set_confirmer(&mut self, node: Address, says: bool) {
+        self.confirmers.retain(|a| *a != node);
+        if says {
+            if self.confirmers.is_full() {
+                self.confirmers.remove(0);
+            }
+            let _ = self.confirmers.push(node);
+        }
+    }
+
+    /// Tells the sender `to` of file `id` that all of it is here.
+    fn say_received(&mut self, to: Address, id: u64, chunks: u16) {
+        let said = maarse_core::content::file_request(id, chunks, 0, 0);
+        self.answer = heapless::Vec::from_slice(&said).ok().map(|v| (to, v));
+    }
+
+    /// Tells the sender `to` of file `id` that it will not arrive.
+    fn say_refused(&mut self, to: Address, id: u64) {
+        let said = maarse_core::content::file_cancel(id, true);
+        self.answer = heapless::Vec::from_slice(&said).ok().map(|v| (to, v));
     }
 
     /// Lends the two file buffers to a spectrum recording (see `maarse_core::sweeprec::Tables`): the cells in the first, a
@@ -113,7 +159,7 @@ impl Files {
 
     /// When the files need attention again.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        if self.stream.as_ref().is_some_and(|s| !s.waiting) {
+        if self.answer.is_some() || self.stream.as_ref().is_some_and(|s| !s.waiting) {
             Some(Instant::now() + Duration::from_millis(20))
         } else if self.out.is_some() || self.incoming.is_some() {
             Some(Instant::now() + Duration::from_secs(1))
@@ -191,6 +237,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 log("Sending file");
                 self.files.offer = enc;
                 self.files.out = Some(out);
+                self.files.confirm_by = None;
             }
             Err(e) => err(req, error_code::UNKNOWN_DEST, e),
         }
@@ -219,6 +266,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         out.offer_sent(msg_id, now_ms());
         self.files.offer = enc;
         self.files.out = Some(out);
+        self.files.confirm_by = None;
         log("Sending the spectrum recording");
         Ok(())
     }
@@ -269,15 +317,56 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             Some(AckResult::Progress { done, total }) => {
                 emit(&Event::FileProgress { file_id, done, total, outgoing: true });
                 if out.finished() {
-                    self.files.out = None;
-                log("File delivered");
-                emit(&Event::FileDone { file_id, ok: true, outgoing: true, text: text(b"delivered") });
+                    // The chunks reached the recipient; whether it took the
+                    // file, only it can say.
+                    if self.files.confirmers.contains(&out.dest) {
+                        self.files.confirm_by.get_or_insert(now_ms() + CONFIRM_MS);
+                    } else {
+                        self.file_sent();
+                    }
                     return true;
                 }
             }
         }
         self.file_pump();
         true
+    }
+
+    /// The outgoing file is delivered.
+    fn file_sent(&mut self) {
+        self.files.confirm_by = None;
+        if let Some(out) = self.files.out.take() {
+            log("File delivered");
+            emit(&Event::FileDone { file_id: out.file_id, ok: true, outgoing: true, text: text(b"delivered") });
+        }
+    }
+
+    /// The outgoing file did not arrive.
+    fn file_failed(&mut self, why: &[u8]) {
+        self.files.confirm_by = None;
+        if let Some(out) = self.files.out.take() {
+            log("The file was not delivered");
+            emit(&Event::FileDone { file_id: out.file_id, ok: false, outgoing: true, text: text(why) });
+        }
+    }
+
+    /// The recipient of our file says from which chunk on it lacks any: from the
+    /// end, it has all of it.
+    pub(super) fn file_confirmed(&mut self, from: Address, file_id: u64, base: u16) {
+        if self.files.out.as_ref().is_some_and(|o| o.file_id == file_id && o.dest == from && base >= o.chunks) {
+            self.file_sent();
+        }
+    }
+
+    /// The other side stopped a transfer.
+    pub(super) fn file_cancelled(&mut self, from: Address, file_id: u64, by_recipient: bool) {
+        if by_recipient {
+            if self.files.out.as_ref().is_some_and(|o| o.file_id == file_id && o.dest == from) {
+                self.file_failed(b"cancelled by the recipient");
+            }
+        } else if self.files.incoming.take_if(|i| i.file_id() == file_id && i.from == from).is_some() {
+            emit(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(b"cancelled by the sender") });
+        }
     }
 
     /// Sends chunks as long as the window and the radio's queue allow it.
@@ -310,7 +399,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     // ---------- receiving ----------
 
     pub(super) fn file_offer(&mut self, from: Address, offer: FileOffer) {
+        if self.files.received == Some(offer.file_id) {
+            // Offered again: our word that we have it may have been lost.
+            return self.files.say_received(from, offer.file_id, offer.chunks);
+        }
         if self.rec_holds_buffers() {
+            self.files.say_refused(from, offer.file_id);
             return log("File rejected: a spectrum recording is running");
         }
         if let Some(inc) = &self.files.incoming {
@@ -318,6 +412,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 return; // The offer again (the acknowledgement was lost).
             }
             if !inc.stalled(now_ms()) {
+                self.files.say_refused(from, offer.file_id);
                 return log("File rejected: the node is already receiving a file");
             }
         }
@@ -332,8 +427,10 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 emit(&Event::FileIncoming { file_id, from, size, mime, name });
                 log("File on its way");
             }
-            Err(_) if size as usize > MAX_FILE => log("File rejected: larger than 8 KB"),
-            Err(_) => log("File rejected: invalid offer"),
+            Err(_) => {
+                self.files.say_refused(from, file_id);
+                log(if size as usize > MAX_FILE { "File rejected: larger than 8 KB" } else { "File rejected: invalid offer" });
+            }
         }
     }
 
@@ -352,6 +449,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 let total = inc.offer.chunks;
                 emit(&Event::FileProgress { file_id, done: total, total, outgoing: false });
                 if let Some(inc) = f.incoming.take() {
+                    f.received = Some(file_id);
+                    f.say_received(inc.from, file_id, total);
                     f.stream = Some(Stream {
                         from: inc.from,
                         offer: inc.offer,
@@ -364,7 +463,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 self.file_stream();
             }
             ChunkResult::BadHash => {
-                f.incoming = None;
+                if let Some(inc) = f.incoming.take() {
+                    f.say_refused(inc.from, file_id);
+                }
                 emit(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(b"checksum does not match") });
             }
         }
@@ -420,7 +521,14 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
 
     pub(super) fn file_tick(&mut self) {
         let now = now_ms();
-        if let Some(out) = self.files.out.as_mut() {
+        if let Some((to, said)) = self.files.answer.take() {
+            let _ = self.send_plain(to, &said);
+        }
+        if let Some(by) = self.files.confirm_by {
+            if now >= by {
+                self.file_failed(b"not confirmed by the recipient");
+            }
+        } else if let Some(out) = self.files.out.as_mut() {
             let file_id = out.file_id;
             let dest = out.dest;
             // Without a route nothing can be sent: the router is looking for one.
@@ -449,6 +557,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
         }
         if let Some(inc) = self.files.incoming.take_if(|i| i.stalled(now)) {
+            self.files.say_refused(inc.from, inc.file_id());
             emit(&Event::FileDone {
                 file_id: inc.file_id(),
                 ok: false,

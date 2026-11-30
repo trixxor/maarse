@@ -104,6 +104,9 @@ const PULL_STALL: Duration = Duration::from_secs(30);
 const BEACON_DEFER_MAX: Duration = Duration::from_secs(120);
 /// A file is abandoned after this time.
 const FILE_TIMEOUT: Duration = Duration::from_secs(600);
+/// A recipient that says when it has a whole file has this long to say so after
+/// the last chunk was acknowledged (its message is resent like any other).
+const FILE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_INCOMING_FILES: usize = 32;
 const MAX_INCOMING_FILES_PER_SENDER: usize = 8;
 /// A page answer the reader has not taken by then is dropped (the app
@@ -235,6 +238,9 @@ struct OutFile {
     /// soon (the reader has stopped waiting; later it would only turn up
     /// as a stray file).
     page: bool,
+    /// Every chunk is acknowledged; the recipient says by this time that it
+    /// has the whole file.
+    confirm_by: Option<Instant>,
 }
 
 /// How an outgoing file is sent.
@@ -515,6 +521,8 @@ pub struct Node {
     mailkeys: mailkey::MailKeys,
     /// Nodes whose announce says they sign for mail bundles.
     signs: std::collections::HashSet<Address>,
+    /// Nodes whose announce says they say when they have a whole file.
+    file_confirmers: std::collections::HashSet<Address>,
     /// Hosts found in the DHT (reached over TCP, if through a relay).
     dht_hosts: HashSet<Address>,
     /// Files whose wait for a TCP route has been logged.
@@ -808,6 +816,7 @@ impl Node {
             persons: person::Persons::load(&cfg.data_dir, &addr),
             mailkeys: mailkey::MailKeys::load(&cfg.data_dir),
             signs: Default::default(),
+            file_confirmers: Default::default(),
             dht_hosts: HashSet::new(),
             file_wait_logged: HashSet::new(),
             beacon_deferred_since: None,
@@ -2470,6 +2479,7 @@ impl Node {
                 sealed_chunks: None,
                 from_box: false,
                 page: false,
+                confirm_by: None,
             },
         );
         self.log(format!("sending file ({chunks} chunks) to {}", short(&dest)));
@@ -2550,7 +2560,7 @@ impl Node {
             {
                 let mine = (f.created, file_id);
                 let dest = f.dest;
-                if self.out_files.iter().any(|(id, o)| *id != file_id && o.dest == dest && (o.created, *id) < mine) {
+                if self.out_files.iter().any(|(id, o)| *id != file_id && o.dest == dest && o.confirm_by.is_none() && (o.created, *id) < mine) {
                     return;
                 }
             }
@@ -2621,9 +2631,31 @@ impl Node {
             outgoing: true,
         });
         if done == total {
-            self.file_delivered(file_id);
+            self.file_all_acked(file_id);
         } else {
             self.pump_file(file_id);
+        }
+    }
+
+    /// Every chunk of a pushed file is acknowledged. An acknowledgement says that
+    /// a chunk reached the node, not that the file was taken: a recipient that
+    /// can say so is waited for.
+    fn file_all_acked(&mut self, file_id: u64) {
+        let Some(f) = self.out_files.get_mut(&file_id) else {
+            return;
+        };
+        if !self.file_confirmers.contains(&f.dest) {
+            return self.file_delivered(file_id);
+        }
+        if f.confirm_by.is_none() {
+            f.confirm_by = Some(Instant::now() + FILE_CONFIRM_TIMEOUT);
+            let dest = f.dest;
+            self.log(format!("file to {}: every chunk acknowledged, waiting for the recipient to say it has the file", short(&dest)));
+            // The next file to the same recipient need not wait for that.
+            let next: Vec<u64> = self.out_files.iter().filter(|(id, o)| **id != file_id && o.dest == dest).map(|(id, _)| *id).collect();
+            for id in next {
+                self.pump_file(id);
+            }
         }
     }
 
@@ -2702,6 +2734,7 @@ impl Node {
                 "file from {} rejected (too large or invalid)",
                 short(&from)
             ));
+            let _ = self.send_sealed(from, &content::file_cancel(offer.file_id, true), Pending::Control);
             return;
         }
         let sender = from;
@@ -2728,6 +2761,8 @@ impl Node {
         if self.files_done.contains_key(&file_id) {
             if self.pull_capable(&sender) {
                 let _ = self.send_sealed_datagram(sender, &content::file_request(file_id, offer.chunks, 0, 0));
+            } else {
+                let _ = self.send_sealed(sender, &content::file_request(file_id, offer.chunks, 0, 0), Pending::Control);
             }
             return;
         }
@@ -2743,6 +2778,7 @@ impl Node {
         }
         if self.in_files.len() >= MAX_INCOMING_FILES
             || self.in_files.values().filter(|file| file.sender == sender).count() >= MAX_INCOMING_FILES_PER_SENDER {
+            let _ = self.send_sealed(sender, &content::file_cancel(file_id, true), Pending::Control);
             return;
         }
         // A file from a device of a person shows in the person's conversation.
@@ -2964,9 +3000,11 @@ impl Node {
                 f.done += 1;
             }
         }
-        let (done, total) = (f.done, f.chunks);
+        let (done, total, f_confirm_by) = (f.done, f.chunks, f.confirm_by);
         self.broadcast(&Event::FileProgress { file_id, done, total, outgoing: true });
-        if base >= total || done >= total {
+        // While we wait for its word, only a request from the end counts as it:
+        // one that lists missing chunks says the recipient does not have them.
+        if base >= total || done >= total && f_confirm_by.is_none() {
             self.file_delivered(file_id);
             return;
         }
@@ -3066,8 +3104,14 @@ impl Node {
             if let Some(id) = next { self.pull_start(id); }
         }
         if !valid {
+            let _ = self.send_sealed(sender, &content::file_cancel(file_id, true), Pending::Control);
             self.broadcast(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(b"checksum mismatch") });
             return;
+        }
+        // Sent chunk by chunk: say that all of it is here (a pull transfer said
+        // so above).
+        if f.pull.is_none() {
+            let _ = self.send_sealed(sender, &content::file_request(file_id, f.offer.chunks, 0, 0), Pending::Control);
         }
         let dir = self.data_dir.join("files");
         let _ = fs::create_dir_all(&dir);
@@ -3238,6 +3282,7 @@ impl Node {
                     sealed_chunks: Some(b.chunks),
                     from_box: true,
                     page: false,
+                    confirm_by: None,
                 },
             );
             self.awaiting.insert(msg_id, Pending::FileOffer(file_id));
@@ -3770,6 +3815,18 @@ impl Node {
             let Some(f) = self.out_files.get(&file_id) else {
                 continue;
             };
+            if let Some(by) = f.confirm_by {
+                if now >= by {
+                    let dest = f.dest;
+                    // From the file mailbox: it stays there and is tried again.
+                    let boxed = self.out_files.remove(&file_id).is_some_and(|f| f.from_box);
+                    self.log(format!("file to {}: the recipient did not say it has the file", short(&dest)));
+                    if !boxed {
+                        self.broadcast(&Event::FileDone { file_id, ok: false, outgoing: true, text: text(b"not confirmed by the recipient") });
+                    }
+                }
+                continue;
+            }
             let age = now.duration_since(f.created);
             let late = !f.offer_acked && age > after;
             if f.page && age > PAGE_REPLY_TIMEOUT {
@@ -5730,6 +5787,107 @@ mod radio_file_e2e_tests {
         let (_, eb) = run(&mut a, &mut b, 5, 0, &mut |_, _| false);
         assert!(eb.iter().any(|e| matches!(e, Event::DirectReceived { .. })), "{eb:?}");
         assert_eq!(waiting(&a.n), 0, "read, but not signed for");
+    }
+
+    /// Two hosts that send files the push way, as with a radio node.
+    fn push_pair(tag: &str) -> (Side, Side) {
+        let (mut a, mut b) = (side(&format!("{tag}-a")), side(&format!("{tag}-b")));
+        run(&mut a, &mut b, 3, 0, &mut |_, _| false);
+        a.n.file_pull = false;
+        b.n.file_pull = false;
+        (a, b)
+    }
+
+    fn begin_file(a: &mut Side, dest: Address, size: usize) {
+        let data: Vec<u8> = (0..size as u32).map(|i| (i % 251) as u8).collect();
+        a.n.command(1, Command::FileBegin { req: 5, dest, size: size as u32, mime: text(b"image/webp"), name: text(b"v.webp") });
+        for (i, c) in data.chunks(MAX_TEXT).enumerate() {
+            a.n.command(1, Command::FileData { req: 5, offset: (i * MAX_TEXT) as u32, data: text(c) });
+        }
+        a.n.command(1, Command::FileEnd { req: 5 });
+    }
+
+    /// What the sender has been told about its file: Some(true) delivered,
+    /// Some(false) failed.
+    fn told(events: &[Event]) -> Option<bool> {
+        events.iter().find_map(|e| match e {
+            Event::FileDone { outgoing: true, ok, .. } => Some(*ok),
+            _ => None,
+        })
+    }
+
+    /// Sends a file whose recipient loses what it has after the first chunk
+    /// (as a restart does), until every chunk is acknowledged.
+    fn send_to_forgetful(a: &mut Side, b: &mut Side) -> Vec<Event> {
+        let dest = b.n.addr;
+        begin_file(a, dest, 3000);
+        let (mut lost, mut seen) = (false, Vec::new());
+        let end = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < end {
+            for p in a.out.try_iter().collect::<Vec<_>>() {
+                b.n.handle(In::Packet { data: p, snr: 8, link: 1, open_channel: None });
+                if !lost && b.n.in_files.values().any(|f| f.got > 0) {
+                    b.n.in_files.clear();
+                    lost = true;
+                }
+            }
+            for p in b.out.try_iter().collect::<Vec<_>>() {
+                a.n.handle(In::Packet { data: p, snr: 8, link: 1, open_channel: None });
+            }
+            a.n.fire_timers();
+            b.n.fire_timers();
+            seen.extend(a.ev.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()));
+            if lost && (told(&seen).is_some() || a.n.out_files.values().all(|f| f.done == f.chunks)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(lost, "nothing arrived");
+        seen
+    }
+
+    #[test]
+    fn a_pushed_file_the_recipient_lost_is_not_reported_delivered() {
+        let (mut a, mut b) = push_pair("lost");
+        let seen = send_to_forgetful(&mut a, &mut b);
+        assert_eq!(told(&seen), None, "told before the recipient said it has the file");
+        // No word from the recipient in the time it has.
+        for f in a.n.out_files.values_mut() {
+            f.confirm_by = Some(Instant::now());
+        }
+        let (ea, _) = run(&mut a, &mut b, 20, 0, &mut |ea, _| told(ea).is_some());
+        assert_eq!(told(&ea), Some(false), "{ea:?}");
+    }
+
+    #[test]
+    fn a_pushed_file_that_arrives_is_reported_delivered() {
+        let (mut a, mut b) = push_pair("whole");
+        let dest = b.n.addr;
+        begin_file(&mut a, dest, 3000);
+        let (ea, eb) = run(&mut a, &mut b, 30, 0, &mut |ea, _| told(ea).is_some());
+        assert_eq!(told(&ea), Some(true), "{ea:?}");
+        assert!(eb.iter().any(|e| matches!(e, Event::FileDone { outgoing: false, ok: true, .. })));
+        assert!(a.n.out_files.is_empty());
+    }
+
+    /// A recipient that does not say it has the file (older software): the
+    /// acknowledged chunks are all there is to go by, as before.
+    #[test]
+    fn a_pushed_file_to_an_older_recipient_counts_its_acknowledged_chunks() {
+        let (mut a, mut b) = push_pair("older");
+        a.n.file_confirmers.clear();
+        let seen = send_to_forgetful(&mut a, &mut b);
+        assert_eq!(told(&seen), Some(true), "{seen:?}");
+    }
+
+    #[test]
+    fn a_refused_file_is_reported_failed() {
+        let (mut a, mut b) = push_pair("refused");
+        b.n.max_file = 100;
+        let dest = b.n.addr;
+        begin_file(&mut a, dest, 3000);
+        let (ea, _) = run(&mut a, &mut b, 20, 0, &mut |ea, _| told(ea).is_some());
+        assert_eq!(told(&ea), Some(false), "{ea:?}");
     }
 
     fn file_arrives(lose: usize) {

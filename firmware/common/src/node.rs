@@ -2306,6 +2306,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                             })
                         }
                         Some(Content::FileOffer(offer)) => self.file_offer(from, offer),
+                        Some(Content::FileRequest(id, base, _, _)) => self.file_confirmed(from, id, base),
+                        Some(Content::FileCancel(id, by_recipient)) => self.file_cancelled(from, id, by_recipient),
                         Some(Content::Control(counter, frame)) => {
                             let mut f: heapless::Vec<u8, 256> = heapless::Vec::new();
                             let _ = f.extend_from_slice(frame);

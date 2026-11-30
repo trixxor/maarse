@@ -711,6 +711,46 @@ fn a_file_goes_one_chunk_at_a_time() {
     assert!(file_arrived(&air), "the file did not arrive after the pause");
 }
 
+/// What the first node's app has been told about the file it sends.
+fn file_told(air: &Air) -> Option<bool> {
+    air.events[0].iter().find_map(|e| match e {
+        Event::FileDone { outgoing: true, ok, .. } => Some(*ok),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_file_the_recipient_lost_is_not_reported_delivered() {
+    let _alone = alone();
+    let mut air = talking();
+    send_file(&mut air, 1000);
+    file_seconds(&mut air, 3);
+    assert!(air.nodes[1].files.incoming.is_some(), "not on its way");
+    // As after a restart of the recipient: what it had is gone, the chunks
+    // that follow are acknowledged all the same.
+    air.nodes[1].files.incoming = None;
+    file_seconds(&mut air, 30);
+    assert_eq!(file_told(&air), None, "told before the recipient said it has the file");
+    file_seconds(&mut air, 150);
+    assert_eq!(file_told(&air), Some(false));
+}
+
+#[test]
+fn a_file_the_recipient_cancels_is_reported_failed() {
+    let _alone = alone();
+    let mut air = talking();
+    send_file(&mut air, 1000);
+    file_seconds(&mut air, 3);
+    let id = air.nodes[1].files.incoming.as_ref().expect("not on its way").file_id();
+    let a = air.nodes[0].addr;
+    let sent = air.nodes[1].send_plain(a, &maarse_core::content::file_cancel(id, true));
+    assert!(sent.is_ok());
+    air.collect(1);
+    file_seconds(&mut air, 10);
+    assert_eq!(file_told(&air), Some(false));
+    assert!(!air.nodes[0].file_sending(), "still sending");
+}
+
 /// The second node restarts (it keeps its identity and contacts, not its
 /// sessions); the first one goes on writing.
 fn restart_scenario(air: &mut Air) {

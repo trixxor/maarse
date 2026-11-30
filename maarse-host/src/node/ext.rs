@@ -240,6 +240,14 @@ impl Node {
         } else {
             self.signs.remove(&from);
         }
+        if a.caps2 & appdata::CAP2_FILE_CONFIRM != 0 {
+            if self.file_confirmers.len() >= 20_000 {
+                self.file_confirmers.clear();
+            }
+            self.file_confirmers.insert(from);
+        } else {
+            self.file_confirmers.remove(&from);
+        }
         if let Some(c) = a.caps
             && self.caps.insert(from, c) != Some(c)
         {

@@ -185,6 +185,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             self.router.note_mobile(from, f & appdata::ROLE_MOBILE != 0, now_ms());
         }
         self.mailkeys.set_capable(from, a.caps2 & appdata::CAP2_MAILKEY != 0);
+        self.files.set_confirmer(from, a.caps2 & appdata::CAP2_FILE_CONFIRM != 0);
         if let Some(c) = a.caps {
             if self.caps.insert(from, c).is_err() {
                 if let Some(k) = self.caps.keys().next().copied() {

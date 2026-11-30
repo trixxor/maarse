@@ -176,8 +176,12 @@ pub const CAP2_MAILKEY: u8 = 0x01;
 /// Second capability byte: acknowledges a mail bundle with its signature
 /// (`router`, "Signed acknowledgement").
 pub const CAP2_SIGNED_ACK: u8 = 0x02;
+/// Second capability byte: says when it has a whole file that was sent to it
+/// chunk by chunk (`content::FILE_REQUEST` from the number of chunks), so the
+/// sender does not call it delivered before.
+pub const CAP2_FILE_CONFIRM: u8 = 0x04;
 /// What this firmware/host can do, second byte.
-pub const MY_CAPS2: u8 = CAP2_MAILKEY | CAP2_SIGNED_ACK;
+pub const MY_CAPS2: u8 = CAP2_MAILKEY | CAP2_SIGNED_ACK | CAP2_FILE_CONFIRM;
 /// Role flag: the node hears a repeater or anchor directly.
 pub const ROLE_HEARS_REPEATER: u8 = 0x01;
 /// Role flags bits 1-2: how many edge bridges (relays that hear a repeater)

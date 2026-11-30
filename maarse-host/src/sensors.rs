@@ -502,6 +502,11 @@ pub fn quiet_minutes(setup: Option<&J>) -> Option<u64> {
 }
 
 pub fn compile(setup: &J) -> Result<Recipe, String> {
+    compile_for(setup, catalog::check_board)
+}
+
+/// `compile` with the check of the recipe against its board given by the caller.
+fn compile_for(setup: &J, board_check: fn(&str, &Recipe) -> Result<(), String>) -> Result<Recipe, String> {
     let mut r = Recipe {
         flags: 0,
         interval_s: setup["interval_s"].as_u64().unwrap_or(900).min(u16::MAX as u64) as u16,
@@ -544,7 +549,7 @@ pub fn compile(setup: &J) -> Result<Recipe, String> {
             .map_err(|_| format!("At most {} maps", sensor::MAX_MAPS))?;
     }
     if let Some(b) = setup["board"].as_str() {
-        catalog::check_board(b, &r)?;
+        board_check(b, &r)?;
     }
     let sources: Vec<Source> = r.sources.to_vec();
     for (i, rule) in setup["rules"].as_array().ok_or("The setup has no rules")?.iter().enumerate() {
@@ -846,7 +851,11 @@ pub fn simulate(r: &Recipe, scenario: &str) -> J {
 
 /// The compiled recipe and what the designer wants to know about it.
 pub(crate) fn compile_json(setup: &J) -> J {
-    match compile(setup).and_then(|r| r.to_bytes().map(|b| (r, b)).map_err(|e| format!("{e:?}"))) {
+    compile_json_for(setup, catalog::check_board)
+}
+
+fn compile_json_for(setup: &J, board_check: fn(&str, &Recipe) -> Result<(), String>) -> J {
+    match compile_for(setup, board_check).and_then(|r| r.to_bytes().map(|b| (r, b)).map_err(|e| format!("{e:?}"))) {
         Ok((r, bytes)) => {
             let sim = simulate(&r, "cold_night");
             let mut warnings: Vec<&str> = Vec::new();
@@ -1017,6 +1026,20 @@ pub fn api(method: &str, path: &str, query: &str, body: &[u8]) -> Option<(&'stat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The board's pins only: the tests of what a setup compiles to do not depend on which boards read sensors today.
+    pub(super) fn any_firmware(id: &str, r: &Recipe) -> Result<(), String> {
+        let all = catalog::current();
+        catalog::fits(all.board(id).ok_or_else(|| format!("Unknown board \"{id}\""))?, r)
+    }
+
+    fn compile(setup: &J) -> Result<Recipe, String> {
+        compile_for(setup, any_firmware)
+    }
+
+    fn compile_json(setup: &J) -> J {
+        compile_json_for(setup, any_firmware)
+    }
 
     fn frost_setup() -> J {
         json!({"v": 1, "interval_s": 900, "sleep": true,
@@ -1303,11 +1326,11 @@ mod tests {
                           {"chan": 2, "kind": "digital", "input": {"type": "gpio_in", "pin": 6, "pull": "up"}}]);
         assert!(on_xiao(both).unwrap_err().contains("I2C bus"));
         assert!(on_xiao(adc).unwrap_err().contains("ADS1115"));
-        // A board without firmware for sensors is listed but cannot be chosen.
-        for board in ["xiao_nrf52840", "xiao_esp32s3"] {
-            assert!(compile(&setup_of(board, i2c.clone())).unwrap_err().contains("cannot read sensors yet"), "{board}");
+        // A board without firmware for sensors is listed but cannot be chosen: for now that is every board.
+        for board in ["xiao_nrf52840", "xiao_esp32s3", "heltec_v4"] {
+            assert!(super::compile(&setup_of(board, i2c.clone())).unwrap_err().contains("cannot read sensors yet"), "{board}");
         }
-        assert!(compile(&setup_of("nope", pin(0))).unwrap_err().contains("Unknown board"));
+        assert!(super::compile(&setup_of("nope", pin(0))).unwrap_err().contains("Unknown board"));
     }
 
     #[test]

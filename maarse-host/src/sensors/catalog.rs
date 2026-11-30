@@ -570,8 +570,9 @@ mod tests {
             for (k, v) in tpl["setup"].as_object().unwrap() {
                 setup[k] = v.clone();
             }
-            let out = super::super::compile_json(&setup);
-            assert_eq!(out["ok"], json!(true), "{}: {out}", tpl["id"]);
+            // Whether or not a board reads sensors today.
+            let out = super::super::compile_for(&setup, super::super::tests::any_firmware).and_then(|r| r.to_bytes().map_err(|e| format!("{e:?}")));
+            assert!(out.is_ok(), "{}: {out:?}", tpl["id"]);
         }
     }
 

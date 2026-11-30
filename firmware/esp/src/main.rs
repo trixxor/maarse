@@ -26,6 +26,7 @@ mod display_ui;
 mod art;
 mod ota;
 mod radio;
+#[cfg(feature = "sensor")]
 mod sensor;
 mod usb;
 #[cfg(feature = "wifi")]
@@ -380,19 +381,28 @@ async fn main(spawner: Spawner) {
     // ----- sensor node: a timer wake out of deep sleep runs just one cycle -----
     // Bluetooth, Wi-Fi and the display stay off then. After a power-up or a
     // reset the node stays awake for a while (time to connect and set it up).
+    #[cfg(feature = "sensor")]
     let sensor_recipe = flash.load_sensor_recipe();
+    #[cfg(feature = "sensor")]
     let sensor_sleeps = maarse_core::sensor::recipe_sleeps(&sensor_recipe);
+    #[cfg(not(feature = "sensor"))]
+    let sensor_sleeps = false;
     let timer_wake = esp_hal::system::reset_reason() == Some(esp_hal::rtc_cntl::SocResetReason::CoreDeepSleep);
     let lean = timer_wake && sensor_sleeps;
     {
         use core::sync::atomic::Ordering::Relaxed;
-        use maarse_fw_common::bus::{MONO_BASE_S, SENSOR_GRACE_S, SENSOR_PERSIST};
-        SENSOR_PERSIST.store(true, Relaxed);
-        SENSOR_GRACE_S.store(if sensor_sleeps && !timer_wake { 600 } else { 0 }, Relaxed);
+        use maarse_fw_common::bus::MONO_BASE_S;
+        #[cfg(feature = "sensor")]
+        {
+            use maarse_fw_common::bus::{SENSOR_GRACE_S, SENSOR_PERSIST};
+            SENSOR_PERSIST.store(true, Relaxed);
+            SENSOR_GRACE_S.store(if sensor_sleeps && !timer_wake { 600 } else { 0 }, Relaxed);
+        }
         // A clock that goes on through deep sleep: the RTC timer.
         let rtc = esp_hal::rtc_cntl::Rtc::new(p.RTC_TIMER);
         MONO_BASE_S.store(rtc.time_since_power_up().as_secs() as u32, Relaxed);
     }
+    #[cfg(feature = "sensor")]
     let sensor_plan = maarse_core::sensor::recipe_pin_plan(&sensor_recipe);
     let wifi_on = wifi_settings.enabled && !lean;
     // Modem for a host over Wi-Fi: the node does not route (see wifi.rs).
@@ -485,7 +495,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(memory_task().unwrap());
 
     // ----- sensor pins (see sensor.rs) -----
-    #[cfg(feature = "board-heltec-v4")]
+    #[cfg(all(feature = "board-heltec-v4", feature = "sensor"))]
     let (sensor_pins, gpio4_adc) = {
         use esp_hal::gpio::Flex;
         let i2c = if sensor_plan & 1 != 0 {
@@ -515,17 +525,22 @@ async fn main(spawner: Spawner) {
         }
         (sensor::Pins { gpio, i2c }, gpio4_adc)
     };
-    #[cfg(not(feature = "board-heltec-v4"))]
+    #[cfg(all(not(feature = "board-heltec-v4"), feature = "sensor"))]
     let sensor_pins = {
         let _ = sensor_plan;
         sensor::Pins { gpio: [const { None }; 7], i2c: None }
     };
-    spawner.spawn(sensor::sensor_task(sensor_pins).unwrap());
-    spawner.spawn(sensor::sleep_task(p.LPWR).unwrap());
+    #[cfg(feature = "sensor")]
+    {
+        spawner.spawn(sensor::sensor_task(sensor_pins).unwrap());
+        spawner.spawn(sensor::sleep_task(p.LPWR).unwrap());
+    }
 
     // ----- battery (Heltec V4; the XIAO ESP32-S3 has no divider: unknown) -----
     #[cfg(feature = "board-heltec-v4")]
     {
+        #[cfg(not(feature = "sensor"))]
+        let gpio4_adc = None::<esp_hal::peripherals::GPIO4<'static>>;
         let (adc, pin, pin4) = battery::setup(adc1, p.GPIO1, gpio4_adc);
         let ctrl = Output::new(p.GPIO37, Level::Low, OutputConfig::default());
         spawner.spawn(battery::battery_task(adc, pin, ctrl, pin4).unwrap());

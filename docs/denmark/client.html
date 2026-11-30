@@ -11805,7 +11805,7 @@ const SN_BOARDS = {
   xiao_nrf52840: { name: "Seeed XIAO nRF52840 + Wio-SX1262", pins: [[0, "D0"], [6, "D6"], [7, "D7"]], i2c: [6, 7], i2cText: "D6 = SDA, D7 = SCL", adc: null,
     note: "The radio uses the other pins. A BME280 takes D6 and D7.", holds: true, available: false },
   heltec_v4: { name: "Heltec WiFi LoRa 32 V4", pins: [3, 4, 6, 38, 39, 40, 41].map(p => [p, "GPIO" + p]), i2c: [47, 48], i2cText: "GPIO47 = SDA, GPIO48 = SCL",
-    adc: [4, "GPIO4"], note: "Power a sensor from Ve (off while asleep) or 3V3.", holds: false },
+    adc: [4, "GPIO4"], note: "Power a sensor from Ve (off while asleep) or 3V3.", holds: false, available: false },
 };
 // The boards and sensors come from the host (GET /api/sensors/catalog), so the Android app and this client always offer the same.
 function snBoards() {

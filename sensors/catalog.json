@@ -37,7 +37,7 @@
      "max_mv": 2500
     }
    ],
-   "available": true,
+   "available": false,
    "grove": "Wire a Grove cable (black GND, red 3V3, yellow SDA, white SCL) to the header pins; the OLED has its own bus.",
    "i2c": {
     "scl": 48,
@@ -1793,5 +1793,5 @@
    "title": "Start empty"
   }
  ],
- "version": 1796034425
+ "version": 1796055063
 }

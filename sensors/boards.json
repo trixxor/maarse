@@ -32,7 +32,7 @@
   "id": "heltec_v4",
   "name": "Heltec WiFi LoRa 32 V4",
   "note": "Power a sensor from the Ve pin (switched off while the node sleeps) or 3V3.",
-  "available": true,
+  "available": false,
   "pins": [
    {
     "id": 3,

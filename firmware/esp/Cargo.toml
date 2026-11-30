@@ -26,6 +26,9 @@ wifi = ["esp-radio/wifi", "dep:embassy-net", "dep:smoltcp"]
 check-esp32c6 = ["esp-hal/esp32c6", "esp-rtos/esp32c6", "esp-radio/esp32c6", "esp-storage/esp32c6", "esp-bootloader-esp-idf/esp32c6", "esp-println/esp32c6"]
 esp32s3 = ["esp-hal/esp32s3", "esp-rtos/esp32s3", "esp-radio/esp32s3", "esp-storage/esp32s3", "esp-bootloader-esp-idf/esp32s3", "esp-println/esp32s3"]
 display = ["dep:ssd1306", "dep:embedded-graphics"]
+# Sensor setups and sensor deep sleep. Off on both boards for now (it frees stack and flash): the Heltec still
+# measures its battery. What went and how to bring it back: sensors/README.md.
+sensor = ["maarse-fw-common/sensor"]
 
 [dependencies]
 embassy-executor = { version = "0.10.0" }
@@ -66,7 +69,7 @@ ssd1306 = { version = "0.10.0", optional = true }
 static_cell = "2.1.1"
 maarse-core = { path = "../../maarse-core" }
 maarse-crypto = { path = "../../maarse-crypto" }
-maarse-fw-common = { path = "../common", features = ["wifi", "display", "sensor"] }
+maarse-fw-common = { path = "../common", features = ["wifi", "display"] }
 
 [profile.release]
 opt-level = "s"

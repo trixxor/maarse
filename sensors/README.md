@@ -53,6 +53,26 @@ chip added to the node's own telemetry) would need much less and is not written.
    the designer says so if both are chosen.
 4. Build with `MAARSE_RELEASE_PUBKEY` set and check that it still fits.
 
+## Heltec V4 and XIAO ESP32-S3: switched off too
+
+Since 2026-11-30 the ESP32-S3 firmware is built without sensor setups as well, so **no board reads sensors at the
+moment**. The designer lists the boards as "sensor firmware coming" and does not make a setup for them. Receiving the
+reports and alarms of a sensor node with older firmware still works.
+
+- The Heltec V4 keeps measuring its battery. The XIAO ESP32-S3 has no battery measurement.
+- Neither ESP32-S3 board reports a chip temperature (it was never measured there).
+- A stored setup stays in flash and does nothing; a node that slept between readings now stays awake.
+
+On the Heltec V4 it frees 6,640 bytes of stack (the "never used" stack after a start went from 3,968 to 10,688 bytes,
+measured on one board) and about 62 KB of flash.
+
+**To bring it back:**
+
+1. `firmware/esp/Cargo.toml`: add `"sensor"` to `board-heltec-v4` (and to `board-xiao-esp32s3`).
+2. `sensors/boards.json`: `"available": true` for `heltec_v4`, then `python tools/sensor_catalog.py build`, and the same
+   in the fallback list `SN_BOARDS` of the web client.
+3. Measure the stack on a board (`python tools/stack_probe.py <port>`) after two connections.
+
 ## An I2C chip
 
 ```json

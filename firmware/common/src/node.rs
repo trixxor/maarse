@@ -828,6 +828,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     /// One slice of the stamp search. Sends the announce when the stamp is found.
+    #[inline(never)] // inlined into `run`, its router actions stayed on the node task's stack for good (4.4 KB on ESP32)
     fn stamp_step(&mut self) {
         let Some((payload, search)) = self.stamping.as_mut() else {
             return;

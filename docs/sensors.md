@@ -15,10 +15,13 @@ nRF52840 and the Heltec V4, but sleep current, the BME280 on a real board,
 and the deep-sleep wake on the ESP32 have not been measured or run. See
 "What is not verified" at the end.
 
-**XIAO nRF52840: sensor setups are switched off** (2026-11-30, working copy) to
-make room in its flash. It still reports battery and the temperature of its chip.
-The rows about it below describe what it did and will do again; see
-[sensors/README.md](../sensors/README.md#xiao-nrf52840-switched-off-for-now).
+**Sensor setups are switched off on every board** (2026-11-30, working copy):
+on the XIAO nRF52840 to make room in its flash, on the Heltec V4 and the XIAO
+ESP32-S3 to free stack. The XIAO nRF52840 still reports battery and the
+temperature of its chip, the Heltec V4 its battery. What follows describes what
+the boards did and will do again; see
+[sensors/README.md](../sensors/README.md#xiao-nrf52840-switched-off-for-now) and
+[the ESP32-S3 boards](../sensors/README.md#heltec-v4-and-xiao-esp32-s3-switched-off-too).
 
 ## What a person sees
 

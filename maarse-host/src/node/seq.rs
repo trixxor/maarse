@@ -16,16 +16,39 @@ pub(super) struct Seqs {
     inn: HashMap<Address, u32>,
     dirty: bool,
     /// The latest numbered messages shown (sender and a hash of the content,
-    /// number included). In memory only.
+    /// number included). Kept in `shown.bin`, so that a copy from a post office
+    /// is not shown again after a restart.
     shown: VecDeque<(Address, u64)>,
+    shown_file: PathBuf,
+    /// Records in `shown.bin`: appended to, and rewritten before it holds twice
+    /// [`SHOWN`].
+    shown_records: usize,
 }
 
 /// Numbered messages remembered.
 const SHOWN: usize = 512;
+/// Sender (16) and hash (8, little endian).
+const SHOWN_RECORD: usize = 24;
+
+fn record((from, hash): &(Address, u64)) -> [u8; SHOWN_RECORD] {
+    let mut r = [0u8; SHOWN_RECORD];
+    r[..16].copy_from_slice(&from.0);
+    r[16..].copy_from_slice(&hash.to_le_bytes());
+    r
+}
 
 impl Seqs {
     pub(super) fn load(dir: &Path) -> Self {
-        let mut s = Seqs { file: dir.join("seq.txt"), out: HashMap::new(), inn: HashMap::new(), dirty: false, shown: VecDeque::new() };
+        let mut s = Seqs {
+            file: dir.join("seq.txt"),
+            out: HashMap::new(),
+            inn: HashMap::new(),
+            dirty: false,
+            shown: VecDeque::new(),
+            shown_file: dir.join("shown.bin"),
+            shown_records: 0,
+        };
+        s.load_shown();
         for line in fs::read_to_string(&s.file).unwrap_or_default().lines() {
             let v: Vec<&str> = line.split_whitespace().collect();
             if let [dir, a, n] = v[..]
@@ -35,6 +58,50 @@ impl Seqs {
             }
         }
         s
+    }
+
+    fn load_shown(&mut self) {
+        let bytes = fs::read(&self.shown_file).unwrap_or_default();
+        let whole = bytes.chunks_exact(SHOWN_RECORD);
+        let cut = !whole.remainder().is_empty();
+        self.shown_records = whole.len();
+        for r in whole.skip(self.shown_records.saturating_sub(SHOWN)) {
+            if let Some(from) = Address::from_slice(&r[..16]) {
+                self.shown.push_back((from, u64::from_le_bytes(r[16..].try_into().unwrap_or_default())));
+            }
+        }
+        // A cut off record would put every later one out of step.
+        if cut || self.shown_records > SHOWN {
+            self.rewrite_shown();
+        }
+    }
+
+    fn rewrite_shown(&mut self) {
+        let bytes: Vec<u8> = self.shown.iter().flat_map(record).collect();
+        match crate::private_file::write(&self.shown_file, &bytes, false) {
+            Ok(()) => self.shown_records = self.shown.len(),
+            Err(e) => eprintln!("[node] shown.bin could not be written: {e}"),
+        }
+    }
+
+    /// Writes the latest record at once: the program may be stopped right after
+    /// showing a message.
+    fn append_shown(&mut self, key: &(Address, u64)) {
+        if self.shown_records + 1 >= 2 * SHOWN {
+            self.rewrite_shown();
+            return;
+        }
+        let mut options = fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&self.shown_file).and_then(|mut f| std::io::Write::write_all(&mut f, &record(key))) {
+            Ok(()) => self.shown_records += 1,
+            Err(e) => eprintln!("[node] shown.bin could not be written: {e}"),
+        }
     }
 
     pub(super) fn save(&mut self) {
@@ -63,6 +130,7 @@ impl Seqs {
             self.shown.pop_front();
         }
         self.shown.push_back(key);
+        self.append_shown(&key);
         true
     }
 

@@ -3747,6 +3747,12 @@ impl Node {
         if i != b.len() {
             datafiles::keep_copy(&self.data_dir, "mailbox.bin", &b);
         }
+        // Kept mail is announced as waiting and tried again, as when it arrived.
+        let first = Instant::now() + MAIL_RETRY_FIRST;
+        for recipient in self.mailbox.keys() {
+            self.mail_retry.entry(*recipient).or_insert((first, 0));
+        }
+        self.update_tim();
     }
 
     // ---------- maintenance ----------
@@ -5050,6 +5056,85 @@ mod damaged_data_tests {
 
     fn unix_now_for_test() -> u64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    }
+
+    /// Certificates are appended like contacts: a cut off one would put every later one out of step.
+    #[test]
+    fn a_cut_off_certificate_list_is_kept_and_repaired() {
+        let dir = folder("certs");
+        let master = Identity::generate(&mut OsRng);
+        let device = Identity::generate(&mut OsRng).public().address();
+        let mut good = device.0.to_vec();
+        good.extend_from_slice(&maarse_crypto::person::DeviceCert::issue(&master, &device, 1).to_bytes());
+        let mut bytes = good.clone();
+        bytes.extend_from_slice(&[9; 10]);
+        fs::write(dir.join("person-certs.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert_eq!(n.persons.person_of(&device), Some(master.public().address()));
+        assert_eq!(fs::read(dir.join("person-certs.bin")).unwrap(), good);
+        assert_eq!(fs::read(dir.join("person-certs.bin.damaged")).unwrap(), bytes);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Mail kept over a restart is announced as waiting and tried again, like mail that has just arrived.
+    #[test]
+    fn mail_kept_over_a_restart_is_announced_and_tried_again() {
+        let dir = folder("mailwait");
+        let recipient = Address([3; 16]);
+        let mut bytes = recipient.0.to_vec();
+        bytes.extend_from_slice(&unix_now_for_test().to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(b"mail");
+        fs::write(dir.join("mailbox.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert!(n.mail_retry.contains_key(&recipient), "no retry is planned");
+        assert!(n.router.mail_waiting.contains(&recipient.path_id()), "hellos do not say that mail waits");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A numbered message that has been shown stays shown after a restart, also when the program was stopped
+    /// right after showing it.
+    #[test]
+    fn a_shown_message_is_not_shown_again_after_a_restart() {
+        let dir = folder("shown");
+        let from = Address([7; 16]);
+        let mut n = start(&dir);
+        assert!(n.seqs.first_time(from, b"numbered one"));
+        drop(n);
+        n = start(&dir);
+        assert!(!n.seqs.first_time(from, b"numbered one"), "shown again after the restart");
+        assert!(n.seqs.first_time(from, b"numbered two"));
+        assert!(n.seqs.first_time(Address([8; 16]), b"numbered one"), "another sender");
+        drop(n);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The memory of shown messages does not grow without end, and a cut off record does not spoil it.
+    #[test]
+    fn the_list_of_shown_messages_stays_bounded_and_survives_a_cut() {
+        let dir = folder("shownmany");
+        let from = Address([7; 16]);
+        let mut n = start(&dir);
+        for i in 0..2000u32 {
+            assert!(n.seqs.first_time(from, &i.to_le_bytes()));
+        }
+        drop(n);
+        let path = dir.join("shown.bin");
+        let len = fs::metadata(&path).unwrap().len();
+        assert!(len <= 2 * 512 * 24, "{len}");
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.extend_from_slice(&[1; 5]);
+        fs::write(&path, bytes).unwrap();
+        n = start(&dir);
+        assert_eq!(fs::metadata(&path).unwrap().len() % 24, 0, "later records would be read out of step");
+        assert!(!n.seqs.first_time(from, &1999u32.to_le_bytes()), "the latest is forgotten");
+        assert!(!n.seqs.first_time(from, &1600u32.to_le_bytes()), "one of the latest 512 is forgotten");
+        assert!(n.seqs.first_time(from, &1u32.to_le_bytes()), "an old one is kept for ever");
+        drop(n);
+        n = start(&dir);
+        assert!(!n.seqs.first_time(from, &1u32.to_le_bytes()), "added after the repair and lost");
+        drop(n);
+        let _ = fs::remove_dir_all(dir);
     }
 }
 

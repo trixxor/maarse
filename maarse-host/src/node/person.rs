@@ -213,15 +213,11 @@ impl Persons {
             unsaved: Cell::new(false),
         };
         // device (16) | certificate, one after the other.
-        if let Ok(b) = fs::read(dir.join("person-certs.bin")) {
-            for rec in b.chunks_exact(16 + CERT_LEN) {
-                if let Some(d) = Address::from_slice(&rec[..16])
-                    && let Ok(c) = DeviceCert::verify(&d, &rec[16..])
-                {
-                    p.certs.insert(d, c);
-                }
-            }
-        }
+        let certs = super::datafiles::read_records(dir, "person-certs.bin", 16 + CERT_LEN, |rec| {
+            let d = Address::from_slice(&rec[..16])?;
+            DeviceCert::verify(&d, &rec[16..]).ok().map(|c| (d, c))
+        });
+        p.certs.extend(certs);
         if let Some(m) = &p.me {
             p.lists.insert(m.person(), m.list.clone());
         }

@@ -631,7 +631,8 @@ only choose a new one: no messages, settings or administrators. USB works as bef
 ## Firmware: smaller nRF52840 image (since 0.9.15)
 
 Applies to firmware 0.9.15 and later, WisMesh Tag and XIAO nRF52840 only; the ESP32-S3 builds do not use the
-changed settings or code. **Built and measured on a PC; not yet tested on hardware.**
+changed settings or code. **Built and measured on a PC.** The images run on a WisMesh Tag and a XIAO nRF52840 in desk
+tests (2026-11-30); of the checks below only the wrong code and a write without pairing have been done, on the Tag.
 
 - **Why:** the XIAO image had under 1 KB left of the 397,312 byte app area (396,544 to 396,800 bytes, depending on the
   build folder), so further fixes did not fit.

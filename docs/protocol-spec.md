@@ -374,8 +374,15 @@ Telemetry flags: bit 0 external power/USB, bit 1 temperature valid. Energy is
 0 critical, 1 low, 2 ok, 3 full (`Energy` in `router.rs`). Battery 0 = unknown.
 
 Display names are not authenticated beyond the announce signature; they are
-for display only. `clean_name` removes control characters, trims whitespace
-and truncates at a character boundary.
+for display only. `clean_name` removes control characters and characters that
+only change how a name looks (soft hyphen, direction marks, overrides and
+isolates U+061C, U+200E, U+200F, U+202A-U+202E and U+2066-U+206F, zero width
+space, word joiner and invisible operators U+200B and U+2060-U+2064, line and
+paragraph separators U+2028 and U+2029, and U+FEFF), trims whitespace and
+truncates at a character boundary. The joiners U+200C and U+200D are kept.
+(Removing the characters beyond control characters is in the source after
+0.9.15; earlier releases show them.) Two different contacts can still choose
+names that look alike.
 
 ### 4.3 Proof of work (stamps)
 

@@ -230,14 +230,24 @@ pub const MAX_NAME: usize = 24;
 pub type AppBuf = heapless::Vec<u8, 96>;
 pub type Name = heapless::Vec<u8, MAX_NAME>;
 
-/// Cleans a display name: removes control characters, trims whitespace and
-/// truncates to [`MAX_NAME`] bytes without cutting a character in half. An
-/// empty name gives `None`.
+/// Characters that show nothing themselves but change how a name looks:
+/// direction marks, overrides and isolates, invisible spacing and operators,
+/// and line separators. The joiners U+200C and U+200D stay: emoji and several
+/// scripts need them.
+fn hidden(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}')
+}
+
+/// Cleans a display name: removes control and [`hidden`] characters, trims
+/// whitespace and truncates to [`MAX_NAME`] bytes without cutting a character
+/// in half. An empty name gives `None`.
 pub fn clean_name(raw: &[u8]) -> Option<Name> {
     let s = core::str::from_utf8(raw).ok()?;
+    let s = s.trim_matches(|c: char| c.is_whitespace() || c.is_control() || hidden(c));
     let mut out = Name::new();
     let mut buf = [0u8; 4];
-    for c in s.trim().chars().filter(|c| !c.is_control()) {
+    for c in s.chars().filter(|c| !c.is_control() && !hidden(*c)) {
         let e = c.encode_utf8(&mut buf).as_bytes();
         if out.extend_from_slice(e).is_err() {
             break;
@@ -607,5 +617,23 @@ mod tests {
         assert_eq!(clean_name(&[0xff, 0xfe]), None);
         // An older parser (without 0x05) skips the field: future fields have a length.
         assert_eq!(parse(&[APP_NAME, 3, b'I', b'd', b'a', APP_FS]).name.as_deref(), Some(&b"Ida"[..]));
+    }
+
+    #[test]
+    fn invisible_and_direction_characters_are_removed_from_names() {
+        let clean = |s: &str| clean_name(s.as_bytes()).map(|n| std::string::String::from_utf8(n.to_vec()).unwrap());
+        // Overrides, embeddings, isolates and marks can turn surrounding text around.
+        assert_eq!(clean("\u{202E}adI\u{202C}").as_deref(), Some("adI"));
+        assert_eq!(clean("\u{2066}Ida\u{2069}\u{200E}\u{200F}\u{061C}").as_deref(), Some("Ida"));
+        // Invisible characters make two names that look the same.
+        assert_eq!(clean("I\u{200B}d\u{2060}a\u{FEFF}\u{00AD}\u{2064}\u{206F}").as_deref(), Some("Ida"));
+        assert_eq!(clean("\u{200B}\u{202E}"), None);
+        // Line and paragraph separators break a list.
+        assert_eq!(clean("Ida\u{2028}Bo\u{2029}").as_deref(), Some("IdaBo"));
+        // Spaces hidden behind such a character are still trimmed.
+        assert_eq!(clean("\u{200B} Ida \u{FEFF}").as_deref(), Some("Ida"));
+        // Joiners build emoji and are part of several scripts.
+        assert_eq!(clean("\u{1F468}\u{200D}\u{1F469}").as_deref(), Some("\u{1F468}\u{200D}\u{1F469}"));
+        assert_eq!(clean("a\u{200C}b").as_deref(), Some("a\u{200C}b"));
     }
 }

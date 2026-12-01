@@ -1272,7 +1272,12 @@ packets are the same, so old and new nodes send files to each other.
 `maarse-host` uses its own values (over TCP `FILE_WINDOW` = 8 and
 `CHUNK_TIMEOUT` = 20 s; over LoRa `FILE_WINDOW_LORA` = 1 and a resend timeout
 from the measured round trip, 2.5 to 20 s; `FILE_TIMEOUT` = 600 s) and allows
-larger files over TCP.
+larger files over TCP. A host gives up an outgoing file (or leaves it in its
+file mailbox) when nothing more of it, or of a file ahead of it to the same
+recipient, has arrived for `FILE_TIMEOUT` (in the source after 0.9.15; earlier
+releases count from when the file was queued, so a slow file, or one waiting
+behind others, was given up although files were arriving). A file offered but
+not acknowledged still goes to the file mailbox after its shorter wait.
 
 **When a file counts as delivered** (since 0.9.15). An
 acknowledgement of a chunk says that the node received the packet, not that the

@@ -2375,12 +2375,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// Pins a contact we write to or hear from: never evicted, kept in flash
     /// (the only contacts written there, so the flash hardly wears).
     fn pin(&mut self, a: Address) {
-        if self.pinned.contains(&a) {
+        if let Some(i) = self.pinned.iter().position(|p| *p == a) {
+            // Used again: the last to make room. Flash gets the new order when the list is next rewritten,
+            // so that talking to somebody does not wear it.
+            self.pinned.remove(i);
+            let _ = self.pinned.push(a);
             return;
         }
         let Some(id) = self.known.get(&a).map(|(id, _)| *id) else { return };
         if self.pinned.is_full() {
-            // The oldest pin makes room; rewrite the sector with the rest.
+            // The one unused longest makes room; rewrite the sector with the rest.
             self.pinned.remove(0);
             let _ = self.pinned.push(a);
             let FwNode { settings, known, pinned, .. } = self;

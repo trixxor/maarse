@@ -383,6 +383,28 @@ fn send_to_absent(air: &mut Air, req: u16) -> u64 {
 }
 
 #[test]
+fn a_contact_used_again_keeps_its_place_among_the_pinned() {
+    let _alone = alone();
+    let n = node();
+    let people: Vec<_> = (0..PINNED_MAX + 2).map(|_| Identity::generate(&mut OsRng).public()).collect();
+    for p in &people {
+        assert!(n.known.insert(p.address(), (*p, 0)).is_ok());
+    }
+    let who = |i: usize| people[i].address();
+    for i in 0..PINNED_MAX {
+        n.pin(who(i));
+    }
+    // The first contact is written to again: it is now the one used last.
+    n.pin(who(0));
+    n.pin(who(PINNED_MAX));
+    assert!(n.pinned.contains(&who(0)), "the contact in use lost its place");
+    assert!(!n.pinned.contains(&who(1)), "the one longest unused kept its place");
+    n.pin(who(PINNED_MAX + 1));
+    assert!(n.pinned.contains(&who(0)) && !n.pinned.contains(&who(2)));
+    assert_eq!(n.pinned.len(), PINNED_MAX);
+}
+
+#[test]
 fn a_deposit_nobody_answers_does_not_end_the_message() {
     let _alone = alone();
     let mut air = talking();

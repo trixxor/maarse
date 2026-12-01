@@ -1603,8 +1603,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 err(req, error_code::NOT_OVER_TCP, "Linked devices need maarse-host (phone as node or a PC)")
             }
             Command::GetPerson => err(0, error_code::NOT_OVER_TCP, "Linked devices need maarse-host"),
-            // Firmware sends a file in one go; nothing to stop.
-            Command::CancelFile { .. } => {}
+            Command::CancelFile { file_id } => self.file_stop(file_id),
             // Handled by `sensor_command` before this match.
             Command::Sensor { .. } => {}
             Command::SendAlert { req, .. } => err(req, error_code::NOT_OVER_TCP, "Alerts are issued by maarse-host with an issuer key"),

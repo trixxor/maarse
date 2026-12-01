@@ -107,6 +107,8 @@ pub(super) struct Files {
     answer: Option<(Address, heapless::Vec<u8, 16>)>,
     /// The latest file received whole (said again if it is offered again).
     received: Option<u64>,
+    /// The latest incoming file our client stopped: refused if it is offered again.
+    stopped: Option<u64>,
 }
 
 impl Files {
@@ -125,6 +127,7 @@ impl Files {
             confirm_by: None,
             answer: None,
             received: None,
+            stopped: None,
         }
     }
 
@@ -358,6 +361,19 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         }
     }
 
+    /// Our client stops a file: the one being sent, or the one on its way to us. The other side is told.
+    pub(super) fn file_stop(&mut self, file_id: u64) {
+        if let Some(dest) = self.files.out.as_ref().filter(|o| o.file_id == file_id).map(|o| o.dest) {
+            let said = maarse_core::content::file_cancel(file_id, false);
+            self.files.answer = heapless::Vec::from_slice(&said).ok().map(|v| (dest, v));
+            self.file_failed(b"cancelled");
+        } else if let Some(inc) = self.files.incoming.take_if(|i| i.file_id() == file_id) {
+            self.files.stopped = Some(file_id);
+            self.files.say_refused(inc.from, file_id);
+            emit(&Event::FileDone { file_id, ok: false, outgoing: false, text: text(b"cancelled") });
+        }
+    }
+
     /// The other side stopped a transfer.
     pub(super) fn file_cancelled(&mut self, from: Address, file_id: u64, by_recipient: bool) {
         if by_recipient {
@@ -402,6 +418,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if self.files.received == Some(offer.file_id) {
             // Offered again: our word that we have it may have been lost.
             return self.files.say_received(from, offer.file_id, offer.chunks);
+        }
+        if self.files.stopped == Some(offer.file_id) {
+            return self.files.say_refused(from, offer.file_id);
         }
         if self.rec_holds_buffers() {
             self.files.say_refused(from, offer.file_id);

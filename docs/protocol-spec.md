@@ -818,8 +818,11 @@ first byte of an encoded packet (lower goes first):
 | 3 | `PRIO_BULK` | `Fragment` |
 | 4 | `PRIO_FLOOD` | `PathRequest`, `Announce`, `Probe` |
 
-`qos::slot_ms` (flood slot sized to the airtime of a 24-byte packet, clamped
-to 20–2000 ms) exists but is not used by the firmware.
+Radio nodes size the flood slot from their radio settings: `qos::slot_ms` (the
+airtime of a 24-byte packet, clamped to 20–2000 ms), and they scale the ack,
+path retry and hop timeouts with it (`Router::set_slot`, in the firmware's
+`apply_radio_timing`). `maarse-host` uses a fixed slot of 5 ms, also on a LoRa
+modem link.
 
 Airtime budget: `maarse-core/src/duty.rs` implements a token bucket over
 `WINDOW_MS` = 3 600 000 ms with the limit in permille (EU default 100 ‰ = 10 %,

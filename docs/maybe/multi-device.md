@@ -41,7 +41,7 @@ QR linking is built: the waiting device shows `maarse:link?addr=…` as a QR cod
 
 Section 10 is built: the sync button (and an automatic sync 20 s after
 start-up) fetches the person's mail and asks each sibling for history copies
-after the last sync, 6 per answer, paced by the answers (`SYNC_REQUEST`,
+after the last sync, about 6 per answer (all of the last second), paced by the answers (`SYNC_REQUEST`,
 `SYNC_DONE`); copies go into the history at their own time without a
 notification. The redirect hint: a device that receives a message while the
 user last sent from a sibling (within the hour) tells the contact's device

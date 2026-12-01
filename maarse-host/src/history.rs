@@ -324,9 +324,16 @@ impl History {
         frame(EV_DELETED, &b)
     }
 
-    /// Direct messages (sent and received) newer than `ts`, oldest first.
+    /// Direct messages (sent and received) newer than `ts`, oldest first: `limit` of them, and the rest of the
+    /// last one's second, so that asking again from its time leaves nothing out.
     pub fn since(&self, ts: u32, limit: usize) -> Vec<&Item> {
-        self.items.iter().filter(|i| i.ts > ts && i.kind == KIND_DIRECT).take(limit).collect()
+        let mut newer: Vec<&Item> = self.items.iter().filter(|i| i.ts > ts && i.kind == KIND_DIRECT).collect();
+        // Stored in the order they came, which is not always the order of their times.
+        newer.sort_by_key(|i| i.ts);
+        if let Some(last) = limit.checked_sub(1).and_then(|n| newer.get(n)).map(|i| i.ts) {
+            newer.truncate(newer.partition_point(|i| i.ts <= last));
+        }
+        newer
     }
 
     /// Is there a direct message like this already (same conversation,
@@ -373,6 +380,30 @@ mod tests {
             from: Address([if out { 0xee } else { conv }; 16]),
             content: text.as_bytes().to_vec(),
         }
+    }
+
+    /// A linked device asks for what is newer than a time, a batch at a time, and goes on from the time of the
+    /// last item it got. Nothing may fall between two batches.
+    #[test]
+    fn batches_newer_than_a_time_leave_nothing_out() {
+        let d = dir("since");
+        let now = 1_800_000_000;
+        let mut h = History::open(d.clone(), 90, now).unwrap();
+        // Stored in another order than their times (a copy that came late), and three in the same second.
+        for (ts, text) in [(40, "e"), (10, "a"), (20, "b1"), (20, "b2"), (30, "d"), (20, "b3")] {
+            h.add(msg(1, now + ts, false, text));
+        }
+        let (mut since, mut got) = (now, Vec::new());
+        loop {
+            let batch = h.since(since, 2);
+            if batch.is_empty() {
+                break;
+            }
+            since = batch.last().unwrap().ts;
+            got.extend(batch.iter().map(|i| String::from_utf8_lossy(&i.content).into_owned()));
+        }
+        assert_eq!(got, ["a", "b1", "b2", "b3", "d", "e"]);
+        let _ = fs::remove_dir_all(d);
     }
 
     #[test]

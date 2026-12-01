@@ -1072,7 +1072,7 @@ impl Node {
         }
     }
 
-    /// A sibling asks for copies after `since`: at most 6, then where to go on.
+    /// A sibling asks for copies after `since`: about 6 (all of the last one's second), then where to go on.
     fn on_sync_request(&mut self, from: Address, since: u32) {
         const BATCH: usize = 6;
         let items: Vec<(u8, Address, u32, Vec<u8>)> = self
@@ -1087,7 +1087,7 @@ impl Node {
             })
             .unwrap_or_default();
         let next = items.last().map_or(since, |i| i.2);
-        let more = items.len() == BATCH;
+        let more = items.len() >= BATCH;
         for (kind, peer, ts, msg) in &items {
             self.sibling_copy_to(from, *kind, *peer, *ts, msg);
         }

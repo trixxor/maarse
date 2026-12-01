@@ -1298,6 +1298,15 @@ learns the announcement from announces it has heard since it started, so right
 after a restart it may still go by the chunks. (A pull transfer between hosts
 ends with the same request, sealed with the file key.)
 
+**Stopping a file.** A client stops a file with the command `CancelFile`
+(0x38, section 11). The node drops the file, answers `FileDone` with ok = false
+and sends `FILE_CANCEL` to the other side: by the sender for a file it is
+sending, by the recipient for one on its way in. Hosts do this; radio nodes do
+it in the source after 0.9.15, and refuse the stopped file if it is offered
+again. Releases up to 0.9.15 ignore the command on a radio node: a file sent or
+received through a radio cannot be stopped from the app, although the web client
+shows "stopping…" and the Android app removes the message.
+
 ---
 
 ## 8. Mailboxes and the backbone

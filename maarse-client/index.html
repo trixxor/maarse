@@ -1267,7 +1267,7 @@
         <h3 class="grp">Me</h3>
         <button class="si" id="btn-account" data-view="account" disabled title="One account for your phone, PC and more (maarse-host)"><svg class="i"><use href="#i-key"/></svg><span>Account and devices</span><span class="badge mc" id="account-meshcore-unread" aria-label="Unread MeshCore messages" hidden></span></button>
         <button class="si" id="btn-myqr" data-view="myqr" disabled><svg class="i"><use href="#i-qr"/></svg><span>Contact card and QR code</span></button>
-        <button class="si" id="btn-diag2" data-view="diag" disabled><svg class="i"><use href="#i-pin"/></svg><span>Name, position and sharing</span></button>
+        <button class="si" id="btn-profile" data-view="profile" disabled><svg class="i"><use href="#i-pin"/></svg><span>Name, position and sharing</span></button>
         <button class="si" id="btn-backup" data-view="backup"><svg class="i"><use href="#i-key"/></svg><span>Backup and recovery<small id="bk-sub">Recovery phrase and encrypted backup</small></span></button>
         <h3 class="grp">Må:rse</h3>
         <button class="si" id="btn-connect" data-view="connect"><svg class="i"><use href="#i-host"/></svg><span>How this computer connects</span></button>
@@ -2082,6 +2082,7 @@ function renderChatInner() {
   if (state.view === "alerts") return renderAlerts(box);
   if (state.view === "radio") return renderRadio(box);
   if (state.view === "diag") return renderDiag(box);
+  if (state.view === "profile") return renderProfile(box);
   if (state.view === "range") return renderRange(box);
   if (state.view === "experimental") return renderExperimental(box);
   if (state.view === "pages") return renderPages(box);
@@ -2243,7 +2244,7 @@ function setConnected(on, name) {
   }
   $("host-hint").hidden = on && transport instanceof WsTransport;
   startStripPoll(on); updateStrip(); updateMe();
-  for (const id of ["btn-copy", "btn-join", "btn-diag2", "btn-radio", "btn-range", "btn-experimental", "btn-firmware", "btn-private-new", "btn-private-join"]) $(id).disabled = !on;
+  for (const id of ["btn-copy", "btn-join", "btn-profile", "btn-radio", "btn-range", "btn-experimental", "btn-firmware", "btn-private-new", "btn-private-join"]) $(id).disabled = !on;
   shellConnected(on);
   if (!on) $("btn-myqr").disabled = true;
   $("btn-settings").disabled = $("btn-computer").disabled = !(on && transport instanceof WsTransport);
@@ -2515,10 +2516,10 @@ function onEvent(ev) {
       if (ev.last) { state.neighbors = state.neighborsNext; wdOnNeighbours(state.neighbors); if (state.view === "diag" || state.view === "network") renderChat(); }
       break;
     // A device that does not move reports its position once: share it as soon as the node's choice is known.
-    case "sharing": state.sharing = ev; devGpsShare(); if (state.view === "diag") renderChat(); break;
+    case "sharing": state.sharing = ev; devGpsShare(); if (state.view === "profile") renderChat(); break;
     case "call": onCallData(ev.from, ev.data); break;
-    case "name": state.myName = ev.name; updateMe(); if (state.view === "diag") renderChat(); break;
-    case "site": state.site = ev; if (state.view === "diag") renderChat(); break;
+    case "name": state.myName = ev.name; updateMe(); if (state.view === "profile") renderChat(); break;
+    case "site": state.site = ev; if (state.view === "profile") renderChat(); break;
     case "wifi": state.wifi = ev; if (state.view === "radio") renderChat(); break;
     case "nodeInfo": {
       const old = state.nodeInfo.get(ev.addr) || {};
@@ -4553,13 +4554,15 @@ function pingPanel(w, table) {
   const track = pingTrack(run); if (track) w.append(track);
 }
 
+// The shared look of the diagnostics and the profile page: a titled box with a help line.
+function diagSec(box, title, help) {
+  const w = el("div", { className: "warn" }); w.style.maxWidth = "640px"; w.style.marginBottom = "12px";
+  w.append(el("b", {}, title)); if (help) w.append(el("div", { className: "muted" }, help));
+  box.appendChild(w); return w;
+}
 function renderDiag(box) {
-  $("chat-title").textContent = "Diagnostics"; $("chat-sub").textContent = "Trace route, neighbours, noise floor and sharing";
-  const sec = (title, help) => {
-    const w = el("div", { className: "warn" }); w.style.maxWidth = "640px"; w.style.marginBottom = "12px";
-    w.append(el("b", {}, title)); if (help) w.append(el("div", { className: "muted" }, help));
-    box.appendChild(w); return w;
-  };
+  $("chat-title").textContent = "Diagnostics"; $("chat-sub").textContent = "Trace route, neighbours, noise floor and positions";
+  const sec = (title, help) => diagSec(box, title, help);
   const table = (head, rows) => {
     const t = el("table", { className: "stats" }); t.style.marginTop = "8px";
     const h = t.insertRow(); h.className = "group"; for (const x of head) h.insertCell().textContent = x;
@@ -4626,6 +4629,24 @@ function renderDiag(box) {
     nodeName(n.prefix) || idName(n.id), snrText(n.snr), n.rssi ? n.rssi + " dBm" : "–",
     n.age < 60 ? `${n.age} s ago` : n.age < 3600 ? `${Math.floor(n.age / 60)} min ago` : `${Math.floor(n.age / 3600)} h ago`, n.count])));
 
+  // Known positions and telemetry
+  const kw = sec("Other nodes' position and telemetry", "From received announces. No maps are fetched from outside.");
+  const known = [...state.nodeInfo.values()];
+  if (!known.length) kw.append(el("div", { className: "muted" }, "Nobody has shared anything yet."));
+  else kw.append(table(["Node", "Position", "Precision", "Battery", "Temp.", "Uptime", "Hops"], known.map(k => [
+    label(k.addr),
+    k.position ? `${k.position.lat.toFixed(k.position.prec === 3 ? 5 : 2)}, ${k.position.lon.toFixed(k.position.prec === 3 ? 5 : 2)}` : "–",
+    k.position ? PRECISION[k.position.prec] : "–",
+    k.telemetry ? (k.telemetry.mv ? (k.telemetry.mv / 1000).toFixed(2) + " V" : k.telemetry.usb ? "USB" : "unknown") + ` · ${ENERGY[k.telemetry.energy]}` : "–",
+    k.telemetry?.temp != null ? k.telemetry.temp.toFixed(1).replace(".", ",") + " °C" : "–",
+    k.telemetry ? fmt(k.telemetry.uptime, "time") : "–", k.hops])));
+}
+
+// Settings > Name, position and sharing: what your announces say about you (the same three boxes as on the phone).
+function renderProfile(box) {
+  $("chat-title").textContent = "Name, position and sharing"; $("chat-sub").textContent = "Your name, the position you share and the site of a fixed node";
+  const sec = (title, help) => diagSec(box, title, help);
+
   // Display name
   const nw2 = sec("Your name", "Sent in your announces, so others see e.g. \"~Dennis\" instead of the address. " +
     "Anyone can choose any name, so it does not prove who you are: use the safety number for that. At most 24 bytes; empty = no name.");
@@ -4687,18 +4708,6 @@ function renderDiag(box) {
   const sr3 = el("div", { className: "row" }); sr3.style.marginTop = "6px"; sr3.append(sSave, siteInfo.heightDm ? sClear : "");
   stw.append(sr, sr2, sr3);
   if (siteInfo.heightDm && siteInfo.txDbm) stw.append(el("div", { className: "muted" }, `Transmit power ${siteInfo.txDbm} dBm (from the radio's settings).`));
-
-  // Known positions and telemetry
-  const kw = sec("Other nodes' position and telemetry", "From received announces. No maps are fetched from outside.");
-  const known = [...state.nodeInfo.values()];
-  if (!known.length) kw.append(el("div", { className: "muted" }, "Nobody has shared anything yet."));
-  else kw.append(table(["Node", "Position", "Precision", "Battery", "Temp.", "Uptime", "Hops"], known.map(k => [
-    label(k.addr),
-    k.position ? `${k.position.lat.toFixed(k.position.prec === 3 ? 5 : 2)}, ${k.position.lon.toFixed(k.position.prec === 3 ? 5 : 2)}` : "–",
-    k.position ? PRECISION[k.position.prec] : "–",
-    k.telemetry ? (k.telemetry.mv ? (k.telemetry.mv / 1000).toFixed(2) + " V" : k.telemetry.usb ? "USB" : "unknown") + ` · ${ENERGY[k.telemetry.energy]}` : "–",
-    k.telemetry?.temp != null ? k.telemetry.temp.toFixed(1).replace(".", ",") + " °C" : "–",
-    k.telemetry ? fmt(k.telemetry.uptime, "time") : "–", k.hops])));
 }
 
 // ---------- firmware update (see maarse-crypto/src/ota.rs) ----------
@@ -4997,9 +5006,10 @@ function setView(v) {
     }
     if (v === "diag") {
       const poll = () => { transport?.send(Cmd.getNeighbors()); transport?.send(Cmd.getStats()); };
-      poll(); transport.send(Cmd.getSharing()); transport.send(Cmd.getName());
+      poll();
       state.statsTimer = setInterval(poll, 10000);
     }
+    if (v === "profile") { transport.send(Cmd.getSharing()); transport.send(Cmd.getName()); transport.send(Cmd.getSite()); }
     if (v === "range") { transport.send(Cmd.getRangeTest()); transport.send(Cmd.getRadio()); }
     if (v === "experimental") {
       // Only the battery tab needs the status; asking costs nothing on air.
@@ -10053,7 +10063,7 @@ var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "cha
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
   range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
-  notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings" };
+  notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];
 const narrowScreen = () => window.matchMedia("(max-width: 760px)").matches;
 
@@ -10129,6 +10139,9 @@ if (store.get("railSlim", false)) $("rail").classList.add("slim");
 $("btn-detail").onclick = () => { state.detail = !state.detail; store.set("detail", state.detail); renderDetail(); };
 $("btn-back-view").onclick = () => { const b = state.backTo; if (b) { state.backTo = null; if (b.tab) markTab(b.tab); setView(b.view); } };
 for (const b of document.querySelectorAll("#messages [data-conn]")) b.onclick = () => $("btn-" + b.dataset.conn).click();
+// The settings menu: an entry with no click handler of its own just opens its page. Overview, Name and position,
+// How this computer connects, Notifications, Appearance and Shortcuts had none and did nothing when clicked.
+for (const b of document.querySelectorAll("#pane-settings .snav button[data-view]")) if (!b.onclick) b.onclick = () => setView(b.dataset.view);
 $("btn-new").onclick = () => openNewChat();
 $("btn-new-close").onclick = () => $("dlg-new").hidden = true;
 $("btn-new-qr").onclick = () => { $("dlg-new").hidden = true; markTab("settings"); setView("myqr"); };
@@ -11362,7 +11375,7 @@ function renderOverview(box) {
   const prof = el("div", { className: "card", style: "display:flex;flex-direction:row;align-items:center;gap:14px" },
     el("span", { className: "av", style: "width:60px;height:60px;font-size:24px", textContent: initialOf(n) }),
     el("div", { className: "grow" }, el("b", { style: "font-size:17px", textContent: n, translate: false }), el("div", { className: "mono muted", textContent: state.me ? short(state.me) + "… · " + (acct.p?.state === 2 ? plural(acct.p.devices?.length || 1, "device") : "no account yet") : "Connect to your node to see your address." }), el("div", { className: "muted", style: "font-size:12.5px", textContent: "One person, two networks." })),
-    dbtn("Edit", () => openSettings("diag")));
+    dbtn("Edit", () => openSettings("profile")));
   const kids = [prof];
   if (state.me && !backupOk()) kids.push(el("div", { className: "card warnc" }, el("div", { style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap" }, el("div", { style: "flex:1 1 240px;min-width:0" }, el("b", { textContent: "Your recovery phrase is not backed up" }), el("div", { className: "cardnote", textContent: "If this node disappears, your identity goes with it. Back it up once." })),
     dbtn("Back up now", () => openSettings("backup"), "primary"), dbtn("I have a backup", () => { store.set("backupOk:" + state.me, true); updateBackupWarn(); renderChat(); }, "ghost"))));

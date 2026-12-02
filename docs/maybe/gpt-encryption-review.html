@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Må:rse encryption security re-review</title>
+  <style>
+    :root { color-scheme: light; --paper: #f5f7f4; --ink: #192823; --muted: #44574e; --line: #cbd8d1; --accent: #145845; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 70rem; margin: auto; padding: 2.5rem clamp(1rem, 4vw, 3.5rem) 4rem; }
+    header { border-bottom: 2px solid var(--accent); padding-bottom: 1.2rem; }
+    h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+    h1 { font-size: clamp(2.2rem, 6vw, 4rem); margin: .5rem 0 1rem; }
+    h2 { font-size: clamp(1.55rem, 3vw, 2.1rem); margin: 0 0 1rem; }
+    h3 { font-size: 1.18rem; }
+    p, li { max-width: 83ch; }
+    a { color: var(--accent); text-underline-offset: .15em; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; margin-top: 1.2rem; }
+    section { margin-top: 2.8rem; }
+    article, aside { border: 1px solid var(--line); border-radius: .6rem; background: white; padding: .4rem 1.15rem; margin-block: 1rem; }
+    .meta, .refs { font-size: .9rem; color: var(--muted); }
+    .impact { color: #7b2d17; font-weight: 700; }
+    .table { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { padding: .65rem .75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    thead { background: #e3eee8; }
+    tbody th { min-width: 9rem; }
+    code { overflow-wrap: anywhere; }
+    pre { padding: 1rem; background: #e3eee8; white-space: pre-wrap; overflow-wrap: anywhere; }
+    summary { cursor: pointer; font-weight: 600; }
+    @media print { body, article, aside, table { background: white; } main { padding: 0; } nav { display: none; } h2, h3 { break-after: avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="meta">28 November 2026 · Source and local test review · Base <code>085b4ff</code> (<code>v0.9.12</code>) plus working-copy changes</p>
+    <h1>Må:rse encryption security re-review</h1>
+    <p>Må:rse uses well-established cryptographic primitives. The strongest protection is an established direct-message ratchet between verified peers with intact session state. The highest-impact finding is in the new backup-restore protection. A host can continue sending after the external rollback marker fails to update, so restoring certain old session files can still reintroduce used encryption keys.</p>
+    <p>The new recovery guard and weekly mail encryption improve security in the circumstances they cover. An idle or freshly restarted receiver can still replace a session after unauthenticated traffic. Weekly mail adds an independent receiving secret, but the present implementation can retain old secrets on disk after a failed rotation and can deliver weekly mail without confirming it to the original sender.</p>
+  </header>
+  <nav aria-label="Report sections">
+    <a href="#findings">Findings</a>
+    <a href="#previous">Prior findings</a>
+    <a href="#strengths">Protection by path</a>
+    <a href="#verification">Verification</a>
+  </nav>
+
+  <section id="findings">
+    <h2>Findings and remediation</h2>
+    <article>
+      <h3>1. Rollback protection can silently lose its external marker</h3>
+      <p><span class="impact">High impact under the stated restore conditions.</span> Hosts synchronize the session file before releasing a newly reserved ratchet key. The new marker is written separately and its write result is discarded. Marker reads also treat missing, unreadable and too-short data as epoch zero. A host can therefore keep producing ciphertext while the marker stays stale. If an earlier session file from the same sending chain is subsequently restored and its epoch equals or exceeds the stale marker, the loader accepts it without skipping ahead. A restore that includes both files, or a move to a path with a different marker identity, can likewise evade rollback detection. The external marker name is derived from the path text.</p>
+      <p>If a rolled-back chain sends again with a previously used key, the fixed nonce repeats with that key. Someone who captured both ciphertexts can learn the XOR of the plaintexts, and ChaCha20-Poly1305 authenticity under that reused pair is weakened. This finding requires stale or restored local state and access to the affected ciphertext. The ordinary reservation check still stops a send when the session write itself fails. The existing restore tests cover a healthy marker and a one-write gap. The marker failure path was established by source inspection.</p>
+      <p><strong>Remediation.</strong> Treat failures of the rollback marker as a visible security state. Require a durable marker before allowing continued sends from a persisted chain, or invalidate persisted sessions and establish fresh ones. Make intentional restores invalidate sessions by default. Cover marker write failure, unreadable markers, relocated data, older-version migration and platform-specific crash durability.</p>
+      <p class="refs"><a href="../../maarse-host/src/sessions.rs#L51">Marker selection and load</a> · <a href="../../maarse-host/src/sessions.rs#L195">Write ordering and error handling</a> · <a href="../../maarse-crypto/src/ratchet.rs#L521">AEAD and nonce</a> · <a href="https://www.rfc-editor.org/rfc/rfc8439.html#section-4">RFC 8439 security considerations</a></p>
+    </article>
+    <article>
+      <h3>2. Expired weekly mail secrets can survive a failed write</h3>
+      <p><span class="impact">Medium confidentiality impact.</span> The standalone host receiver retains a chain value from which it can derive the current week and later weeks. Rotation advances the in-memory value, then ignores the result of saving it. A failure before replacement leaves the older chain in <code>mailkey.bin</code>. Maintenance sees the already-advanced in-memory week and does not retry that rotation until the keep threshold moves again. A later compromise that obtains the old state file and retained ciphertext can still open mail for weeks accessible from that file. The current rotation test advances the value in memory and checks that opening fails, without checking a failed disk write or restart after rotation.</p>
+      <p>Successful rotation keeps the current and two previous week values derivable. Fetching mail or reaching its individual seven-day retention deadline does not erase its key. Copies of old chain state in backups retain the decryption capability. The long-term node key alone is insufficient for mail actually sealed to an independent weekly key.</p>
+      <p><strong>Remediation.</strong> Retry until the new value is durable and surface failures. Test expiry after restarting from disk with both successful and failed rotation. Describe the retention as a week-based window and account for copies of old state.</p>
+      <p class="refs"><a href="../../maarse-host/src/node/mailkey.rs#L90">Persistence and rotation</a> · <a href="../../maarse-host/src/node/mailkey.rs#L222">Rotation test</a> · <a href="../../maarse-crypto/src/person.rs#L232">Inbox chain derivation</a></p>
+    </article>
+    <article>
+      <h3>3. Weekly mail skips the sender’s delivery receipt</h3>
+      <p><span class="impact">Medium delivery-integrity impact.</span> The sender associates its offline copy with a receipt and, for capable peers, requires a ciphertext-bound proof. The normal receive path handles this after opening a bundled message. The new weekly-key format uses the inbox path instead. That path returns only success, saves the receiver’s own address in the replay cache, and emits an acknowledgement without proof. It bypasses the sender-directed receipt. A duplicate also lacks the authenticated sender address needed for the right receipt. A valid message can be read while the original sender still lacks confirmation. Existing weekly-mail tests check plaintext delivery by calling the opener directly. They do not check the sender’s delivered state through an actual post office.</p>
+      <p><strong>Remediation.</strong> Return the authenticated sender from inbox opening and use the existing message-bound proof and receipt flow. Add a post-office round trip that verifies the sender’s final status and the replay case.</p>
+      <p class="refs"><a href="../../maarse-host/src/node.rs#L1627">Sender proof</a> · <a href="../../maarse-host/src/node.rs#L1963">Inbox and direct receive paths</a> · <a href="../../maarse-host/src/node.rs#L3049">Bundle delivery and receipt validation</a> · <a href="../../maarse-host/src/node/person.rs#L922">Inbox opening</a></p>
+    </article>
+    <article>
+      <h3>4. Recent traffic limits unauthenticated recovery</h3>
+      <p><span class="impact">Medium availability impact.</span> The host and common firmware suppress <code>Desync</code> while a message from that address has opened within 120 seconds. This check uses a volatile timestamp. It misses an otherwise active one-way conversation at the sending endpoint, a freshly restarted receiver, and peers whose entry has been cleared from the bounded map. Firmware can clear all timestamps when a fifth distinct contact needs an entry. <code>NoSession</code> and unguarded <code>Desync</code> still enter rate-limited recovery. A valid older <code>INIT</code> is a separate path. It can still replace an established ratchet if replay filtering misses it. The reviewed failures affect continuity and delivery, with no evidence of plaintext disclosure from this path.</p>
+      <p><strong>Remediation.</strong> Authenticate a fresh recovery exchange before replacing live state. Keep the active session during negotiation and bind the replacement to freshness and the peer identity. Test idle and one-way conversations, restart, delayed traffic, and bounded firmware tables.</p>
+      <p class="refs"><a href="../../maarse-host/src/node.rs#L2053">Host guard</a> · <a href="../../firmware/common/src/node.rs#L1731">Firmware timestamps</a> · <a href="../../firmware/common/src/node.rs#L2046">Firmware guard</a> · <a href="../../maarse-crypto/src/ratchet.rs#L993">INIT handling</a></p>
+    </article>
+    <article>
+      <h3>5. Weekly encryption narrows the offline payload budget</h3>
+      <p><span class="impact">Conditional availability regression.</span> The host selects weekly ciphertext if it fits the inbox sealing buffer. The resulting ciphertext then has to meet the stricter deposit gate. With a 212-byte direct payload limit and 16 bytes reserved by that gate, the encoded plaintext budget is 128 bytes for the weekly format and 132 bytes for the static format. The stamped single-message bundle is tighter, with budgets of 121 and 125 bytes respectively. An encoded message can therefore fit the static path but fail the corresponding weekly path. These limits apply after encoding and optional sequencing. The inbox overhead in code is 68 bytes. The working-copy protocol spec’s post-office section currently gives 80 bytes.</p>
+      <p><strong>Remediation.</strong> Apply the complete delivery budget during format selection, and surface the offline-delivery outcome. Preserve any policy requiring weekly encryption with an explicit size error or authenticated fragmentation.</p>
+      <p class="refs"><a href="../../maarse-host/src/node/mailkey.rs#L203">Weekly seal selection</a> · <a href="../../maarse-host/src/node.rs#L3329">Bundle limit</a> · <a href="../../maarse-host/src/node.rs#L3373">Deposit gate</a> · <a href="../../maarse-core/src/mail.rs#L134">Bundle overhead</a> · <a href="../../maarse-core/src/router.rs#L103">Direct payload limit</a> · <a href="../../maarse-crypto/src/person.rs#L203">Inbox overhead</a></p>
+    </article>
+  </section>
+
+  <section id="previous">
+    <h2>Prior findings rechecked</h2>
+    <div class="table" tabindex="0" role="region" aria-label="Prior findings and status">
+      <table>
+        <thead><tr><th scope="col">Prior finding</th><th scope="col">Current result</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Host sends after a failed state save</th><td>Ordinary send reservations still fail closed on a failed session-file write. The new marker write has separate error handling. <a href="../../maarse-host/src/sessions.rs#L179">Session store</a></td></tr>
+          <tr><th scope="row">Old session backups can reuse keys</th><td>Improved with a healthy, independent marker. An older file more than one epoch behind is discarded. A one-epoch gap advances the saved sending chains by 96 positions. See finding 1 for conditions outside that protection. <a href="../../maarse-host/src/sessions.rs#L110">Restore logic</a> · <a href="../../packaging/systemd/maarse-host.service">Linux host unit</a> · <a href="../../scripts/install-server.sh">Linux server installer</a></td></tr>
+          <tr><th scope="row">Replay can replace an established session</th><td>Exact host replays are blocked while the accepted ciphertext is in the 20,000-entry persistent cache. Entries can be absent or evicted. Firmware lacks this persistent cache. <a href="../../maarse-host/src/node/seen.rs">Replay cache</a> · <a href="../../maarse-crypto/src/ratchet.rs#L993">INIT handling</a></td></tr>
+          <tr><th scope="row">Unauthenticated recovery</th><td>Partly mitigated by the two-minute receive guard. The host suite exercises both cases, preserving a recent session and permitting recovery after silence. <a href="../../maarse-host/src/node.rs#L5975">Host regressions</a></td></tr>
+          <tr><th scope="row">ESP can continue after TRNG initialization fails</th><td>Addressed in startup source. Entropy initialization is required before the software RNG is seeded. Physical entropy and board failure behavior were outside this review. <a href="../../firmware/esp/src/main.rs#L360">ESP startup</a></td></tr>
+          <tr><th scope="row">Key files, local history and backups</th><td>Unix permissions are tightened, and the Windows service applies a directory ACL. These controls rely on the OS and deployment. Session, identity and mail-chain state remain sensitive, and default host and app-local Android chat history are readable by processes with access. <a href="../../maarse-host/src/private_file.rs">Host permissions</a> · <a href="../../maarse-service/src/core.rs">Service ACL</a> · <a href="../../android/app/src/main/java/dk/maarse/app/Store.kt">Android store</a></td></tr>
+          <tr><th scope="row">Unauthenticated BLE companion access</th><td>Authenticated encrypted BLE is required in the reviewed board paths. Factory-code pairing still permits initial setup, including setting the first private code. Provision over USB under physical control. A configured device relies on its six-digit code, bond and pairing backoff. <a href="../../firmware/common/ble_security.rs">BLE gate</a> · <a href="../../maarse-core/src/blepair.rs">Setup rules</a></td></tr>
+          <tr><th scope="row">Forward-secrecy claims cover too much</th><td>Weekly mail improves the supported host path. Initial ratchet, static fallback, and static offline mail are still exposed to later compromise of the recipient’s long-term key given recorded ciphertext and the relevant public material. Radio firmware does not negotiate weekly mail keys. The account inbox has its own shared chain. <a href="../../README.md#what-you-can-do-with-it-today">README</a> · <a href="../protocol-spec.md#81-post-offices-deposit-mailsync">Protocol specification</a></td></tr>
+          <tr><th scope="row">Private-channel nonce space</th><td>Unchanged. The channel key is shared across members and the nonce has 64 random bits. Under independent uniform draws, one million messages under one key give a collision probability of about 2.7 × 10<sup>−8</sup>. The review observed no production nonce collision and measured no production traffic volumes. Per-sender key separation and a larger nonce space would improve the margin where shared-key volume warrants a wire change. <a href="../../maarse-crypto/src/seal.rs#L188">Channel encryption</a></td></tr>
+          <tr><th scope="row">Routing acknowledgement before decryption</th><td>Direct messages expecting a proof require an eight-byte, ciphertext-bound value from the receiving endpoint. Older peers and carrier bookkeeping have weaker semantics. Weekly inbox mail has the distinct receipt gap in finding 3. <a href="../../maarse-core/src/router.rs">Proof enforcement</a> · <a href="../../maarse-crypto/src/lib.rs#L167">Proof derivation</a></td></tr>
+          <tr><th scope="row">Control and transport trust</th><td>Signed DHT exchanges authenticate the covered records. Raw links still require transport protection where confidentiality is needed. The fast modem passphrase derivation makes a random, high-entropy modem key important. Tunnel control still initializes a new replay window for the same session ID if accepted again by the outer layer. End-to-end reachability of that tunnel case remains unverified. <a href="../../maarse-host/src/dht.rs">DHT</a> · <a href="../../maarse-core/src/modemauth.rs">Modem authentication</a> · <a href="../../maarse-host/src/tunnel.rs#L177">Tunnel control</a></td></tr>
+          <tr><th scope="row">Inconsistent public-key checks</th><td>Addressed on the reviewed paths. Static, ratchet and inbox implementations reject non-contributory X25519 secrets. The signed objects reviewed use strict Ed25519 verification. <a href="../../maarse-crypto/src/seal.rs#L131">Static open</a> · <a href="../../maarse-crypto/src/lib.rs#L249">Announce verification</a> · <a href="https://www.rfc-editor.org/rfc/rfc7748.html#section-6.1">RFC 7748</a></td></tr>
+          <tr><th scope="row">Shared inbox and compact marker</th><td>The earlier dispatch regression remains covered. An inbox <code>UnknownSender</code> no longer prevents a successful compact ratchet open. A compact session ID selects candidates and authentication still requires the AEAD tag. <a href="../../maarse-host/src/node.rs#L1976">Dispatcher</a> · <a href="../../maarse-crypto/src/ratchet.rs#L929">Compact open</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="strengths">
+    <h2>What the design protects well</h2>
+    <ul>
+      <li><strong>Direct ciphertext.</strong> X25519, domain-separated HKDF-SHA256 and ChaCha20-Poly1305 bind message contents to their cryptographic context. The receiver commits trial ratchet state only after successful authentication. Fresh DH steps and per-message keys give established traffic valuable protection against later key exposure, subject to retained keys, backups and endpoint history. <a href="../../maarse-crypto/src/seal.rs">Static format</a> · <a href="../../maarse-crypto/src/ratchet.rs">Ratchet</a> · <a href="https://signal.org/docs/specifications/doubleratchet/#security-considerations">Double Ratchet security considerations</a></li>
+      <li><strong>Identity and delivery.</strong> Addresses commit to public keys and signed announcements bind those keys to the advertised identity. Independently comparing safety numbers verifies the intended contact. The direct proof confirms opening by the peer endpoint, before application dispatch. <a href="../../maarse-crypto/src/lib.rs">Identity and proof</a></li>
+      <li><strong>Files and mail.</strong> Files use random per-file keys and authenticated chunks. The weekly inbox format gives a real separation from the long-term recipient key when selected and successfully used. A post office sees ciphertext, recipient address, timing and size, and can withhold copies. <a href="../../maarse-crypto/src/files.rs">File format</a> · <a href="../../maarse-crypto/src/person.rs#L317">Inbox format</a> · <a href="../security/threat-model.md">Threat model</a></li>
+      <li><strong>Public warnings and updates.</strong> Alerts and bulletins check configured issuers. OTA checks the signed manifest, target board, version policy and image digest. The recovery phrase controls identity, and account backup encryption uses a separate code. <a href="../../maarse-crypto/src/alert.rs">Alerts</a> · <a href="../../maarse-crypto/src/bulletin.rs">Bulletins</a> · <a href="../../maarse-crypto/src/ota.rs">OTA</a> · <a href="../../maarse-crypto/src/recovery.rs">Recovery</a></li>
+      <li><strong>Explicit transport boundaries.</strong> LoRa addressing, route information, timing and lengths remain observable. Public and hashtag channels are readable by design. Private channels prove group-key possession, so a group member can claim another sender name. Hosts, companion devices and their links are inside the trust boundary. Across untrusted IP networks, companion access needs HTTPS/WSS or another protected transport. <a href="../protocol-spec.md">Protocol specification</a> · <a href="../manual/index.html">Manual</a></li>
+    </ul>
+    <aside>
+      <p><strong>Documentation check.</strong> The README still describes post-office copies as a single category without forward secrecy. The working-copy protocol spec, technical guide, threat model and manual describe weekly mail, but some statements about expiry, active conversations and rollback are stronger than the implementation above. A message exchange alone does not guarantee a usable weekly key. Describe actual ciphertext selection, key retention, marker health and mixed-version behavior when updating these claims. The repository guide includes prior bench observations. Those observations belong to their stated builds and hardware.</p>
+      <p class="refs"><a href="../../README.md#what-you-can-do-with-it-today">README</a> · <a href="../user/post-office.md">User guide</a> · <a href="../GUIDE.md">Technical guide</a> · <a href="../protocol-spec.md">Protocol specification</a> · <a href="../security/threat-model.md">Threat model</a> · <a href="../manual/index.html">HTML manual</a></p>
+    </aside>
+  </section>
+
+  <section id="verification">
+    <h2>Three test rounds</h2>
+    <div class="table" tabindex="0" role="region" aria-label="Test results">
+      <table>
+        <thead><tr><th scope="col">Round</th><th scope="col">Scope and observed result</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1 · Debug</th><td>Core, crypto and fuzz tests. <strong>293 passed, zero failed, one ignored.</strong> The test suites include ratchet tampering, randomized loss and reordering, and decoder inputs generated by the harness.</td></tr>
+          <tr><th scope="row">2 · Windows host</th><td>Full host binary suite. <strong>199 passed, one failed, four ignored.</strong> The failure was <code>admin::tests::password_login_and_lockout</code> at the first successful-login assertion. The parallel dashboard test uses the same process-global login lock and session state. The login implementation returns failure if that lock is occupied. See the isolated rerun below.</td></tr>
+          <tr><th scope="row">3 · Release and simulation</th><td>Core, crypto, fuzz tests and WASM simulator tests run natively. <strong>326 passed, zero failed, one ignored.</strong> Includes 34 simulator tests. Simulator feature unification enables <code>big-carry</code>, which omits one core assertion about firmware router size in this round.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><strong>Host retry.</strong> The failed login test passed in an isolated run using <code>--exact --test-threads=1</code>. This result is consistent with test interference. The original parallel run still recorded one failure.</p>
+    <p><strong>Firmware cross-checks.</strong> Offline, lockfile-pinned <code>cargo check</code> passed for WisMesh Tag and XIAO nRF52840 on <code>thumbv7em-none-eabihf</code>. It also passed for Heltec V4 and XIAO ESP32-S3 on <code>xtensa-esp32s3-none-elf</code> using the ESP toolchain and default BLE and Wi-Fi features. These checks compile the shared recovery guard.</p>
+    <details>
+      <summary>Commands for the three rounds</summary>
+      <p>From this report’s directory in PowerShell, using Cargo 1.99.1 and the repository lockfile.</p>
+      <pre><code>$env:CARGO_PROFILE_DEV_DEBUG='0'
+$env:CARGO_INCREMENTAL='0'
+cargo test --manifest-path ../../Cargo.toml --locked --offline --target-dir "$env:TEMP\maarse-gpt-crypto-20261128" -p maarse-crypto -p maarse-core -p maarse-fuzz --lib --tests -q
+cargo test --manifest-path ../../Cargo.toml --locked --offline --target-dir "$env:TEMP\maarse-gpt-crypto-20261128" -p maarse-host --bin maarse-host -q
+cargo test --manifest-path ../../Cargo.toml --locked --offline --release --target-dir "$env:TEMP\maarse-gpt-crypto-release-20261128" -p maarse-crypto -p maarse-core -p maarse-fuzz -p maarse-sim-wasm --lib --tests -q</code></pre>
+    </details>
+    <p>The host regressions cover the ordinary send-state write failure, healthy-marker rollback, the one-write gap, old session format loading, replay suppression, the current recovery window, weekly mail opening and newer-format dispatch. Findings 1–3 and 5 use source tracing. The passing tests exercise related paths while leaving the specific edge cases described above uncovered. Finding 4 also has matching host regressions.</p>
+    <p><strong>Scope.</strong> The review covers the repository’s LoRa traffic encryption and its key lifecycle, including how it interacts with mail, receipts, repeaters, firmware and host transport. The current working copy includes uncommitted changes to shared firmware and host code, including the untracked <code>maarse-host/src/node/mailkey.rs</code>. The local annotated <code>v0.9.12</code> tag points to the base commit. The new marker, recovery guard and weekly mail feature were assessed as working-copy changes. Physical RF/BLE behavior, deployed binaries, power-loss durability and dependency advisory coverage were outside this review. The test runs are local evidence, and the previous report remains the historical comparison.</p>
+    <p class="refs"><a href="../../check-crypto/maarse-crypto-review.html">Previous encryption review</a> · <a href="../../maarse-host/src/admin.rs#L180">Login lock</a> · <a href="../../maarse-host/src/web.rs#L868">Parallel dashboard test</a></p>
+  </section>
+</main>
+</body>
+</html>

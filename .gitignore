@@ -11,3 +11,6 @@ maarse-server-data/
 maarse-data/
 scripts/test-data/
 stuff/
+
+# Local crypto audit working copy (several GB)
+check-crypto/

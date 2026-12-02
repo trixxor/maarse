@@ -18,6 +18,13 @@ converts the whole repository, including file names, CLI flags and data
 files. Do not mix languages inside a new function or file: new code next to
 Danish code is still written in English.
 
+## Development stage: newest version only
+
+Må:rse is in development and has not been given to ordinary users. Develop and
+test only with the newest firmware (and the newest host and apps). Ignore older
+versions: no mixed-version, upgrade or rollback tests, no comparison runs on
+older builds and no compatibility work for them, unless the user asks.
+
 ## Product name: Må:rse
 
 The product is called **Må:rse**, with the å and the colon. Use that spelling

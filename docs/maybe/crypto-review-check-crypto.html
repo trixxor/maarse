@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Må:rse encryption review</title>
+  <style>
+    :root { color-scheme: light; --ink:#182c30; --muted:#465b5f; --paper:#f4f3ed; --line:#d5dcd7; --accent:#075951; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.6 system-ui,sans-serif; }
+    main { width:min(74rem, 100%); margin:auto; padding:clamp(1rem,4vw,3rem); }
+    header { padding:clamp(1.25rem,4vw,3rem); background:#133b3a; color:#fff; border-radius:1rem; }
+    h1,h2,h3 { line-height:1.16; margin:0 0 .65rem; }
+    h1 { font-size:clamp(2.15rem,6vw,4rem); letter-spacing:-.045em; }
+    h2 { font-size:clamp(1.65rem,4vw,2.4rem); letter-spacing:-.03em; }
+    h3 { font-size:1.15rem; }
+    p { margin:.45rem 0 .8rem; }
+    p:last-child { margin-bottom:0; }
+    .meta { color:#cce5dd; font-size:.9rem; }
+    nav { display:flex; flex-wrap:wrap; gap:.4rem 1.25rem; padding:1.1rem 0; }
+    a { color:var(--accent); text-underline-offset:.18em; }
+    a:focus-visible { outline:3px solid #ac5b04; outline-offset:3px; }
+    section { margin:2.5rem 0; scroll-margin-top:1rem; }
+    article,.table-wrap { background:#fff; border:1px solid var(--line); border-radius:.75rem; }
+    article { padding:1.05rem 1.2rem; margin:.75rem 0; }
+    article h3 span { display:inline-block; margin-right:.5rem; font-size:.75rem; border-radius:.3rem; vertical-align:.15em; padding:.22rem .45rem; }
+    .high { color:#802719; background:#fce6de; }
+    .medium { color:#6e4108; background:#fff0cc; }
+    .low { color:#234e49; background:#e0f0e9; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; min-width:39rem; }
+    th,td { padding:.65rem .85rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line); }
+    thead { background:#e7efeb; }
+    tbody tr:last-child>* { border-bottom:0; }
+    .refs,.muted { font-size:.91rem; color:var(--muted); }
+    code { font-family:ui-monospace,Consolas,monospace; font-size:.9em; overflow-wrap:anywhere; }
+    pre { background:#e7efeb; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:.5rem; }
+    li { margin:.5rem 0; }
+    @media print { body { background:white; } main { padding:0; } header { color:var(--ink); background:#e7efeb; } .meta { color:var(--muted); } article,tr { break-inside:avoid; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="meta">27 November 2026 · Re-review of <code>085b4ff</code> · Local tag <code>v0.9.11</code> at <code>55cda95</code></p>
+    <h1>Må:rse encryption re-review</h1>
+    <p>Several findings in the first review have been addressed. The current host reserves ratchet send keys before transmitting, the firmware requires authenticated Bluetooth pairing, and compatible peers can prove that they opened a message. The remaining issues have narrower causes and consequences. Session recovery can still be triggered without authenticating the incoming message, and restoring an old session file remains a documented key-reuse hazard.</p>
+  </header>
+  <nav aria-label="Report sections">
+    <a href="#changes">Prior findings rechecked</a><a href="#risks">Remaining risks</a><a href="#protections">Protection by path</a><a href="#verification">Verification</a><a href="#scope">Scope and sources</a>
+  </nav>
+
+  <section id="changes">
+    <h2>Prior findings rechecked</h2>
+    <p>The earlier report used a working tree based on <code>3bd7808</code>. This review uses the tracked tree at <code>085b4ff</code> and checks the current code against the earlier findings. The local <code>v0.9.11</code> tag includes security commit <code>6428a67</code>. Commit <code>085b4ff</code> follows that tag. A local tag establishes source ancestry. The release binaries and installed devices were outside this review.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Prior findings and current status">
+      <table>
+        <thead><tr><th scope="col">Earlier finding</th><th scope="col">Status</th><th scope="col">Evidence and boundary</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Host sends after failure to save ratchet state</th><td><strong>Addressed for a failed reservation.</strong></td><td>Normal sealed sends and call datagrams call <code>keep_send_state</code> before transmission. <code>commit_send</code> synchronously records a position up to 32 keys ahead, and an error making a new reservation propagates to the caller. Restoring an older state file remains a separate case. The tests simulate restart and write failure. Physical power-loss durability was outside the test. <a href="../maarse-host/src/sessions.rs">Session store</a> · <a href="../maarse-host/src/node.rs">Host send paths</a></td></tr>
+          <tr><th scope="row">An old INIT can replace an established session</th><td><strong>Reduced on the host.</strong></td><td>The host checks <code>seen.bin</code> before ratchet processing and keeps up to 20,000 accepted message IDs. The suite tests an old INIT after reloading this cache. Eviction, records absent on disk and firmware without this persistent cache remain outside that protection. The ratchet still allows an authenticated INIT for a different epoch to replace an established session. <a href="../maarse-host/src/node/seen.rs">Replay cache</a> · <a href="../maarse-crypto/src/ratchet.rs">INIT handling</a></td></tr>
+          <tr><th scope="row">ESP can fall back to generic RNG after TRNG init fails</th><td><strong>Removed from the startup path.</strong></td><td><code>Trng::try_new().expect(...)</code> is now required before seeding the software RNG or loading or creating an identity. This proves the fallback is gone from source. It does not measure seed entropy or exercise board behaviour when TRNG setup fails. <a href="../firmware/esp/src/main.rs">ESP startup</a></td></tr>
+          <tr><th scope="row">Local files expose keys and history</th><td><strong>Permissions tightened on Unix.</strong></td><td>The host attempts to restrict the data directory to <code>0700</code> and logs an error if it cannot. The new write helper creates files with mode <code>0600</code> on Unix. Sessions, channel keys and linked-account state use it. On Windows, files inherit ACLs and the service attempts to restrict its root directory. The files still contain readable keys or history for processes with sufficient file access. Android chat text remains in app-private SQLite. <a href="../maarse-host/src/private_file.rs">File helper</a> · <a href="../maarse-service/src/core.rs">Service ACL setup</a> · <a href="../android/app/src/main/java/dk/maarse/app/Store.kt">Android store</a></td></tr>
+          <tr><th scope="row">Unauthenticated Bluetooth companion access</th><td><strong>Addressed after provisioning a private code.</strong></td><td>Both firmware paths check for authenticated, encrypted BLE before accepting commands or sending events. Pairing with the public factory code allows a restricted setup flow, which includes setting the board’s first private code. The owner can set it over USB. The code is a reusable six-digit passkey, and pairing failures are limited by a software backoff. <a href="../firmware/common/ble_security.rs">Security gate</a> · <a href="../maarse-core/src/blepair.rs">Provisioning policy</a> · <a href="../docs/GUIDE.md#bluetooth-code-2026-11-27-working-copy">Guide and bench record</a></td></tr>
+          <tr><th scope="row">Unauthenticated session recovery</th><td><strong>Still present.</strong></td><td><code>NoSession</code> and some <code>Desync</code> errors can reach rate-limited host and firmware recovery, which can install a new local session. The failed frame has not authenticated. This affects session continuity and availability. It does not demonstrate disclosure of plaintext. <a href="../maarse-crypto/src/ratchet.rs">Ratchet error paths</a> · <a href="../maarse-host/src/node.rs">Host recovery</a> · <a href="../firmware/common/src/node.rs">Firmware recovery</a></td></tr>
+          <tr><th scope="row">Forward-secrecy claims cover too much</th><td><strong>README improved. Behaviour remains.</strong></td><td>The README now excludes first messages and post-office copies from its forward-secrecy claim. Static fallback still exists, including when the ratchet message does not fit, and an eligible direct message can still be deposited as a static copy. The host still labels the init diagnostic <code>forward secrecy: init</code>. <a href="../README.md">README</a> · <a href="../maarse-host/src/node.rs">Host format selection and logging</a> · <a href="../maarse-crypto/src/ratchet.rs">Fallback</a></td></tr>
+          <tr><th scope="row">Private-channel nonce space</th><td><strong>Unchanged. Impact depends on key use.</strong></td><td>All users of a channel key share the 64-bit random nonce space; the remaining AEAD nonce bytes are zero. Collision probability is about 2.7 × 10⁻⁸ at one million messages, assuming independent uniform draws. There are no measured deployment volumes or observed repeated nonces in this review. Ordinary channel sender names remain claims by a group-key holder. <a href="../maarse-crypto/src/seal.rs">Channel AEAD</a> · <a href="https://www.rfc-editor.org/rfc/rfc8439.html#section-4">RFC 8439</a></td></tr>
+          <tr><th scope="row">Routing acknowledgements can precede decryption</th><td><strong>Addressed for direct messages expecting a proof.</strong></td><td>When the recipient advertises <code>CAP_PROOF</code> and the sender has a usable peer key, the sender expects a message-bound proof. Without it the router can learn a path but does not report that message as delivered. The proof is an eight-byte value derived from static DH, the recipient address and the ciphertext hash. It confirms that the recipient endpoint opened the payload, before application dispatch. Legacy acknowledgements and carrier housekeeping have different semantics. <a href="../maarse-core/src/router.rs">Router and compatibility paths</a> · <a href="../maarse-crypto/src/lib.rs">Proof derivation</a></td></tr>
+          <tr><th scope="row">Control and transport trust boundaries</th><td><strong>Core boundaries unchanged.</strong></td><td>The DHT now prefers sufficiently newer signed announcements when choosing a route. Its signed exchanges authenticate specific DHT messages. Confidentiality on raw links still requires separate transport protection. Modem authentication still uses a fast passphrase-derived hash. Tunnel key installation still creates a fresh replay window for the same ID if the outer layer delivers the control again. This is a conditional receive-path observation. End-to-end reachability of the replay was outside the evidence. <a href="../maarse-host/src/dht.rs">DHT</a> · <a href="../maarse-core/src/modemauth.rs">Modem authentication</a> · <a href="../maarse-host/src/tunnel.rs">Tunnel</a></td></tr>
+          <tr><th scope="row">Inconsistent public-key checks</th><td><strong>Addressed on the reviewed paths.</strong></td><td>Static, INIT and inbox openers now reject a non-contributory sender DH result. Announces, device certificates and lists, alerts, bulletins, release signatures and OTA manifests now use strict Ed25519 verification, alongside existing strict DHT and MeshCore verification. Current tests include weak signing-key and low-order DH rejection. <a href="../maarse-crypto/src/lib.rs">Announce checks</a> · <a href="../maarse-crypto/src/seal.rs">Static seal</a> · <a href="../maarse-crypto/src/person.rs">Inbox</a> · <a href="https://www.rfc-editor.org/rfc/rfc7748.html#section-6">RFC 7748</a></td></tr>
+          <tr><th scope="row">Inbox can intercept a valid compact ratchet message</th><td><strong>Specific dispatch bug addressed.</strong></td><td>Both formats still start with <code>0xF2</code>, but the host now tries ratchet decoding before queuing an inbox <code>UnknownSender</code>. The host suite has a collision regression test. The 24-bit compact session identifier is a lookup value and final acceptance still requires the AEAD tag. There is no evidence here that the shared marker or a lookup collision compromises confidentiality. <a href="../maarse-host/src/node.rs">Dispatcher and regression</a> · <a href="../maarse-crypto/src/ratchet.rs">Compact receive</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="risks">
+    <h2>Remaining risks and what to do</h2>
+    <article><h3><span class="medium">Availability</span>Session recovery remains the main protocol issue supported by the code</h3>
+      <p>The persistent host cache suppresses an exact replay while its record exists. The firmware has no equivalent persistent list. The code still accepts a valid INIT from a different epoch and can initiate recovery in response to unauthenticated error states. These are separate paths with a common consequence, disruption to the session. The review gives no estimate for frequency in a live network.</p>
+      <p>Require a fresh, authenticated recovery exchange before replacing an established session. Keep the active session during recovery. Give accepted epochs an explicit lifetime and verify old and delayed traffic across restarts and mixed versions.</p>
+      <p class="refs"><a href="../docs/protocol-spec.md#63-forward-secrecy-ratchet-draft">Documented ratchet limits</a> · <a href="../maarse-crypto/src/ratchet.rs">Session transitions</a></p>
+    </article>
+    <article><h3><span class="high">High impact if triggered</span>Old session backups can restore already-used sending keys</h3>
+      <p>The reservation is persisted in the session file itself. Copying an older snapshot back can restore a previously used chain position. The project documents this limit. The ratchet uses a fixed nonce per derived message key, so reuse of that key for different plaintext is consequential. The save helper syncs the containing directory on Unix after rename. On Windows the code syncs the temporary file and then renames it, and this review has no power-loss evidence for namespace durability on that platform. These limits are distinct from the verified handling of a failed reservation.</p>
+      <p>Exclude live session files from restores or invalidate them as part of the restore flow, then establish fresh sessions. Qualify crash durability by platform using power-loss tests. Keep the application-level write-failure regression.</p>
+      <p class="refs"><a href="../maarse-host/src/sessions.rs">Reservation and restore note</a> · <a href="../maarse-host/src/private_file.rs">Sync and rename</a> · <a href="https://www.rfc-editor.org/rfc/rfc8439.html#section-4">Nonce reuse consequences</a></p>
+    </article>
+    <article><h3><span class="medium">Provisioning</span>Physical control still matters at first Bluetooth setup</h3>
+      <p>A nearby party that can pair with the factory code can set the first private code. This follows directly from the allowed setup commands. Once provisioned, Bluetooth operations require the authenticated encrypted link, subject to the security of the passkey and bonded device. The earlier broad claim of unauthenticated access on configured boards no longer applies to these firmware paths.</p>
+      <p>Set the private code over USB before placing a board in an accessible location. For unattended provisioning, use a physical enrollment window or a unique initial credential per board.</p>
+      <p class="refs"><a href="../maarse-core/src/blepair.rs">Factory setup rules</a> · <a href="../docs/GUIDE.md#bluetooth-code-2026-11-27-working-copy">Provisioning instructions</a></p>
+    </article>
+    <article><h3><span class="medium">Confidentiality contract</span>Give users the actual guarantee for each delivery</h3>
+      <p>Initial ratchet traffic and static post-office copies remain decryptable with a later compromise of the recipient’s long-term key and the sender’s public material. Established ratchet messages rely on the DH step and deletion of old state. An endpoint that retains readable history changes the practical result. Public channels are intentionally readable and a private channel key is shared across its members.</p>
+      <p>Show the current message format and any actual post-office deposit. If users need an established ratchet for a conversation, provide a mode that declines static fallback and static mail. Schedule a new channel wire format when operational evidence or product requirements justify stronger nonce separation or independent sender attribution.</p>
+      <p class="refs"><a href="../docs/security/threat-model.md">Threat model</a> · <a href="../docs/protocol-spec.md">Message and channel formats</a> · <a href="../maarse-host/src/node.rs">Host behaviour</a></p>
+    </article>
+  </section>
+
+  <section id="protections">
+    <h2>Protection by path</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Protection by message type">
+      <table>
+        <thead><tr><th scope="col">Path</th><th scope="col">Protection and boundary</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Direct messaging</th><td>X25519, domain-separated HKDF-SHA256 and ChaCha20-Poly1305 protect message content. The static path masks the sender from ordinary radio observers. Ratchet chains separate message keys and validate tags before adopting trial receive state. Long-term recipient-key compromise is relevant to static and initial ratchet traffic.</td></tr>
+          <tr><th scope="row">Identity, discovery and receipts</th><td>Addresses commit to signing and DH keys. Signed announcements associate keys with the address. Separately verified safety numbers associate that identity with the person. Delivery proof is a shared-secret confirmation between two endpoints and has no third-party signature semantics.</td></tr>
+          <tr><th scope="row">Channels, files and account inbox</th><td>Public channel keys are derivable from public inputs. Private group keys control access but give each holder the ability to claim a sender. Files use a random per-file key and authenticated chunks. An account inbox shares weekly derived receiving secrets with participating devices. Exposure depends on the retained chain state and revocation.</td></tr>
+          <tr><th scope="row">Alerts, firmware and recovery</th><td>Alerts and bulletins depend on trusted issuers. OTA verifies the signed manifest, expected image digest, board and version policy. The 24-word recovery phrase confers control of the identity. Encrypted account backups and browser settings backups are distinct formats with separate credentials.</td></tr>
+          <tr><th scope="row">Physical links and endpoints</th><td>LoRa headers still reveal the destination, route information, type, length and timing. Repeaters can observe or drop traffic. The host or radio and its companion link are inside the trust boundary. HTTPS/WSS or another protected transport is required for confidential companion access across an untrusted IP network.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="refs"><a href="../docs/protocol-spec.md">Protocol specification</a> · <a href="../docs/manual/index.html#technology">Manual</a> · <a href="../docs/handbook/privacy-and-security.html">Privacy handbook</a></p>
+  </section>
+
+  <section id="verification">
+    <h2>Verification</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Current test results">
+      <table>
+        <thead><tr><th scope="col">Check</th><th scope="col">Observed result</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1 · Debug, crypto, core and fuzz harness</th><td>293 passed, zero failed, one ignored.</td></tr>
+          <tr><th scope="row">2 · Release profile, same packages</th><td>293 passed, zero failed, one ignored.</td></tr>
+          <tr><th scope="row">3 · Debug with simulator</th><td>326 passed, zero failed, one ignored. This includes 34 simulator tests. The simulator enables <code>big-carry</code>, which omits the firmware router-size assertion in this round.</td></tr>
+          <tr><th scope="row">Supplement · Windows host</th><td>189 passed, zero failed, four ignored.</td></tr>
+          <tr><th scope="row">Supplement · Board cross-checks</th><td><code>cargo check</code> passed for WisMesh Tag and XIAO nRF52840 on <code>thumbv7em-none-eabihf</code> and for Heltec V4 and XIAO ESP32-S3 on <code>xtensa-esp32s3-none-elf</code> with default BLE and Wi-Fi features. These are source compile checks.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Focused regressions in the current suites cover failed host writes before send, restart from saved reservation, persisted replay suppression, compact/inbox dispatch, delivery proof and low-order key rejection. The fuzz harness runs bounded generated inputs. These tests verify the behaviour they exercise.</p>
+    <details><summary>Commands for the three rounds</summary>
+      <p>Run from <code>check-crypto</code> with Cargo 1.99.1 and the existing lockfile.</p>
+      <pre><code>cargo test --manifest-path ../Cargo.toml --locked --offline --target-dir ./audit-target -p maarse-crypto -p maarse-core -p maarse-fuzz -q
+cargo test --manifest-path ../Cargo.toml --locked --offline --release --target-dir ./audit-target -p maarse-crypto -p maarse-core -p maarse-fuzz -q
+cargo test --manifest-path ../Cargo.toml --locked --offline --target-dir ./audit-target -p maarse-crypto -p maarse-core -p maarse-fuzz -p maarse-sim-wasm -q</code></pre>
+    </details>
+    <p><strong>Repository-reported bench evidence.</strong> The Guide describes BLE provisioning and reconnect on Heltec V4 with an Android 16 phone. It also records LoRa delivery-proof checks on Heltec V4, WisMesh Tag and XIAO nRF52840. The manual’s Bluetooth row still says the feature has not been tried on hardware. The two statements disagree. The Guide’s named configurations and scenarios are the specific available record. This re-review did not repeat those tests or verify Bluetooth security on nRF, the browser, or all firmware builds. <a href="../docs/GUIDE.md">Guide</a> · <a href="../docs/manual/index.html#technology">HTML manual</a></p>
+  </section>
+
+  <section id="scope">
+    <h2>Scope and sources</h2>
+    <p>The review traced crypto and identity, ratchet persistence and recovery, LoRa routing and receipts, channels, account and mail handling, file transfer, recovery, signatures and OTA, Bluetooth and web companion boundaries, and the DHT, modem and tunnel paths. It checked the README, user and technical guide, protocol specification, threat model and HTML manual. It concerns source at the stated commit and the test environments listed above. No product code or upstream documentation was modified.</p>
+    <p>Root dependency pins are unchanged from <code>3bd7808</code>. The root lockfile still pins ChaCha20-Poly1305 0.10.1, Ed25519-dalek 2.2.0, X25519-dalek 2.0.1, Curve25519-dalek 4.1.3 and HKDF 0.12.4. Firmware dependency changes include BLE security and the vendored nRF Bluetooth host. This pass did not perform a new full advisory scan, an independent cryptographic proof, a live attack exercise, physical power-loss tests or entropy measurements. <a href="../Cargo.lock">Root lockfile</a> · <a href="../docs/security-audit-2026-11-20.txt">Previous dependency review</a></p>
+  </section>
+</main>
+</body>
+</html>

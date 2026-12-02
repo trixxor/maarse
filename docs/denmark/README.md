@@ -1133,9 +1133,9 @@ message. Reproduce with `SEEDS=4 node tools/sim-experiments/quiet.mjs`.
 | National, 12 messages a minute | 90.6 to 94.6 % | 78.4 to 88.6 % | -30 % |
 | National, 30 a minute | 80.8 to 83.0 % | 64.5 to 68.7 % | -15 % |
 | National, traffic from two hours after the start | 89.7 to 96.0 % | 79.1 to 93.7 % | -77 % |
-| Car on the E45 | 97.7 to 98.4 % | 96.4 to 97.8 % | -13 % |
+| Car on the E45 (12 seeds) | 98.0 to 97.8 % | 97.0 to 97.0 % | -7 % |
 | Town with patchy coverage | 66.8 to 70.3 % | 56.3 to 58.0 % | +17 % |
-| Forest with a bridge on a hill | 99.3 to 98.6 % | 98.1 to 96.7 % | +3 % |
+| Forest with a bridge on a hill (12 seeds) | 99.0 to 98.1 % | 97.6 to 96.4 % | +3 % |
 | Mail to handhelds that were off for half an hour | 96.9 to 99.4 % | – | -55 % |
 | Journey with the internet down (3 networks) | 36.0 % both | – | -28 % |
 | No messages: airtime per radio and day (1 network) | – | – | 1281 to 177 s (own packets 53 to 7 s) |
@@ -1144,7 +1144,8 @@ Measured 2026-11-30 with the delivery and radio fixes in the router. Mail arrive
 on before and 0.4 after, and nine in ten within 2.8 minutes before and 0.7 after. The regression suite delivers about
 the same on the journey with the internet down, far from its stored baseline of 2026-11-16, with or without this
 change. Few networks make a scenario noisy: the car's airtime change has come out between -13 % and +16 % in different
-runs.
+runs. The car and forest rows were measured again on 2026-12-02 with `ONLY=car,forest SEEDS=12`, the steadier setting
+for these two; the other rows are from `SEEDS=4` and the car row there (-13 %) was one of the noisy ones.
 
 **Corrected 2026-11-30.** The table first published here used the simulator's older packet sizes (preamble 8, no
 session overhead) and showed larger savings on the car (-24 %) and higher delivery everywhere.

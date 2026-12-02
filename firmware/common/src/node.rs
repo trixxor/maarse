@@ -1603,8 +1603,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 err(req, error_code::NOT_OVER_TCP, "Linked devices need maarse-host (phone as node or a PC)")
             }
             Command::GetPerson => err(0, error_code::NOT_OVER_TCP, "Linked devices need maarse-host"),
-            // Firmware sends a file in one go; nothing to stop.
-            Command::CancelFile { .. } => {}
+            Command::CancelFile { file_id } => self.file_stop(file_id),
             // Handled by `sensor_command` before this match.
             Command::Sensor { .. } => {}
             Command::SendAlert { req, .. } => err(req, error_code::NOT_OVER_TCP, "Alerts are issued by maarse-host with an issuer key"),
@@ -2375,12 +2374,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// Pins a contact we write to or hear from: never evicted, kept in flash
     /// (the only contacts written there, so the flash hardly wears).
     fn pin(&mut self, a: Address) {
-        if self.pinned.contains(&a) {
+        if let Some(i) = self.pinned.iter().position(|p| *p == a) {
+            // Used again: the last to make room. Flash gets the new order when the list is next rewritten,
+            // so that talking to somebody does not wear it.
+            self.pinned.remove(i);
+            let _ = self.pinned.push(a);
             return;
         }
         let Some(id) = self.known.get(&a).map(|(id, _)| *id) else { return };
         if self.pinned.is_full() {
-            // The oldest pin makes room; rewrite the sector with the rest.
+            // The one unused longest makes room; rewrite the sector with the rest.
             self.pinned.remove(0);
             let _ = self.pinned.push(a);
             let FwNode { settings, known, pinned, .. } = self;

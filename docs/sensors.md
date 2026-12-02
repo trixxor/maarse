@@ -15,7 +15,7 @@ nRF52840 and the Heltec V4, but sleep current, the BME280 on a real board,
 and the deep-sleep wake on the ESP32 have not been measured or run. See
 "What is not verified" at the end.
 
-**Sensor setups are switched off on every board** (2026-11-30, working copy):
+**Sensor setups are switched off on every board** (since 0.9.15):
 on the XIAO nRF52840 to make room in its flash, on the Heltec V4 and the XIAO
 ESP32-S3 to free stack. The XIAO nRF52840 still reports battery and the
 temperature of its chip, the Heltec V4 its battery. What follows describes what
@@ -161,7 +161,7 @@ Only pins that are free on the board are offered.
 | Seeed XIAO ESP32S3 + Wio-SX1262 | D0 to D7 (GPIO 1 to 6, 43, 44) | D4 = SDA, D5 = SCL | D0 to D5 (not ready: the firmware cannot read sensors yet) |
 | RAK WisMesh Tag | not a sensor board | – | – |
 
-**XIAO nRF52840** (working copy, 2026-11-30): listed but greyed out, like the
+**XIAO nRF52840** (since 0.9.15): listed but greyed out, like the
 XIAO ESP32S3. A sensor command for it is answered with "This board has no sensor
 setups", and a setup stored on it is kept in flash but not run: such a node stops
 sending sensor messages and alarms after the update, and no longer sleeps between

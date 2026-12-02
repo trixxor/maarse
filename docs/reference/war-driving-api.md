@@ -1,6 +1,6 @@
 # War driving requests
 
-> **Type:** reference · **Status:** built; not released.
+> **Type:** reference · **Status:** released in 0.9.15.
 
 War driving is recording where a radio hears the Må:rse network. A Må:rse server (`maarse-server`) can receive the
 measurements, publish them as open data (CC0) and keep a top list. A `maarse-host` does not answer these requests.

@@ -103,7 +103,8 @@ const PULL_STALL: Duration = Duration::from_secs(30);
 /// Own beacons (Hello, Announce) wait this long at most for a LoRa file
 /// transfer: they collided with chunks and acks on the half-duplex radio.
 const BEACON_DEFER_MAX: Duration = Duration::from_secs(120);
-/// A file is abandoned after this time.
+/// A file is abandoned when nothing more of it, or of a file ahead of it to
+/// the same recipient, has arrived for this long.
 const FILE_TIMEOUT: Duration = Duration::from_secs(600);
 /// A recipient that says when it has a whole file has this long to say so after
 /// the last chunk was acknowledged (its message is resent like any other).
@@ -226,6 +227,9 @@ struct OutFile {
     /// for batches); see `SendMode`.
     mode: SendMode,
     created: Instant,
+    /// When more of a file to this recipient last arrived (also another file's:
+    /// files go one at a time), else when this one was queued.
+    progress: Instant,
     /// The file's size in bytes (plaintext).
     size: u32,
     /// The sealed offer as it was sent (for the file mailbox).
@@ -2472,6 +2476,7 @@ impl Node {
                 srtt: None,
                 mode: SendMode::Push,
                 created: Instant::now(),
+                progress: Instant::now(),
                 size,
                 sealed_offer: std::mem::take(&mut self.last_sealed),
                 sealed_chunks: None,
@@ -2617,11 +2622,19 @@ impl Node {
         if let Some(sent) = f.in_flight.remove(&idx) {
             smooth_rtt(&mut f.srtt, sent.elapsed());
         }
-        if !f.acked[idx as usize] {
+        let new = !f.acked[idx as usize];
+        if new {
             f.acked[idx as usize] = true;
             f.done += 1;
         }
-        let (done, total) = (f.done, f.chunks);
+        let (done, total, dest) = (f.done, f.chunks, f.dest);
+        if new {
+            self.files_progressed(dest);
+        }
+        let Some(f) = self.out_files.get(&file_id) else {
+            return;
+        };
+        let _ = f;
         self.broadcast(&Event::FileProgress {
             file_id,
             done,
@@ -2632,6 +2645,15 @@ impl Node {
             self.file_all_acked(file_id);
         } else {
             self.pump_file(file_id);
+        }
+    }
+
+    /// More of a file has reached `dest`: neither it nor the files waiting
+    /// behind it are stuck.
+    fn files_progressed(&mut self, dest: Address) {
+        let now = Instant::now();
+        for f in self.out_files.values_mut().filter(|f| f.dest == dest) {
+            f.progress = now;
         }
     }
 
@@ -2990,6 +3012,7 @@ impl Node {
         f.mode = SendMode::Pull(Instant::now());
         f.in_flight.clear();
         // Everything below base, and what the request does not list as missing, has arrived.
+        let before = f.done;
         for i in 0..f.chunks {
             let here = i < base
                 || (i - base < content::FILE_REQUEST_SPAN && missing & (1 << (i - base)) == 0);
@@ -2999,6 +3022,9 @@ impl Node {
             }
         }
         let (done, total, f_confirm_by) = (f.done, f.chunks, f.confirm_by);
+        if done > before {
+            self.files_progressed(dest);
+        }
         self.broadcast(&Event::FileProgress { file_id, done, total, outgoing: true });
         // While we wait for its word, only a request from the end counts as it:
         // one that lists missing chunks says the recipient does not have them.
@@ -3287,6 +3313,7 @@ impl Node {
                     srtt: None,
                     mode: SendMode::Push,
                     created: Instant::now(),
+                    progress: Instant::now(),
                     size: b.size,
                     sealed_offer: b.offer,
                     sealed_chunks: Some(b.chunks),
@@ -3747,6 +3774,12 @@ impl Node {
         if i != b.len() {
             datafiles::keep_copy(&self.data_dir, "mailbox.bin", &b);
         }
+        // Kept mail is announced as waiting and tried again, as when it arrived.
+        let first = Instant::now() + MAIL_RETRY_FIRST;
+        for recipient in self.mailbox.keys() {
+            self.mail_retry.entry(*recipient).or_insert((first, 0));
+        }
+        self.update_tim();
     }
 
     // ---------- maintenance ----------
@@ -3848,6 +3881,7 @@ impl Node {
             }
             let age = now.duration_since(f.created);
             let late = !f.offer_acked && age > after;
+            let stalled = now.duration_since(f.progress) > FILE_TIMEOUT;
             if f.page && age > PAGE_REPLY_TIMEOUT {
                 let dest = f.dest;
                 self.out_files.remove(&file_id);
@@ -3855,10 +3889,10 @@ impl Node {
                 self.broadcast(&Event::FileDone { file_id, ok: false, outgoing: true, text: text(b"page not taken") });
                 continue;
             }
-            if !f.from_box && !f.page && self.filebox.enabled() && (late || age > FILE_TIMEOUT) && self.deposit_file(file_id) {
+            if !f.from_box && !f.page && self.filebox.enabled() && (late || stalled) && self.deposit_file(file_id) {
                 continue;
             }
-            if age > FILE_TIMEOUT {
+            if stalled {
                 // From the file mailbox: the file stays and is tried again
                 // the next time the recipient shows up.
                 if self.out_files.remove(&file_id).is_some_and(|f| f.from_box) {
@@ -5051,6 +5085,85 @@ mod damaged_data_tests {
     fn unix_now_for_test() -> u64 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
     }
+
+    /// Certificates are appended like contacts: a cut off one would put every later one out of step.
+    #[test]
+    fn a_cut_off_certificate_list_is_kept_and_repaired() {
+        let dir = folder("certs");
+        let master = Identity::generate(&mut OsRng);
+        let device = Identity::generate(&mut OsRng).public().address();
+        let mut good = device.0.to_vec();
+        good.extend_from_slice(&maarse_crypto::person::DeviceCert::issue(&master, &device, 1).to_bytes());
+        let mut bytes = good.clone();
+        bytes.extend_from_slice(&[9; 10]);
+        fs::write(dir.join("person-certs.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert_eq!(n.persons.person_of(&device), Some(master.public().address()));
+        assert_eq!(fs::read(dir.join("person-certs.bin")).unwrap(), good);
+        assert_eq!(fs::read(dir.join("person-certs.bin.damaged")).unwrap(), bytes);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Mail kept over a restart is announced as waiting and tried again, like mail that has just arrived.
+    #[test]
+    fn mail_kept_over_a_restart_is_announced_and_tried_again() {
+        let dir = folder("mailwait");
+        let recipient = Address([3; 16]);
+        let mut bytes = recipient.0.to_vec();
+        bytes.extend_from_slice(&unix_now_for_test().to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(b"mail");
+        fs::write(dir.join("mailbox.bin"), &bytes).unwrap();
+        let n = start(&dir);
+        assert!(n.mail_retry.contains_key(&recipient), "no retry is planned");
+        assert!(n.router.mail_waiting.contains(&recipient.path_id()), "hellos do not say that mail waits");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A numbered message that has been shown stays shown after a restart, also when the program was stopped
+    /// right after showing it.
+    #[test]
+    fn a_shown_message_is_not_shown_again_after_a_restart() {
+        let dir = folder("shown");
+        let from = Address([7; 16]);
+        let mut n = start(&dir);
+        assert!(n.seqs.first_time(from, b"numbered one"));
+        drop(n);
+        n = start(&dir);
+        assert!(!n.seqs.first_time(from, b"numbered one"), "shown again after the restart");
+        assert!(n.seqs.first_time(from, b"numbered two"));
+        assert!(n.seqs.first_time(Address([8; 16]), b"numbered one"), "another sender");
+        drop(n);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The memory of shown messages does not grow without end, and a cut off record does not spoil it.
+    #[test]
+    fn the_list_of_shown_messages_stays_bounded_and_survives_a_cut() {
+        let dir = folder("shownmany");
+        let from = Address([7; 16]);
+        let mut n = start(&dir);
+        for i in 0..2000u32 {
+            assert!(n.seqs.first_time(from, &i.to_le_bytes()));
+        }
+        drop(n);
+        let path = dir.join("shown.bin");
+        let len = fs::metadata(&path).unwrap().len();
+        assert!(len <= 2 * 512 * 24, "{len}");
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.extend_from_slice(&[1; 5]);
+        fs::write(&path, bytes).unwrap();
+        n = start(&dir);
+        assert_eq!(fs::metadata(&path).unwrap().len() % 24, 0, "later records would be read out of step");
+        assert!(!n.seqs.first_time(from, &1999u32.to_le_bytes()), "the latest is forgotten");
+        assert!(!n.seqs.first_time(from, &1600u32.to_le_bytes()), "one of the latest 512 is forgotten");
+        assert!(n.seqs.first_time(from, &1u32.to_le_bytes()), "an old one is kept for ever");
+        drop(n);
+        n = start(&dir);
+        assert!(!n.seqs.first_time(from, &1u32.to_le_bytes()), "added after the repair and lost");
+        drop(n);
+        let _ = fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]
@@ -5294,6 +5407,75 @@ mod filebox_node_tests {
             n.command(1, Command::FileData { req, offset: (i * MAX_TEXT) as u32, data: text(c) });
         }
         n.command(1, Command::FileEnd { req });
+    }
+
+    /// Two files to the same recipient, both queued longer ago than the file time. The recipient takes the
+    /// first; `progress` is how the sender hears of it.
+    fn old_files_that_are_arriving(tag: &str, progress: impl FnOnce(&mut Node, Address, u64)) {
+        let (mut a, rx, dir) = node(tag);
+        let (b, _rxb, dir_b) = node(&format!("{tag}-b"));
+        know(&mut a, &b);
+        upload(&mut a, 1, b.addr, &vec![5u8; 2000]);
+        upload(&mut a, 2, b.addr, &vec![6u8; 2000]);
+        let ids: Vec<u64> = events(&rx)
+            .iter()
+            .filter_map(|e| match e {
+                Event::FileStarted { file_id, .. } => Some(*file_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids.len(), 2);
+        for id in &ids {
+            let f = a.out_files.get_mut(id).unwrap();
+            f.created -= FILE_TIMEOUT + Duration::from_secs(1);
+            f.offer_acked = true;
+        }
+        progress(&mut a, b.addr, ids[0]);
+        a.housekeeping();
+        assert!(a.out_files.contains_key(&ids[0]), "a file that is arriving was given up");
+        assert!(a.out_files.contains_key(&ids[1]), "a file waiting behind it was given up");
+        assert!(!events(&rx).iter().any(|e| matches!(e, Event::FileDone { .. })));
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(dir_b);
+    }
+
+    #[test]
+    fn an_acknowledged_chunk_counts_as_progress() {
+        old_files_that_are_arriving("progress-ack", |a, _, id| a.chunk_acked(id, 0));
+    }
+
+    #[test]
+    fn a_request_that_shows_more_has_arrived_counts_as_progress() {
+        // The recipient has the first chunk and asks for the second.
+        old_files_that_are_arriving("progress-pull", |a, from, id| a.on_file_request(Some(from), id, 1, 1, 1));
+    }
+
+    /// A file of which nothing more arrives is still given up, also when the recipient goes on answering.
+    #[test]
+    fn a_file_that_stands_still_is_given_up() {
+        let (mut a, rx, dir) = node("stalled");
+        let (b, _rxb, dir_b) = node("stalled-b");
+        know(&mut a, &b);
+        upload(&mut a, 1, b.addr, &vec![5u8; 2000]);
+        let id = events(&rx)
+            .iter()
+            .find_map(|e| match e {
+                Event::FileStarted { file_id, .. } => Some(*file_id),
+                _ => None,
+            })
+            .unwrap();
+        a.chunk_acked(id, 0);
+        let f = a.out_files.get_mut(&id).unwrap();
+        f.offer_acked = true;
+        f.progress -= FILE_TIMEOUT + Duration::from_secs(1);
+        // The same chunk again, and a request that shows nothing new.
+        a.chunk_acked(id, 0);
+        a.on_file_request(Some(b.addr), id, 1, 1, u32::MAX);
+        a.housekeeping();
+        assert!(!a.out_files.contains_key(&id), "a file that stands still is kept for ever");
+        assert!(events(&rx).iter().any(|e| matches!(e, Event::FileDone { outgoing: true, .. })));
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(dir_b);
     }
 
     #[test]

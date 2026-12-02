@@ -51,28 +51,32 @@ pub(super) fn read_text(dir: &Path, name: &str) -> String {
     lines.join("\n")
 }
 
-/// The contacts in `known.bin`, 64 bytes each. A damaged file is repaired:
-/// contacts are appended to it, so a cut off one would put every later one out
-/// of step.
+/// The contacts in `known.bin`, 64 bytes each.
 pub(super) fn read_contacts(dir: &Path) -> Vec<PublicIdentity> {
-    const NAME: &str = "known.bin";
-    let Some(bytes) = read(dir, NAME) else { return Vec::new() };
+    read_records(dir, "known.bin", 64, |chunk| PublicIdentity::from_bytes(chunk).filter(|_| !zero_half(chunk)))
+}
+
+/// The records of a file that is appended to, `size` bytes each, that `parse`
+/// accepts. A damaged file (a cut off or a refused record) is copied and
+/// rewritten with the accepted ones, so that later appends stay in step.
+pub(super) fn read_records<T>(dir: &Path, name: &str, size: usize, mut parse: impl FnMut(&[u8]) -> Option<T>) -> Vec<T> {
+    let Some(bytes) = read(dir, name) else { return Vec::new() };
     let mut good = Vec::new();
-    let mut sound = bytes.len() % 64 == 0;
+    let mut sound = bytes.len() % size == 0;
     let mut kept = Vec::new();
-    for chunk in bytes.chunks_exact(64) {
-        match PublicIdentity::from_bytes(chunk).filter(|_| !zero_half(chunk)) {
-            Some(identity) => {
-                good.push(identity);
+    for chunk in bytes.chunks_exact(size) {
+        match parse(chunk) {
+            Some(record) => {
+                good.push(record);
                 kept.extend_from_slice(chunk);
             }
             None => sound = false,
         }
     }
     if !sound {
-        keep_copy(dir, NAME, &bytes);
-        if let Err(e) = crate::private_file::write(&dir.join(NAME), &kept, true) {
-            eprintln!("[node] {NAME} could not be repaired: {e}");
+        keep_copy(dir, name, &bytes);
+        if let Err(e) = crate::private_file::write(&dir.join(name), &kept, true) {
+            eprintln!("[node] {name} could not be repaired: {e}");
         }
     }
     good

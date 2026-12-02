@@ -383,6 +383,28 @@ fn send_to_absent(air: &mut Air, req: u16) -> u64 {
 }
 
 #[test]
+fn a_contact_used_again_keeps_its_place_among_the_pinned() {
+    let _alone = alone();
+    let n = node();
+    let people: Vec<_> = (0..PINNED_MAX + 2).map(|_| Identity::generate(&mut OsRng).public()).collect();
+    for p in &people {
+        assert!(n.known.insert(p.address(), (*p, 0)).is_ok());
+    }
+    let who = |i: usize| people[i].address();
+    for i in 0..PINNED_MAX {
+        n.pin(who(i));
+    }
+    // The first contact is written to again: it is now the one used last.
+    n.pin(who(0));
+    n.pin(who(PINNED_MAX));
+    assert!(n.pinned.contains(&who(0)), "the contact in use lost its place");
+    assert!(!n.pinned.contains(&who(1)), "the one longest unused kept its place");
+    n.pin(who(PINNED_MAX + 1));
+    assert!(n.pinned.contains(&who(0)) && !n.pinned.contains(&who(2)));
+    assert_eq!(n.pinned.len(), PINNED_MAX);
+}
+
+#[test]
 fn a_deposit_nobody_answers_does_not_end_the_message() {
     let _alone = alone();
     let mut air = talking();
@@ -770,6 +792,62 @@ fn a_file_the_recipient_cancels_is_reported_failed() {
     file_seconds(&mut air, 10);
     assert_eq!(file_told(&air), Some(false));
     assert!(!air.nodes[0].file_sending(), "still sending");
+}
+
+/// What node `i` has been told about the end of a file: whether it arrived, and why.
+fn file_end(air: &Air, i: usize) -> Option<(bool, bool, std::string::String)> {
+    air.events[i].iter().find_map(|e| match e {
+        Event::FileDone { ok, outgoing, text, .. } => Some((*ok, *outgoing, std::string::String::from_utf8_lossy(text).into_owned())),
+        _ => None,
+    })
+}
+
+/// A file on its way, and its ID.
+fn file_on_its_way(air: &mut Air) -> u64 {
+    send_file(air, 2000);
+    file_seconds(air, 3);
+    air.nodes[1].files.incoming.as_ref().expect("not on its way").file_id()
+}
+
+#[test]
+fn the_app_of_the_sender_can_stop_a_file() {
+    let _alone = alone();
+    let mut air = talking();
+    let id = file_on_its_way(&mut air);
+    air.command(0, Command::CancelFile { file_id: id });
+    file_seconds(&mut air, 20);
+    assert_eq!(file_end(&air, 0), Some((false, true, "cancelled".into())));
+    assert!(!air.nodes[0].file_sending(), "still sending");
+    assert_eq!(file_end(&air, 1), Some((false, false, "cancelled by the sender".into())));
+    assert!(air.nodes[1].files.incoming.is_none());
+}
+
+#[test]
+fn the_app_of_the_recipient_can_stop_a_file() {
+    let _alone = alone();
+    let mut air = talking();
+    let id = file_on_its_way(&mut air);
+    air.command(1, Command::CancelFile { file_id: id });
+    file_seconds(&mut air, 20);
+    assert_eq!(file_end(&air, 1), Some((false, false, "cancelled".into())));
+    assert!(air.nodes[1].files.incoming.is_none(), "taken again");
+    assert_eq!(file_end(&air, 0), Some((false, true, "cancelled by the recipient".into())));
+    assert!(!air.nodes[0].file_sending(), "still sending");
+    // The next file is taken as usual.
+    send_file(&mut air, 1000);
+    file_seconds(&mut air, 40);
+    assert!(file_arrived(&air));
+}
+
+#[test]
+fn stopping_another_file_changes_nothing() {
+    let _alone = alone();
+    let mut air = talking();
+    let id = file_on_its_way(&mut air);
+    air.command(0, Command::CancelFile { file_id: id ^ 1 });
+    air.command(1, Command::CancelFile { file_id: id ^ 1 });
+    file_seconds(&mut air, 60);
+    assert!(file_arrived(&air));
 }
 
 /// The second node restarts (it keeps its identity and contacts, not its

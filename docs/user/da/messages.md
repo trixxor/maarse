@@ -35,7 +35,7 @@ Sender du mange beskeder hurtigt efter hinanden fra en radio, sender den dem
 én ad gangen, så de sidste kan være et stykke tid om at nå frem. Kan den ikke
 gemme flere, får beskeden mærket *Error: The queue is full* (webklienten:
 *Ikke leveret: The queue is full*): vent et øjeblik, og send den igen.
-(Gælder radiofirmware nyere end 0.9.14, som endnu ikke er udgivet.)
+(Gælder radiofirmware fra 0.9.15.)
 
 ## Når den anden person er væk
 

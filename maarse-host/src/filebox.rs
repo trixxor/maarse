@@ -158,7 +158,9 @@ impl FileBox {
         let mut fb = FileBox { dir, max_file, per_recipient, total, index: HashMap::new() };
         if let Ok(rd) = fs::read_dir(&fb.dir) {
             for e in rd.flatten() {
-                if let Some(b) = fs::read(e.path()).ok().and_then(|b| Boxed::decode(&b)) {
+                // A temporary file is what is left of an interrupted deposit.
+                let done = e.path().extension().is_none_or(|x| x != "tmp");
+                if done && let Some(b) = fs::read(e.path()).ok().and_then(|b| Boxed::decode(&b)) {
                     let bytes = b.disk_bytes();
                     fb.index.insert(b.file_id, Meta { recipient: b.recipient, stored: b.stored, bytes });
                 } else {
@@ -212,7 +214,7 @@ impl FileBox {
             return Err(DepositError::Full);
         }
         fs::create_dir_all(&self.dir).map_err(|_| DepositError::Io)?;
-        fs::write(self.path(&b.recipient, b.file_id), &enc).map_err(|_| DepositError::Io)?;
+        crate::private_file::write(&self.path(&b.recipient, b.file_id), &enc, true).map_err(|_| DepositError::Io)?;
         self.index.insert(b.file_id, Meta { recipient: b.recipient, stored: b.stored, bytes: n });
         Ok(())
     }
@@ -280,6 +282,35 @@ mod tests {
             offer: vec![7; 120],
             chunks: (0..n).map(|i| vec![i as u8; CHUNK_DATA + 30]).collect(),
         }
+    }
+
+    /// A deposit that cannot be completed leaves the file that was there: nothing is written into it.
+    #[test]
+    fn a_deposit_that_fails_leaves_the_earlier_file_whole() {
+        let d = tmp("atomic");
+        let mut fb = FileBox::open(d.clone(), 1 << 20, 20 << 20, 200 << 20);
+        let now = unix_secs(SystemTime::now());
+        let first = boxed(1, 42, 2_000, now);
+        fb.deposit(&first).unwrap();
+        // Something is in the way of the new version before it can take the place of the old one.
+        let blocked = fb.path(&first.recipient, 42).with_extension("tmp");
+        fs::create_dir_all(blocked.join("in the way")).unwrap();
+        assert_eq!(fb.deposit(&boxed(1, 42, 4_000, now)), Err(DepositError::Io));
+        assert_eq!(fb.load(42), Some(first));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// What a power cut leaves of a deposit that was being written is not a file.
+    #[test]
+    fn a_leftover_temporary_file_is_removed() {
+        let d = tmp("leftover");
+        fs::create_dir_all(&d).unwrap();
+        let b = boxed(1, 42, 2_000, unix_secs(SystemTime::now()));
+        let left = d.join("left.tmp");
+        fs::write(&left, b.encode()).unwrap();
+        assert_eq!(FileBox::open(d.clone(), 1 << 20, 20 << 20, 200 << 20).len(), 0);
+        assert!(!left.exists());
+        let _ = fs::remove_dir_all(d);
     }
 
     #[test]

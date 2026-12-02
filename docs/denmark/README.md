@@ -195,7 +195,7 @@ The view reads the servers saved under **Servers**, or
 server has chosen to share: nodes with a shared position, packet metadata and
 open channels. Direct messages are encrypted and never shown.
 
-### War driving layer (working copy, not published)
+### War driving layer (since 0.9.15)
 
 **War driving** at the top of the Real network view (or the address
 `denmark/#wardriving`) shows where radios on the road have heard repeaters and
@@ -206,7 +206,7 @@ as they are uploaded. A click on a cell or an own point draws lines to the
 repeaters heard there, with signal, distance and direction. The code is `wardriving.js`; its
 rules are checked by `node tools/war_driving_map_test.mjs`. What the layer does
 and where the key goes is described in the
-[guide](../GUIDE.md#war-driving-web-client-and-map-working-copy-not-released).
+[guide](../GUIDE.md#war-driving-web-client-and-map-since-0915).
 Checked in headless Edge with a fake server and against a local war driving
 server with made-up points, not with points from a real drive.
 

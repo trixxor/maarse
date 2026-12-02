@@ -18,8 +18,8 @@
 
   <div class="tldr">
     <span class="label">TL;DR</span>
-    <p><strong>Nothing is field-tested.</strong> No range, loss or power measurement has been made outdoors. Behaviour is checked by automated tests, fuzzing, simulators, and bench tests on two boards on a desk. The cryptography has not been reviewed by outsiders.</p>
-    <p class="meta">Release <code>v0.9.14</code> is the latest (2026-11-28). Features marked as released below are in it. Its message and post office changes were tried between a Heltec V4 and a WisMesh Tag on a desk the same day; the XIAO boards were not. Checked 2026-11-28.</p>
+    <p><strong>Nothing is field-tested.</strong> No range, loss or power measurement has been made outdoors. Behaviour is checked by automated tests, fuzzing, simulators, and bench tests on a few boards on a desk. The cryptography has not been reviewed by outsiders.</p>
+    <p class="meta">Release <code>v0.9.15</code> is the latest. Features marked as released below are in it. Messages, bursts and files of this release were tried between a Heltec V4 and a WisMesh Tag on a desk on 2026-11-30 and 12-01; the XIAO boards were not used as a sender or recipient in those runs. Checked 2026-12-01.</p>
   </div>
 
   <h2 id="kinds">Kinds of evidence</h2>
@@ -28,7 +28,7 @@
     <tr><td><strong>tested</strong></td><td>Unit, integration and end-to-end tests on one computer, plus tests that the JavaScript and Rust versions agree. <code>cargo test --workspace</code>, <code>tools/e2e_test.py</code>.</td></tr>
     <tr><td><strong>fuzzed</strong></td><td>Deterministic fuzzing of parsers and crypto, reproducible by seed.</td></tr>
     <tr><td><strong>simulated</strong></td><td>The real <code>Router</code> in many virtual nodes, with a simple radio model.</td></tr>
-    <tr><td><strong>bench-tested</strong></td><td>Real boards with cables on a desk: Heltec V4 and XIAO nRF52840.</td></tr>
+    <tr><td><strong>bench-tested</strong></td><td>Real boards with cables on a desk: Heltec V4, WisMesh Tag and XIAO nRF52840.</td></tr>
     <tr><td><strong>reviewed</strong></td><td>A written review. The only one so far is internal: <code>docs/security-audit-2026-11-20.txt</code>.</td></tr>
     <tr><td><strong>field-tested</strong></td><td>Outdoors over real distances. <em>None yet.</em></td></tr>
   </table></div>
@@ -42,10 +42,15 @@
     <tr><td>Compact frame for ratchet messages</td><td>tested, fuzzed, <span class="badge b-simulated">simulated</span></td><td>Flashed on a Heltec V4; not measured over the air</td></tr>
     <tr><td>Routing: path discovery, per-hop acknowledgement, repair</td><td><span class="badge b-simulated">simulated</span> <span class="badge b-bench">bench-tested</span></td><td>Two boards; not field-tested</td></tr>
     <tr><td>Carry and the delivered notice</td><td>tested, <span class="badge b-simulated">simulated</span></td><td><em>Not on hardware</em></td></tr>
+    <tr><td>Delivery changes of 0.9.15: kept until the post office has it, delivered only when it arrived, damaged files set aside</td><td>tested; ordinary traffic <span class="badge b-bench">bench-tested</span></td><td>None of 200 messages sent both ways at once was lost on a desk; the faults the changes are about were not caused on radios</td></tr>
+    <tr><td>Many messages at once</td><td>tested, <span class="badge b-bench">bench-tested</span></td><td>Bursts of 10 and 50: everything accepted arrived once; the rest was refused as &quot;The queue is full&quot;</td></tr>
+    <tr><td>Quiet repeaters and scan</td><td>tested, <span class="badge b-simulated">simulated</span></td><td>Scans tried on radios on a desk; the airtime effect is from the simulator</td></tr>
+    <tr><td>War driving: app, car, web client, server, simulator layer</td><td>tested</td><td>Made-up points only. <em>No real drive</em></td></tr>
+    <tr><td>Android Auto</td><td>tried in the Desktop Head Unit</td><td>Not in a real car</td></tr>
     <tr><td>Host post office</td><td>tested</td><td><code>tools/post_office_test.py</code> and the end-to-end test</td></tr>
     <tr><td>LoRa trunks between post offices</td><td><span class="badge b-simulated">simulated</span></td><td></td></tr>
     <tr><td>Backbone and DHT</td><td>tested</td><td><code>tools/dht_test.py</code></td></tr>
-    <tr><td>Files over LoRa</td><td><span class="badge b-bench">bench-tested</span></td><td>One case went from 157 s to 66.6 s with pull and batch transfer. Not field-tested.</td></tr>
+    <tr><td>Files over LoRa</td><td><span class="badge b-bench">bench-tested</span></td><td>8000 bytes between two radios on a desk (SF9, 125 kHz) in 70 to 78 s. Not tried over several hops on radios; not field-tested.</td></tr>
     <tr><td><code>maarse://</code> pages and public alerts</td><td>tested</td><td>Page limits covered by regression tests. Not on hardware.</td></tr>
     <tr><td>Linked devices (own devices as one identity)</td><td>tested</td><td>Not flashed, not hardware-tested</td></tr>
     <tr><td>Sensor nodes: catalog and designer</td><td><span class="badge b-released">released</span></td><td>Firmware has not run on boards</td></tr>
@@ -91,7 +96,7 @@
     <p>The longer list, with the field-test procedure, is in <code>docs/verification/README.md</code> and <code>docs/FIELD-TEST.md</code> in the repository.</p>
   </section>
 </article>
-<footer class="site">Source: <code>docs/verification/README.md</code>, the decision log and the project notes, as of 2026-11-27.</footer>
+<footer class="site">Source: <code>docs/verification/README.md</code>, the decision log and the project notes, as of 2026-12-01.</footer>
 </main>
 <script src="assets/site.js"></script>
 </body>

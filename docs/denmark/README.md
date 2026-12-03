@@ -156,8 +156,26 @@ and is laid out in docked panels, so nothing covers the map:
 - **Right:** the selected node (role, last heard, position, antenna height,
   gain, power, owner and its latest announces), then the **live packets**: a
   compact list with the packet type (colour), hops, how many observers heard
-  it, the observer's address and the announced node's address. Addresses only,
-  no names. Below it packets per minute, packet types and a legend.
+  it, the observer's address and the announced node's address. Below it
+  packets per minute, packet types and a legend. Click a packet to open it in
+  the **Live** window.
+- **Live** (button in the top bar): a window you can drag by its title and
+  resize from the corner. It lists the packets of the last two minutes (filter
+  by type) and **Follow** draws every new packet that has something to draw.
+  Select a packet to see it on the map: a routed packet or route search shows
+  its route as numbered hops (the repeaters named in its path, looked up by the
+  first two bytes of their address) with the distance per hop, observers as
+  rings and, when several observers saw different routes, one line per route
+  (click a route to isolate it). **Replay** moves a dot along the route; a flood
+  has no recorded route, so it is drawn as dashed lines from the sender to each
+  observer with the hop counts. The sender is known for announces and for open
+  channel messages (the claimed sender prefix). A repeater without a shared
+  position is listed but the line skips it. Routes need a server that publishes
+  paths ([decision 0015](../decisions/0015-public-packet-paths.md)); older
+  servers show rings only.
+- In the **Simulation** view a channel message or alert is drawn live as lines
+  from the sender to nodes that heard it (up to eight, spread over the
+  distances), one wave per hop.
 - **Packets** (button in the top bar): a table with time, hash, hops, type,
   transport, observer, observer count and details. Rows are grouped by hash;
   select a row to see every observation. Filter on text, type and transport.

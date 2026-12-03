@@ -1525,9 +1525,11 @@ to the configured collector's public identity (section 6). The collector's key
 lookup is limited to its configured observer identities. Plaintext is
 `"OBS1" | session (u64 LE) | batch sequence (u32 LE) | Unix ms (u64 LE) | rows`.
 A row is `packet ID (u64 LE) | age in ms (u16 LE) | packet type (u8) | hops (u8)
-| flags (u8) | SNR (i8)`. Flags use bits 0–1 for radio (0), trunk (1) or
-backbone (2), bit 2 for a queued send and bit 3 if SNR is present. SNR is absent
-for TCP and queued sends. There are one to eleven rows per frame. The receiver
+| flags (u8) | SNR (i8) | path (2 bytes per repeater id, big endian)`. Flags use
+bits 0–1 for radio (0), trunk (1) or backbone (2), bit 2 for a queued send, bit 3
+if SNR is present and bits 4–7 for the number of path ids (0 to 12, the packet's
+path field as it was seen). SNR is absent for TCP and queued sends. Rows are
+14 bytes plus the path, as many as fit in one packet. The receiver
 checks the timestamp within 30 seconds of its clock and increasing sequence per
 observer/session while the recent replay cache is present. TCP timing and frame
 sizes remain observable. Authentication binds each report to an allowed host,

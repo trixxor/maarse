@@ -21,6 +21,7 @@ Format of every page: **Context**, **Options**, **Decision**, **Consequences**, 
 | [0012](0012-war-driving-open-data.md) | War driving measurements are open data on a Må:rse server | accepted | 2026-11-29 |
 | [0013](0013-quiet-repeaters-scan.md) | Repeaters stay quiet and are found with a scan | accepted (simulated) | 2026-11-30 |
 | [0014](0014-signed-owner-link.md) | The owner of a radio as a signed link to an account | proposed | 2026-12-03 |
+| [0015](0015-public-packet-paths.md) | A server publishes the path of a packet | accepted (built, not on nj01) | 2026-12-03 |
 
 Longer analyses behind several decisions are in `docs/maybe/` (for example
 [airtime-optimisation.md](../maybe/airtime-optimisation.md),

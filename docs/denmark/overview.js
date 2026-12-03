@@ -34,7 +34,7 @@
     nodes: new Map(), status: new Map(), packets: [], rate: [], observers: new Set(),
     seenGroup: new Set(), seenMessage: new Set(), seenSecond: new Set(), known: new Set(), ready: false, timers: [],
     channels: new Set(["public"]), chan: "public", chanSig: "",
-    pkt: { filter: "", type: "", transport: "", grouped: true, open: new Set() },
+    pkt: { filter: "", type: "", transport: "", grouped: true, open: new Set(), focus: null, focusG: null },
     view: null, play: null, speed: 300, range: DAY,
   };
   // The history: per minute, the announces and the open channel messages.
@@ -109,7 +109,7 @@
     #mapwrap.ov-docked { --ovl:270px; --ovr:310px; --ovb:0px; }
     #mapwrap.real-only { --ovb:74px; }
     #mapwrap.ov-docked #map { left:var(--ovl); right:var(--ovr); bottom:var(--ovb); }
-    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#rw-card):not(#cv-card):not(#wd-card):not(#wd-picked) { display:none !important; }
+    body.real-view #mapwrap > :not(#map):not(#ov-nodes):not(#ov-side):not(#ov-pkt):not(#ov-chan):not(#ov-tl):not(#ov-live):not(#rw-card):not(#cv-card):not(#wd-card):not(#wd-picked) { display:none !important; }
     body.real-view #cv-card { position:absolute !important; left:auto !important; right:calc(var(--ovr) + 12px) !important; top:10px !important; bottom:auto !important; height:auto !important; width:330px !important; z-index:1200 !important; max-height:calc(100% - var(--ovb, 0px) - 110px) !important; overflow:auto; }
     #ov-row { grid-column:1 / -1; display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; padding-top:6px; margin-top:2px; border-top:1px solid var(--line); min-height:34px; font-size:12px; }
     #ov-mode { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
@@ -156,6 +156,27 @@
     .ov-win td { padding:4px 8px; border-bottom:1px solid var(--ovline); white-space:nowrap; font-variant-numeric:tabular-nums; }
     .ov-win tr.g td:first-child { border-left:3px solid var(--edge, transparent); cursor:pointer; }
     .ov-win tr.g:hover td { background:color-mix(in srgb, var(--acc) 10%, transparent); }
+    .ov-win tr.g.focus td { background:color-mix(in srgb, var(--acc) 18%, transparent); }
+    .lp.focus { background:color-mix(in srgb, var(--acc) 18%, transparent); }
+    #ov-live { left:calc(var(--ovl) + 12px); bottom:calc(var(--ovb, 0px) + 76px); width:460px; height:420px; min-width:320px; min-height:240px; max-width:90%; max-height:85%; resize:both; overflow:hidden; display:flex; flex-direction:column; z-index:1160; border:1px solid var(--ovline); border-radius:12px; box-shadow:0 8px 28px rgba(0,0,0,.35); }
+    #ov-live .lv-head { display:flex; gap:6px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--ovline); cursor:move; flex:none; }
+    #ov-live .lv-body { flex:1; min-height:0; display:flex; flex-direction:column; }
+    #ov-live .lv-list { flex:1 1 40%; min-height:90px; overflow:auto; }
+    #ov-live .lv-detail { flex:1 1 60%; min-height:90px; overflow:auto; border-top:2px solid var(--ovline); }
+    .lv-row { display:flex; gap:6px; align-items:center; padding:4px 8px; border-left:3px solid var(--edge, transparent); border-bottom:1px solid var(--ovline); cursor:pointer; }
+    .lv-row:hover, .lv-row.on { background:color-mix(in srgb, var(--acc) 14%, transparent); }
+    .lv-row .hb { font-size:10.5px; padding:0 5px; border-radius:5px; border:1px solid var(--ovline); color:var(--mute); }
+    .lv-row .rt { color:var(--acc); font-weight:700; }
+    .lv-title { display:flex; gap:8px; align-items:center; padding:8px 10px 4px; }
+    .lv-btns { display:flex; gap:6px; padding:0 10px 6px; }
+    .lv-sec { padding:4px 10px 6px; }
+    .lv-sec h5 { margin:4px 0; font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); }
+    .lv-hopline { display:flex; gap:8px; align-items:center; padding:2px 0; }
+    .lv-pathrow { display:flex; gap:8px; align-items:center; padding:3px 6px; border-radius:6px; cursor:pointer; }
+    .lv-pathrow:hover, .lv-pathrow.on { background:color-mix(in srgb, var(--acc) 14%, transparent); }
+    .lv-hop { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; border-radius:50%; color:#fff; font-size:10.5px; border:2px solid #fff; box-sizing:border-box; }
+    .lv-src { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:50%; background:#fff; color:#0f172a; font-size:9px; border:3px solid #f43f5e; box-sizing:border-box; }
+    .lv-mk { background:none; border:none; }
     .ov-win tr.sub td { background:color-mix(in srgb, var(--ink) 4%, transparent); color:var(--mute); }
     .rpt { display:inline-block; min-width:26px; text-align:center; padding:0 6px; border-radius:99px; border:1px solid var(--ovline); font-size:11px; }
     #ov-chan { flex-direction:row; }
@@ -201,7 +222,7 @@
   row.innerHTML = `<div id="ov-mode" role="group" aria-label="View">${[["sim", "Simulation", "The simulated network only"], ["real", "Real network", "The real network from the public servers, with 24 hours of history"]]
     .map(([k, l, t]) => `<button data-mode="${k}" title="${t}" aria-pressed="${k === "sim"}">${l}</button>`).join("")}</div>
     <div id="ov-figs" class="hidden"></div>
-    <div id="ov-wins" class="hidden"><button class="chip" data-win="packets" aria-pressed="false">Packets</button><button class="chip" data-win="channels" aria-pressed="false">Channels</button><span class="sep"></span><button class="chip" data-act="servers" aria-pressed="false" title="Servers the view reads, and the model-versus-measured check">Servers</button><button class="chip" data-act="coverage" title="Coverage of the real fixed nodes, with the simulator's radio model">Coverage</button><button class="chip" data-act="wardriving" aria-pressed="false" title="Where radios on the road have heard the network">War driving</button></div>
+    <div id="ov-wins" class="hidden"><button class="chip" data-win="packets" aria-pressed="false">Packets</button><button class="chip" data-win="channels" aria-pressed="false">Channels</button><button class="chip" data-live="1" aria-pressed="false" title="Floating window: live packets, their routes on the map and replay">Live</button><span class="sep"></span><button class="chip" data-act="servers" aria-pressed="false" title="Servers the view reads, and the model-versus-measured check">Servers</button><button class="chip" data-act="coverage" title="Coverage of the real fixed nodes, with the simulator's radio model">Coverage</button><button class="chip" data-act="wardriving" aria-pressed="false" title="Where radios on the road have heard the network">War driving</button></div>
     <div class="acts hidden" id="ov-acts"><button class="chip" id="ov-snd" aria-pressed="false">Sound: off</button>
       <section id="ov-sound" class="ovx hidden" style="position:absolute"><label><input type="checkbox" id="ov-snd-on"> <b>Sound alerts</b></label>
       <label>Volume <input type="range" id="ov-vol" min="0" max="1" step="0.05" style="flex:1"></label>
@@ -312,6 +333,7 @@
           } else if (S.ready && g.kind === "Data") beep("message");
         }
         S.packets.sort((a, b) => ((b.observations || [])[0]?.time || 0) - ((a.observations || [])[0]?.time || 0));
+        if (S.ready) followNew(S.packets.slice(0, 5));
         S.packets.length = Math.min(S.packets.length, 400);
         for (const m of j.messages || []) if (addMessage(m) && S.ready) beep(m.channel === "public" ? "public" : "channel");
       } catch (e) { setStatus(url, { net: false, error: e.message === "not shared" ? notShared : String(e.message || e) }); }
@@ -397,7 +419,7 @@
     const now = Date.now();
     const lp = (kind, hops, count, observer, subject, when, id) => {
       const edge = KIND_COLOR[kind] || "#94a3b8";
-      return `<div class="lp" data-g="${esc(id || "")}" ${subject ? `data-addr="${esc(subject)}"` : ""} style="--edge:${edge}"><span class="k" style="background:${edge}">${esc(kind)}</span>${hops != null ? `<span class="hb">${hops}→</span>` : ""}${count != null ? `<span class="rpt" title="observers that heard it">${count}</span>` : ""}
+      return `<div class="lp${id && id === S.pkt.focus ? " focus" : ""}" data-g="${esc(id || "")}" ${subject ? `data-addr="${esc(subject)}"` : ""} style="--edge:${edge}"><span class="k" style="background:${edge}">${esc(kind)}</span>${hops != null ? `<span class="hb">${hops}→</span>` : ""}${count != null ? `<span class="rpt" title="observers that heard it">${count}</span>` : ""}
         <span class="mono">${esc(shortAddr(observer))}</span><span class="mono grow mute">${subject ? "→ " + esc(shortAddr(subject)) : ""}</span><time>${when}</time></div>`;
     };
     const rows = S.view == null
@@ -415,6 +437,181 @@
       <h4>Node roles</h4><div class="legend">${Object.entries(ROLE_COLOR).map(([k, c]) => `<span><i style="background:${c};border-radius:50%"></i>${esc(k)}</span>`).join("")}</div>
       ${H.note && !H.server ? `<h4>History</h4><div class="card mute">${esc(H.note)}</div>` : ""}`;
   }
+
+  // ---------- Live window: packets, routes and replay on the map ----------
+  // What the public data can tell: a routed packet (direct message, ack,
+  // fragment ...) carries its route (repeater ids), a route search the
+  // repeaters it has passed. A flood (channel message, announce) records only
+  // how many hops it took, so for those the lines run from the sender (when
+  // it is known) to each observer and are labelled with the hop count.
+  const traceLayer = L.layerGroup(), replayLayer = L.layerGroup();
+  const LV = { open: false, follow: true, sel: null, pathIx: 0, type: "", sig: "", seen: new Set(), playing: 0, model: null };
+  const nodeOf = (addr) => (addr && (S.nodes.get(addr) || byPrefix(addr))) || null;
+  const nameOf = (addr) => { const n = nodeOf(addr); return n && n.name ? n.name : shortAddr(addr); };
+  const locate = (addr) => { const n = nodeOf(addr); return n && n.lat != null && n.lon != null ? [n.lat, n.lon] : null; };
+  const km = (a, b) => { const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r, h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+  const pathIndex = () => { const m = new Map(); for (const n of S.nodes.values()) { const id = n.addr.slice(0, 4).toLowerCase(); let l = m.get(id); if (!l) m.set(id, l = []); l.push(n); } return m; };
+  const groupObs = (g) => g.observations || [];
+  const groupTime = (g) => groupObs(g)[0]?.time || 0;
+
+  // Everything the window and the map need to know about one packet group.
+  function buildTrace(g) {
+    const obs = groupObs(g), idx = pathIndex(), color = KIND_COLOR[g.kind] || "#94a3b8";
+    const msg = H.messages.find((m) => m.packet === g.id) || null;
+    const subject = obs.find((o) => o.subject)?.subject;
+    const src = subject ? nodeOf(subject) : msg ? byPrefix(msg.sender) : null;
+    const srcLL = src && src.lat != null ? [src.lat, src.lon] : null;
+    const groups = new Map();
+    for (const o of obs) { const key = (o.path || []).join(">"); let e = groups.get(key); if (!e) groups.set(key, e = { ids: o.path || [], obs: [] }); e.obs.push(o); }
+    const paths = [...groups.values()].filter((p) => p.ids.length).sort((a, b) => b.obs.length - a.obs.length).map((p) => {
+      let last = srcLL;
+      const hops = p.ids.map((id, i) => {
+        const cands = idx.get(id.toLowerCase()) || [], located = cands.filter((n) => n.lat != null && n.lon != null);
+        const pick = located.length > 1 && last ? located.slice().sort((x, y) => km(last, [x.lat, x.lon]) - km(last, [y.lat, y.lon]))[0] : located[0] || cands[0] || null;
+        const ll = pick && pick.lat != null ? [pick.lat, pick.lon] : null;
+        const h = { i: i + 1, id, node: pick, ll, many: cands.length > 1, dist: ll && last ? km(last, ll) : null };
+        if (ll) last = ll;
+        return h;
+      });
+      return { ...p, hops };
+    });
+    const seen = new Set(), heard = [];
+    for (const o of obs) { if (!o.observer || seen.has(o.observer)) continue; seen.add(o.observer); heard.push({ o, ll: locate(o.observer) }); }
+    return { g, color, obs, msg, src, srcLL, paths, heard };
+  }
+  const pathLL = (m, p) => [...(m.srcLL ? [m.srcLL] : []), ...p.hops.filter((h) => h.ll).map((h) => h.ll)];
+
+  function clearTrace() { LV.playing++; traceLayer.clearLayers(); replayLayer.clearLayers(); }
+  function drawTrace(m, fit) {
+    clearTrace();
+    for (const l of [traceLayer, replayLayer]) if (!map.hasLayer(l)) l.addTo(map);
+    if (!m) return;
+    const pts = [], c = m.color;
+    const mark = (ll, html, size) => L.marker(ll, { interactive: false, icon: L.divIcon({ className: "lv-mk", html, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }) }).addTo(traceLayer);
+    m.paths.forEach((p, k) => {
+      const ll = pathLL(m, p), on = k === LV.pathIx;
+      if (ll.length > 1) L.polyline(ll, { color: c, weight: on ? 3 + Math.min(3, p.obs.length) : 2, opacity: on ? 0.9 : 0.35, interactive: false }).addTo(traceLayer);
+      if (!on) return;
+      p.hops.forEach((h) => { if (h.ll) { pts.push(h.ll); mark(h.ll, `<b class="lv-hop" style="background:${c}">${h.i}</b>`, 20); } });
+    });
+    if (m.srcLL) { pts.push(m.srcLL); mark(m.srcLL, '<b class="lv-src">SRC</b>', 30); }
+    // A flood has no recorded route: lines from the sender to each observer.
+    if (!m.paths.length && m.srcLL) for (const h of m.heard) if (h.ll) L.polyline([m.srcLL, h.ll], { color: c, weight: 2.5, opacity: 0.75, dashArray: "6 6", interactive: false }).addTo(traceLayer);
+    for (const h of m.heard) if (h.ll) {
+      pts.push(h.ll);
+      L.circleMarker(h.ll, { radius: 13, color: "#22d3ee", weight: 3, fillColor: "#22d3ee", fillOpacity: 0.2 })
+        .bindTooltip(`${esc(nameOf(h.o.observer))} · ${h.o.hops ?? "?"} hop${h.o.hops === 1 ? "" : "s"}${h.o.snr != null ? " · " + h.o.snr + " dB" : ""}`).addTo(traceLayer);
+    }
+    if (fit && pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 12 });
+  }
+
+  // Replay: the packet travels from the sender along its route, one hop at a time.
+  function replay(m, quick) {
+    if (!m) return;
+    const id = ++LV.playing; replayLayer.clearLayers();
+    if (!map.hasLayer(replayLayer)) replayLayer.addTo(map);
+    const c = m.color, per = quick ? 350 : 800, legs = [];
+    const p = m.paths[LV.pathIx];
+    if (p) { const ll = pathLL(m, p); for (let i = 1; i < ll.length; i++) legs.push([ll[i - 1], ll[i]]); }
+    else if (m.srcLL) for (const h of m.heard.slice().sort((a, b) => (a.o.time || 0) - (b.o.time || 0))) if (h.ll) legs.push([m.srcLL, h.ll]);
+    if (!legs.length) { for (const h of m.heard) if (h.ll) L.circleMarker(h.ll, { radius: 10, color: c, weight: 3, fillOpacity: 0.2, interactive: false }).addTo(replayLayer); return; }
+    const flood = !p, t0 = performance.now(), total = flood ? Math.min(3000, legs.length * 250 + per) : legs.length * per;
+    const dot = L.circleMarker(legs[0][0], { radius: 6, color: "#fff", weight: 2, fillColor: c, fillOpacity: 1, interactive: false }).addTo(replayLayer);
+    const lines = legs.map(() => L.polyline([], { color: c, weight: 4, opacity: 0.95, interactive: false }).addTo(replayLayer));
+    const step = (now) => {
+      if (LV.playing !== id) return;
+      const t = now - t0;
+      legs.forEach((leg, i) => {
+        const start = flood ? i * ((total - per) / legs.length) : i * per, f = Math.max(0, Math.min(1, (t - start) / (flood ? per : per * 0.85)));
+        const end = [leg[0][0] + (leg[1][0] - leg[0][0]) * f, leg[0][1] + (leg[1][1] - leg[0][1]) * f];
+        lines[i].setLatLngs(f > 0 ? [leg[0], end] : []);
+        if (f > 0 && f < 1 && !flood) dot.setLatLng(end);
+        if (f >= 1 && !lines[i]._ring) lines[i]._ring = L.circleMarker(leg[1], { radius: 12, color: c, weight: 3, fillOpacity: 0.15, interactive: false }).addTo(replayLayer);
+      });
+      if (t < total + 600) requestAnimationFrame(step);
+      else { replayLayer.clearLayers(); LV.playing++; }
+    };
+    requestAnimationFrame(step);
+  }
+
+  // ---------- the window ----------
+  const live = document.createElement("section");
+  live.id = "ov-live"; live.className = "ovx hidden"; live.setAttribute("aria-label", "Live packets and routes");
+  live.innerHTML = `<div class="lv-head" title="Drag to move"><b>Live</b><span class="lv-stat mute" id="lv-stat"></span><span class="grow"></span>
+      <select id="lv-type" aria-label="Packet type"><option value="">All types</option></select>
+      <button class="chip" id="lv-follow" aria-pressed="true" title="Draw every new packet that has something to draw">Follow</button><button class="chip" data-lv="close" aria-label="Close">✕</button></div>
+    <div class="lv-body"><div class="lv-list" id="lv-list"></div><div class="lv-detail" id="lv-detail"></div></div>`;
+  wrap.appendChild(live); L.DomEvent.disableClickPropagation(live); L.DomEvent.disableScrollPropagation(live);
+
+  const lvRow = (g) => {
+    const o = groupObs(g), f = o[0] || {}, msg = H.messages.find((m) => m.packet === g.id), subject = o.find((x) => x.subject)?.subject, edge = KIND_COLOR[g.kind] || "#94a3b8";
+    const route = o.some((x) => x.path?.length);
+    return `<div class="lv-row${g.id === LV.sel ? " on" : ""}" data-g="${esc(g.id)}" style="--edge:${edge}"><span class="k" style="background:${edge}">${esc(g.kind)}</span>${f.hops != null ? `<span class="hb">${f.hops}→</span>` : ""}<span class="rpt" title="observers that heard it">${g.observer_count ?? 1}</span>${route ? '<span class="rt" title="has a recorded route">⤳</span>' : ""}
+      <span class="grow mono">${msg ? esc(msg.text) : subject ? esc(nameOf(subject)) : esc(shortAddr(f.observer))}</span><time>${f.time ? span(Date.now() - f.time) : ""}</time></div>`;
+  };
+  function renderLive() {
+    if (!LV.open) return;
+    const list = S.packets.filter((g) => !LV.type || g.kind === LV.type).slice(0, 80);
+    const kinds = [...new Set(S.packets.map((g) => g.kind))].sort(), sel = $("lv-type");
+    if (sel.options.length - 1 !== kinds.length) sel.innerHTML = '<option value="">All types</option>' + kinds.map((k) => `<option ${k === LV.type ? "selected" : ""}>${esc(k)}</option>`).join("");
+    const sig = list.map((g) => g.id + ":" + (g.observer_count ?? 1)).join(",") + "|" + LV.sel + "|" + Math.floor(Date.now() / 5000);
+    $("lv-stat").textContent = `${S.packets.length} packets · last 2 min`;
+    if (sig !== LV.sig) { LV.sig = sig; $("lv-list").innerHTML = list.map(lvRow).join("") || '<div class="mute" style="padding:10px">No packets in the last two minutes.</div>'; }
+  }
+  function renderDetail() {
+    const m = LV.model, box = $("lv-detail");
+    if (!m) { box.innerHTML = '<div class="mute" style="padding:10px">Click a packet to see its route on the map.</div>'; return; }
+    const g = m.g, p = m.paths[LV.pathIx], where = (ll) => ll ? "" : ' <span class="mute">(no shared position)</span>';
+    let h = `<div class="lv-title"><span class="k" style="background:${m.color}">${esc(g.kind)}</span><b class="grow">${m.msg ? esc(m.msg.text) : esc(String(g.id).slice(0, 16))}</b><button class="chip" data-lv="clear">Clear</button></div>`;
+    h += `<div class="lv-btns"><button class="chip" data-lv="replay">↻ Replay</button><button class="chip" data-lv="fit">Fit map</button></div>`;
+    h += `<div class="lv-sec">${m.src ? `From <b>${esc(nameOf(m.src.addr))}</b>${where(m.srcLL)}` : '<span class="mute">The sender is not in the public data.</span>'}</div>`;
+    if (p) {
+      const total = p.hops.reduce((a, x) => a + (x.dist || 0), 0), unknown = p.hops.filter((x) => !x.ll).length;
+      h += `<div class="lv-sec"><h5>Route · ${p.hops.length} hop${p.hops.length === 1 ? "" : "s"}${total ? " · " + total.toFixed(1) + " km" : ""}</h5>${p.hops.map((x) => `<div class="lv-hopline"><b class="lv-hop" style="background:${m.color}">${x.i}</b><span class="grow">${x.node ? esc(x.node.name || shortAddr(x.node.addr)) : '<span class="mute">unknown repeater</span>'} <span class="mono mute">${esc(x.id)}${x.many ? " · several nodes match" : ""}</span></span><span class="mute">${x.dist != null ? x.dist.toFixed(1) + " km" : x.ll ? "" : "no position"}</span></div>`).join("")}${unknown ? `<div class="mute">${unknown} repeater${unknown === 1 ? " has" : "s have"} no shared position, so the line skips ${unknown === 1 ? "it" : "them"}.</div>` : ""}</div>`;
+      if (m.paths.length > 1) h += `<div class="lv-sec"><h5>${m.paths.length} different routes</h5>${m.paths.map((q, k) => `<div class="lv-pathrow${k === LV.pathIx ? " on" : ""}" data-path="${k}"><span class="mono">${q.ids.join(" → ")}</span><span class="rpt">${q.obs.length}</span></div>`).join("")}</div>`;
+    } else h += `<div class="lv-sec mute">${m.srcLL ? "A flood records no route, so the dashed lines run from the sender to each observer. Hop counts are below." : "A flood records no route, only how many hops it took. Nothing to draw without a known sender position."}</div>`;
+    h += `<div class="lv-sec"><h5>Heard by · ${m.heard.length}</h5>${m.heard.map(({ o, ll }) => `<div class="lv-hopline"><span class="grow">${esc(nameOf(o.observer))}${where(ll)}</span><span class="mute">${o.hops != null ? o.hops + " hop" + (o.hops === 1 ? "" : "s") : ""}${o.snr != null ? " · " + o.snr + " dB" : ""} · ${esc(o.transport || "")}</span></div>`).join("")}</div>`;
+    box.innerHTML = h;
+  }
+  function openTrace(id, opts = {}) {
+    const g = S.packets.find((x) => x.id === id) || (LV.model && LV.model.g.id === id ? LV.model.g : null);
+    if (!g) return;
+    LV.open = true; live.classList.remove("hidden"); $("ov-wins").querySelector("[data-live]")?.setAttribute("aria-pressed", "true");
+    LV.sel = id; S.pkt.focus = id; LV.pathIx = 0; LV.model = buildTrace(g);
+    drawTrace(LV.model, !opts.quiet); renderDetail(); LV.sig = ""; renderLive();
+    if (opts.play !== false) replay(LV.model, opts.quick);
+  }
+  function closeLive() { LV.open = false; LV.sel = null; LV.model = null; S.pkt.focus = null; live.classList.add("hidden"); clearTrace(); $("ov-wins").querySelector("[data-live]")?.setAttribute("aria-pressed", "false"); renderDetail(); }
+  function toggleLive() { if (LV.open) closeLive(); else { LV.open = true; live.classList.remove("hidden"); $("ov-wins").querySelector("[data-live]")?.setAttribute("aria-pressed", "true"); renderDetail(); LV.sig = ""; renderLive(); } }
+  // A new packet that can be drawn is shown while Follow is on (not when something is selected by hand).
+  function followNew(groups) {
+    if (!LV.open || !LV.follow || S.view != null) return;
+    for (const g of groups) {
+      if (LV.seen.has(g.id)) continue;
+      LV.seen.add(g.id);
+      if (LV.sel && !LV.auto) continue;
+      const m = buildTrace(g);
+      if (m.paths.length || (m.srcLL && m.heard.some((x) => x.ll))) { LV.auto = true; openTrace(g.id, { quick: true, quiet: false }); LV.auto = true; return; }
+    }
+  }
+  // Drag by the header.
+  (() => {
+    const head = live.querySelector(".lv-head"); let d = null;
+    head.addEventListener("pointerdown", (e) => { if (e.target.closest("button,select")) return; const r = live.getBoundingClientRect(), w = wrap.getBoundingClientRect(); d = { x: e.clientX - r.left, y: e.clientY - r.top, w }; head.setPointerCapture(e.pointerId); });
+    head.addEventListener("pointermove", (e) => { if (!d) return; live.style.left = Math.max(0, Math.min(d.w.width - 60, e.clientX - d.w.left - d.x)) + "px"; live.style.top = Math.max(0, Math.min(d.w.height - 40, e.clientY - d.w.top - d.y)) + "px"; live.style.bottom = "auto"; });
+    head.addEventListener("pointerup", () => { d = null; });
+  })();
+  live.addEventListener("click", (e) => {
+    const row = e.target.closest(".lv-row"); if (row) { LV.auto = false; openTrace(row.dataset.g); return; }
+    const pr = e.target.closest("[data-path]"); if (pr && LV.model) { LV.pathIx = +pr.dataset.path; drawTrace(LV.model, true); renderDetail(); replay(LV.model); return; }
+    const a = e.target.closest("[data-lv]")?.dataset.lv;
+    if (a === "close") closeLive();
+    else if (a === "clear") { LV.auto = false; LV.sel = null; LV.model = null; S.pkt.focus = null; clearTrace(); renderDetail(); LV.sig = ""; renderLive(); }
+    else if (a === "replay") replay(LV.model);
+    else if (a === "fit") drawTrace(LV.model, true);
+    else if (e.target.id === "lv-follow") { LV.follow = !LV.follow; e.target.setAttribute("aria-pressed", String(LV.follow)); }
+  });
+  $("lv-type").onchange = (e) => { LV.type = e.target.value; LV.sig = ""; renderLive(); };
 
   // ---------- packets window ----------
   function renderPackets() {
@@ -451,8 +648,8 @@
         <td class="mono">${subject ? "→ " + esc(shortAddr(subject)) : ""}${o.snr != null ? ` <span class="mute">${o.snr} dB</span>` : ""}</td>`;
       if (S.pkt.grouped) {
         const open = S.pkt.open.has(g.id);
-        rows.push(`<tr class="g" data-g="${esc(g.id)}" style="--edge:${edge}">${cells(first, Math.max(0, new Set(obs.map((o) => o.observer)).size - 1))}</tr>`);
-        if (open) for (const o of obs) rows.push(`<tr class="sub"><td>${o.time ? clock(o.time) : ""}</td><td></td><td>${o.hops ?? ""}</td><td>${esc(o.direction === "tx" ? "sent" : "received")}</td><td>${esc(o.transport || "")}</td><td class="mono">${esc(shortAddr(o.observer))}</td><td></td><td>${o.snr != null ? o.snr + " dB" : ""}</td></tr>`);
+        rows.push(`<tr class="g${g.id === S.pkt.focus ? " focus" : ""}" data-g="${esc(g.id)}" style="--edge:${edge}">${cells(first, Math.max(0, new Set(obs.map((o) => o.observer)).size - 1))}</tr>`);
+        if (open) for (const o of obs) rows.push(`<tr class="sub"><td>${o.time ? clock(o.time) : ""}</td><td></td><td>${o.hops ?? ""}</td><td>${esc(o.direction === "tx" ? "sent" : "received")}</td><td>${esc(o.transport || "")}</td><td class="mono" title="${esc(o.observer || "")}">${esc(nameOf(o.observer))}</td><td></td><td>${o.snr != null ? o.snr + " dB" : ""}</td></tr>`);
         shown++;
       } else {
         for (const o of obs) { rows.push(`<tr class="g" style="--edge:${edge}">${cells(o, 0)}</tr>`); shown++; }
@@ -555,7 +752,7 @@
     if (!S.open) return;
     const active = document.activeElement, typing = active && ["ov-search", "pk-filter"].includes(active.id);
     renderFigs();
-    renderNodes(); renderSide(); renderPackets(); renderChannels(); renderTl();
+    renderNodes(); renderSide(); renderPackets(); renderChannels(); renderLive(); renderTl();
     for (const b of document.querySelectorAll("#ov-roles [data-role]")) b.setAttribute("aria-pressed", String(S.roles.has(b.dataset.role)));
     for (const b of document.querySelectorAll("#ov-wins [data-win]")) b.setAttribute("aria-pressed", String(S.win === b.dataset.win));
     if (typing) active.focus();
@@ -609,7 +806,7 @@
     S.open = false;
     S.timers.forEach(clearTimeout); S.timers = [];
     if (S.play) { clearInterval(S.play); S.play = null; }
-    S.view = null; S.win = null;
+    S.view = null; S.win = null; if (LV.open) closeLive();
     for (const el of [nodesPanel, side, pktWin, chanWin]) el.classList.add("hidden");
     for (const id of ["ov-figs", "ov-wins", "ov-acts"]) $(id).classList.add("hidden");
     select(null);
@@ -643,6 +840,7 @@
   row.addEventListener("click", (e) => {
     const m = e.target.closest("[data-mode]"); if (m) { setMode(m.dataset.mode); return; }
     const w = e.target.closest("[data-win]"); if (w) { showWin(w.dataset.win); return; }
+    if (e.target.closest("[data-live]")) { toggleLive(); return; }
     const a = e.target.closest("[data-act]");
     if (a && window.DKRealWorld) {
       $("ov-sound").classList.add("hidden");
@@ -665,7 +863,7 @@
   $("ov-roles").onclick = (e) => { const b = e.target.closest("[data-role]"); if (!b) return; S.roles.has(b.dataset.role) ? S.roles.delete(b.dataset.role) : S.roles.add(b.dataset.role); render(); };
   nodesPanel.addEventListener("click", (e) => { const it = e.target.closest(".item[data-addr]"); if (it) select(it.dataset.addr); });
   side.addEventListener("click", (e) => {
-    const lpRow = e.target.closest(".lp[data-addr]"); if (lpRow && S.nodes.has(lpRow.dataset.addr)) select(lpRow.dataset.addr);
+    const lpRow = e.target.closest(".lp[data-g]"); if (lpRow && lpRow.dataset.g) { LV.auto = false; openTrace(lpRow.dataset.g); }
     if (e.target.id === "ov-card-x") select(null);
     if (e.target.id === "ov-fly") { const n = S.nodes.get(S.sel); if (n && n.lat != null) map.flyTo([n.lat, n.lon], Math.max(map.getZoom(), 10)); }
   });
@@ -674,7 +872,7 @@
   $("pk-type").onchange = (e) => { S.pkt.type = e.target.value; renderPackets(); };
   $("pk-transport").onchange = (e) => { S.pkt.transport = e.target.value; renderPackets(); };
   $("pk-group").onchange = (e) => { S.pkt.grouped = e.target.checked; renderPackets(); };
-  $("pk-body").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-g]"); if (!tr) return; const id = tr.dataset.g; S.pkt.open.has(id) ? S.pkt.open.delete(id) : S.pkt.open.add(id); renderPackets(); });
+  $("pk-body").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-g]"); if (!tr) return; LV.auto = false; openTrace(tr.dataset.g); });
   $("ch-list").addEventListener("click", (e) => { const it = e.target.closest("[data-chan]"); if (it) { S.chan = it.dataset.chan; S.chanSig = ""; renderChannels(); } });
   tl.addEventListener("click", (e) => {
     const st = e.target.closest("[data-step]"); if (st) { setView((S.view ?? Date.now()) + (+st.dataset.step)); return; }
@@ -706,7 +904,7 @@
   });
   for (const el of popovers()) oneAtATime.observe(el, { attributes: true, attributeFilter: ["class"] });
 
-  window.DKOverview = { open, close, setMode, toggle: () => (S.mode === "sim" ? open() : close()), useHistory: (j) => { useHistory(j); render(); }, setView, state: S, history: H };
+  window.DKOverview = { openTrace, toggleLive, open, close, setMode, toggle: () => (S.mode === "sim" ? open() : close()), useHistory: (j) => { useHistory(j); render(); }, setView, state: S, history: H };
   // Opened with ?view=network: wait until every script has run, so the simulation shell has finished moving its cards.
   // #wardriving also switches the war driving layer on and opens its card.
   const wanted = new URLSearchParams(location.search).get("view");

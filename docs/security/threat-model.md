@@ -68,8 +68,10 @@ traffic analysis by someone who can observe many places at once.
   shared).
 - **On the backbone and in the DHT:** which hosts hold which addresses, and
   traffic between hosts.
-- **Public telemetry** (opt-in by the operator): packet counts and observations of
-  verified announces; message contents stay encrypted.
+- **Public telemetry** (opt-in by the operator): packet counts and observations
+  (observer, time, type, hops, SNR) and, for packets that carry one, the path of
+  repeaters as short IDs ([decision 0015](../decisions/0015-public-packet-paths.md));
+  message contents stay encrypted.
 - **War driving** (since 0.9.15): a contributor
   publishes positions with date, signal, radio settings and equipment. The server's
   published data has no time of day, contributor, point or trip, and positions are

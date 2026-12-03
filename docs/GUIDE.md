@@ -1269,10 +1269,14 @@ network view uses it to step back 24 hours.
 `messages` and `radio_today`. Packet groups have an opaque ID, a type, total
 observation and observer counts, and recent observations with an observer
 address, Unix milliseconds, transport, direction, hop count, optional
-measured SNR and optional `subject`. A local verified announce can include
-`subject`, the address of the eligible position-sharing node it announces.
+measured SNR, an optional `path` and an optional `subject`. A local verified
+announce can include `subject`, the address of the eligible position-sharing
+node it announces. `path` lists the repeaters named in the packet's path field,
+as four hex digits each (the first two bytes of the repeater's address): the
+route a routed packet follows, or the repeaters a route search has passed.
+Floods (channel messages, announces) have no path field and so no `path`.
 Messages have a channel, claimed sender prefix, Unix
-milliseconds and UTF-8 text. `radio_today` reports UTC-day counts since the
+milliseconds, UTF-8 text and `packet`, the ID of the packet group they came in. `radio_today` reports UTC-day counts since the
 current process started. The endpoint returns 404 when the public network
 feed is disabled.
 

@@ -475,6 +475,23 @@
     return null;
   }
 
+  // A channel message or alert is a flood: it has no next hop, so show it as
+  // lines from the sender to some of the nodes that heard it. In a dense
+  // network the strongest receivers are the nearest ones, so the lines are
+  // spread over the distances (always the farthest), up to LIVE_FLOOD.
+  const LIVE_FLOOD = 8;
+  function liveFloodMarks(it) {
+    if (!it.ok?.length) return [];
+    const color = PCOLOR[it.p] || "#94a3b8", from = trafficPos(it.n, it.rxPositions);
+    if (!from) return [];
+    const heard = it.ok.map((node) => {
+      const to = trafficPos(node, it.rxPositions);
+      return to ? { node, d: Math.hypot(to[0] - from[0], (to[1] - from[1]) * Math.cos(from[0] * Math.PI / 180)) } : null;
+    }).filter(Boolean).sort((a, b) => b.d - a.d);
+    const picked = heard.length <= LIVE_FLOOD ? heard : Array.from({ length: LIVE_FLOOD }, (_, i) => heard[Math.round(i * (heard.length - 1) / (LIVE_FLOOD - 1))]);
+    return picked.map(({ node }) => ({ at: it.rxAt, from: it.n, node, color, positions: it.rxPositions }));
+  }
+
   // The request trail names its previous repeater. Show the incoming radio
   // leg only when a matching reception is present in the trace.
   function liveForwardMark(it) {
@@ -634,6 +651,7 @@
     }
     // Link events in the same batch can confirm an alternate transport.
     for (const it of pending) {
+      if (it.p === "Channel" || it.p === "Bulletin") { visibleHops.push(...liveFloodMarks(it)); continue; }
       const mark = liveRadioMark(it);
       if (mark?.failed) visiblePulses.push(mark);
       else if (mark) visibleHops.push(mark);

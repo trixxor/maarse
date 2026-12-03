@@ -361,7 +361,7 @@ private fun SetupGuide(g: Guide, onClose: () -> Unit) {
                 Step.DONE -> {
                     val wf = g.link == "wifi"
                     SgBig("✓", false, if (wf) "Your radio is on the network" else "Your radio is set up",
-                        if (wf) tr("“%1\$s” joined the network. It can take a few minutes before the others see it", g.name) + (if (g.place == "hidden") "." else tr(" and it shows on the map.")) else tr("“%1\$s” was saved on the radio.", g.name))
+                        if (wf) (if (g.place == "hidden") tr("“%1\$s” joined the network. It can take a few minutes before the others see it.", g.name) else tr("“%1\$s” joined the network. It can take a few minutes before the others see it and it shows on the map.", g.name)) else tr("“%1\$s” was saved on the radio.", g.name))
                     SgChecks(g)
                     SgNote(tr(if (wf) "Now put the radio where it should stand. Any USB charger will power it. Check the antenna points up." else "You can put the radio away now.") + " " + tr("Keep the Bluetooth code somewhere safe."))
                 }

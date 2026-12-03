@@ -27,6 +27,8 @@ const APP_ONLY = {
   0x44: "managing another node's radio (trial and confirm) is not in the simulated phone yet",
   0x46: "the Bluetooth code of a radio: the simulated phone has no Bluetooth",
   0x47: "the Bluetooth code of a radio: the simulated phone has no Bluetooth",
+  0x28: "Wi-Fi settings of a radio (set up a radio guide): the simulated phone has no radio of its own to set up",
+  0x29: "Wi-Fi settings of a radio (set up a radio guide): the simulated phone has no radio of its own to set up",
   0x0c: "remote control of another node is not in the simulated phone yet",
   0x0d: "setting a node's administrators is not in the simulated phone yet",
   0x0e: "showing a node's administrators is not in the simulated phone yet",

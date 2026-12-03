@@ -27,12 +27,9 @@ const fail = (m) => { console.log("  FAIL " + m); failed++; };
 const check = (c, m) => (c ? ok(m) : fail(m));
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".css": "text/css" };
-// The Danish dictionary as the page gets it once i18n/pending-setup-guide.json has been merged into i18n/da.json. The test merges
-// in memory (so it also proves that the pending file does not clash with da.json); the files themselves are not touched.
+// The Danish dictionary as the page gets it: i18n/da.json.
 const readJson = (f) => JSON.parse(readFileSync(join(root, "..", "i18n", f), "utf8"));
-const daBase = readJson("da.json"), daPending = readJson("pending-setup-guide.json");
-const daMerged = { meta: daBase.meta, texts: { ...daBase.texts, ...daPending.texts } };
-const daClash = Object.keys(daPending.texts).filter((k) => k in daBase.texts && daBase.texts[k] !== daPending.texts[k]);
+const daMerged = readJson("da.json");
 const norm1 = (x) => x.replace(/\s+/g, " ").trim();
 const DAV = Object.values(daMerged.texts).map(norm1);
 // A Danish text with {0} placeholders counts as a pattern only if it has enough fixed text (a bare "{0} af {1}" would match anything).
@@ -276,7 +273,6 @@ try {
     await ev(`wzClose(); WZ.open = true; wzGo("link")`);
     const en = await text(); check(/Connection/i.test(en) && !/Forbindelse|Fortsæt|Tilbage/i.test(en), "English: the guide is English");
     await ev("wzClose(); WZ.open = false");
-    check(daClash.length === 0, "i18n/pending-setup-guide.json has no entry that gives a different Danish text than i18n/da.json" + (daClash.length ? ": " + daClash.join(" | ") : ""));
     // first start
     await ev(`store.set("first-start-done", false); state.myName = ""; transport = null; setConnected(false); transport = new MockT(); state.nameKnown = true; nameGate(); "ok"`);
     t = await text(); check(/Welcome to Må:rse/.test(t) && /Get started/.test(t), "first start: welcome");

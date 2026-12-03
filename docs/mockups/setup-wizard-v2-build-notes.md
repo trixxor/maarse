@@ -45,11 +45,9 @@ Spec: `docs/mockups/setup-wizard-v2.html`. Surfaces: PC web client (`maarse-clie
   and "Follow another computer" leave the first start and open Account / Follow pages.
 
 ## Language (why the guide looked mixed in Danish)
-The page and the app only read `i18n/da.json`. `i18n/pending-setup-guide.json` is not merged yet, so only texts that
-already existed there ("Connection" = Forbindelse, "Continue" = Fortsæt, ...) were Danish and the new ones stayed
-English. `tools/setup_guide_browser_test.mjs` merges the pending file in memory and checks every sentence, placeholder
-and label of the guide and the first start against the merged Danish dictionary (and that the pending file does not
-contradict `da.json`). After the real merge the Danish guide is complete. A web quirk found on the way: the pattern
+The page and the app only read `i18n/da.json`; the new texts were first kept in a pending file and are now merged into
+`i18n/da.json` (the pending file is gone). `tools/setup_guide_browser_test.mjs` checks every sentence, placeholder and
+label of the guide and the first start against `da.json`. A web quirk found on the way: the pattern
 entry `{0} of {1}` made English sentences with " of " come out half Danish, so the long sentences need their own
 entries (they have them).
 
@@ -61,7 +59,7 @@ See the final report of the build; update here as batches finish.
 - Android: `ui/SetupGuide.kt` rewritten to the same steps; `RegionLookup.kt` (+ unit test, passes); first start extended
   (language on welcome, mockup wording for the use step, new `WelcomeRadio` step, account step then radio question);
   `gradlew assembleDebug` succeeds. Not run on a phone, not looked at on a screen.
-- i18n: `i18n/pending-setup-guide.json` has Danish values for the new texts (web `{0}` and Android `%1$s` forms).
+- i18n: `i18n/da.json` now has Danish values for the new texts (web `{0}` and Android `%1$s` forms).
 - Docs: `docs/guides/set-up-a-radio.md`, `docs/decisions/0014-signed-owner-link.md` (proposed).
 - Android gaps: first-start choices have no "Recommended" tag (word is inside the text); "Yes, set it up now" switches the
   app to Bluetooth radio mode (the guide only works with the radio as node) and does not switch back; the street map is

@@ -47,7 +47,7 @@ server.
   the online map turned off in the Map tab), the guide falls back to the outline of Denmark, with a hint.
 - **Antenna height** is metres above the ground where the mast stands, not above sea level. A roof of a two-storey
   house with a short mast is about 10 m. The gain is printed on the antenna or its box; 2 to 5 dBi is common.
-- **Language.** Every text of the guide and the first start has a Danish entry in `i18n/pending-setup-guide.json`
+- **Language.** Every text of the guide and the first start has a Danish entry in `i18n/da.json`
   (until it is merged into `i18n/da.json`; texts that exist in `da.json` are not repeated). Texts without an entry stay
   English, so the guide looks mixed in Danish until the merge.
 

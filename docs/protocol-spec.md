@@ -350,7 +350,8 @@ Role flags: bit 0 `ROLE_HEARS_REPEATER` (the sender hears a repeater or
 anchor directly), bits 1-2 the number of edge bridges heard (0-3; hellos send
 0), bit 3 `ROLE_MOBILE` (the sender is moving: routes to it are looked up
 afresh after `MOBILE_ROUTE_MS`, 5 minutes, and it never acts as an edge
-bridge). The optional bytes 2-3 name the edge bridge the sender has
+bridge). Firmware sets the bit by itself only for clients and relays whose
+best repeater keeps changing; a repeater or anchor never sets it. The optional bytes 2-3 name the edge bridge the sender has
 chosen (a node without coverage relies on the nearest relay that hears a
 repeater, see GUIDE "Edge bridges in role auto"); receivers that read only
 role and flags are unaffected.

@@ -76,6 +76,34 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (conn.mode == Mode.SERVER) { ServerPanel(); return@Column }
+        // Set up a radio: a guided setup for a radio over Bluetooth that is not set up yet.
+        run {
+            var guide by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            var skipped by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            val wifiNow by Node.wifi.collectAsState()
+            val myName = Node.me.collectAsState().value?.name.orEmpty()
+            if (guide) SetupGuideDialog { guide = false }
+            // "Yes, set it up now" in the first start asks for the guide; it opens as soon as the radio is connected.
+            androidx.compose.runtime.LaunchedEffect(GuideRequest.pending, conn.state, conn.mode) {
+                if (GuideRequest.pending && conn.mode == Mode.BLE && conn.state == Conn.State.ONLINE) { GuideRequest.pending = false; guide = true }
+            }
+            if (conn.mode == Mode.BLE && conn.state == Conn.State.ONLINE) {
+                androidx.compose.runtime.LaunchedEffect(Unit) { Node.send(Cmd.getWifi()) }
+                if (!skipped && !(myName.isNotBlank() && wifiNow?.enabled == true)) {
+                    androidx.compose.material3.Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary), color = MaterialTheme.colorScheme.surface) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("A new radio was found", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text("Set it up in about two minutes: what it does, a name, where it stands and how it reaches the network.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button({ guide = true }, Modifier.heightIn(min = 48.dp)) { Text("Set up this radio") }
+                                androidx.compose.material3.OutlinedButton({ skipped = true }, Modifier.heightIn(min = 48.dp)) { Text("Not now") }
+                            }
+                        }
+                    }
+                } else androidx.compose.material3.TextButton({ guide = true }, Modifier.padding(horizontal = 8.dp)) { Text("Set up a radio") }
+            }
+        }
         val person by Node.person.collectAsState()
         val online = conn.state == Conn.State.ONLINE
         // Radios heard: only with a radio (over Bluetooth, or as the phone's modem).

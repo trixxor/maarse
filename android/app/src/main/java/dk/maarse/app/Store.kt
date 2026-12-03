@@ -180,6 +180,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
 }
 
 /** The app's own settings (not the node's or the host's). */
+/** The person's devices (addresses) and this phone's node address, as last seen on the account. */
+data class OwnDevices(val me: String, val devices: List<String>, val name: String)
+
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("maarse", Context.MODE_PRIVATE)
     var mode: Mode
@@ -213,6 +216,12 @@ class Prefs(ctx: Context) {
     var pageNodes: List<String>
         get() = (p.getString("pageNodes", "") ?: "").split(',').filter { it.length == 32 }
         set(v) = p.edit().putString("pageNodes", v.takeLast(50).joinToString(",")).apply()
+    /** The person's devices and the node address of this phone, remembered when the account was last seen (for the radio's administrators). */
+    var ownDevices: OwnDevices?
+        get() = p.getString("ownDevices", null)?.let { s -> runCatching { val j = org.json.JSONObject(s); OwnDevices(j.getString("me"), j.getJSONArray("devices").let { a -> (0 until a.length()).map { a.getString(it) } }, j.optString("name")) }.getOrNull() }
+        set(v) = p.edit().putString("ownDevices", v?.let { org.json.JSONObject().put("me", it.me).put("devices", org.json.JSONArray(it.devices)).put("name", it.name).toString() }).apply()
+    /** The person's own name as typed in the first start (the owner "me" of a radio). */
+    var personName: String get() = p.getString("personName", "") ?: ""; set(v) = p.edit().putString("personName", v).apply()
     /** The first-start guide has been through. */
     var onboarded: Boolean get() = p.getBoolean("onboarded", false); set(v) = p.edit().putBoolean("onboarded", v).apply()
     /** The sound chosen for a kind of notification ("dm", "channel", "mention"); see [Sounds]. */

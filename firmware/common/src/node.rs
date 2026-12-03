@@ -2657,6 +2657,18 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// car). It says so in hellos and announces, so routes to it go stale
     /// fast, refreshes its own routes, and never acts as an edge bridge.
     fn mobile_step(&mut self) {
+        // A repeater or anchor is fixed by definition. Hearing several
+        // repeaters with nearly equal SNR makes the best one flip back and
+        // forth, which must not mark a fixed site as moving (it would then
+        // vanish from the public map).
+        if matches!(self.router.role, Role::Repeater | Role::Anchor) {
+            if self.router.mobile {
+                self.router.mobile = false;
+                log("Fixed role: mobile mode off");
+            }
+            self.handovers.clear();
+            return;
+        }
         let now_ms = now_ms();
         let best = self
             .router

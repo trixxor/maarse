@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Må:rse mockup: Set up a radio, full guide (proposal)</title>
+<style>
+:root {
+  --bg: #eef2f0; --panel: #fbfcfb; --raised: #ffffff; --ink: #14201b; --muted: #5d6d66; --line: #d8e0dc;
+  --accent: #1f6f5c; --accent-ink: #ffffff; --accent-soft: #dcece6; --signal: #b8730a; --signal-soft: #fbefd9;
+  --warn: #b4472a; --warn-soft: #f8e3dc; --ok: #2c7d4f;
+  --shadow: 0 1px 2px rgba(20,32,27,.06), 0 4px 16px rgba(20,32,27,.06);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; --r: 10px;
+}
+[data-theme="dark"] {
+  --bg: #0f1513; --panel: #151d1a; --raised: #1b2521; --ink: #e3ebe7; --muted: #8fa199; --line: #26332e;
+  --accent: #5cc0a0; --accent-ink: #08130f; --accent-soft: #1d3a31; --signal: #f0b252; --signal-soft: #352a15;
+  --warn: #ec8e70; --warn-soft: #3a211a; --ok: #6fd29f;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); }
+button { font: inherit; color: inherit; cursor: pointer; }
+.page { max-width: 1500px; margin: 0 auto; padding: 20px 20px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.lead { color: var(--muted); margin: 0 0 14px; max-width: 900px; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+.chip { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 6px 14px; min-height: 36px; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bar .sp { flex: 1; }
+.cols { display: grid; grid-template-columns: 420px 1fr; gap: 28px; align-items: start; }
+@media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
+.cap { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px; }
+
+/* ---------- phone frame ---------- */
+.phone { width: 390px; max-width: 100%; height: 800px; border-radius: 34px; border: 8px solid #222c28; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); position: relative; }
+.sbar { height: 28px; flex: none; display: flex; justify-content: space-between; padding: 6px 18px 0; font-size: 12px; color: var(--muted); }
+
+/* ---------- PC window ---------- */
+.pc { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); box-shadow: var(--shadow); height: 800px; display: flex; flex-direction: column; position: relative; }
+.pc .top { height: 44px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.pc .top b { color: var(--accent); }
+.pc .top .pill { margin-left: auto; font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 3px 10px; }
+.pc .body { flex: 1; display: flex; min-height: 0; }
+.rail { width: 64px; flex: none; border-right: 1px solid var(--line); background: var(--raised); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; }
+.rail div { width: 48px; padding: 6px 0; text-align: center; font-size: 11px; color: var(--muted); border-radius: 8px; }
+.rail div.on { background: var(--accent-soft); color: var(--accent); }
+.rail svg { display: block; margin: 0 auto 2px; }
+.pcmain { flex: 1; min-width: 0; position: relative; display: flex; }
+
+/* ---------- shared bits ---------- */
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.hd { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.hd h2 { font-size: 17px; margin: 0; flex: 1; }
+.hd .step { font-size: 12px; color: var(--muted); padding-right: 8px; }
+.iconbtn { width: 48px; height: 48px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--ink); }
+.iconbtn:hover { background: var(--accent-soft); }
+.dots { display: flex; gap: 6px; padding: 10px 16px 0; }
+.dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.dots i.on { background: var(--accent); }
+.scroll { flex: 1; overflow: auto; padding: 16px; }
+.ft { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; background: var(--panel); }
+.btn { min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); flex: 1; }
+.btn.danger { border-color: var(--warn); color: var(--warn); }
+.btn[disabled] { opacity: .45; cursor: default; }
+.link { background: none; border: 0; color: var(--accent); min-height: 44px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+h3 { font-size: 20px; margin: 4px 0 6px; line-height: 1.25; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px; margin-bottom: 10px; background: var(--raised); border: 1.5px solid var(--line); border-radius: 14px; min-height: 64px; }
+.opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.opt .ic { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.opt[aria-checked="true"] .ic { background: var(--accent); color: var(--accent-ink); }
+.opt b { display: block; font-size: 16px; }
+.opt span.t { color: var(--muted); font-size: 14px; }
+.opt .tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
+.opt[aria-checked="true"] .tag { background: var(--raised); }
+.radio { flex: none; margin-left: auto; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); align-self: center; }
+.opt[aria-checked="true"] .radio { border-color: var(--accent); background: radial-gradient(var(--accent) 0 45%, transparent 50%); }
+label.f { display: block; font-weight: 600; margin: 14px 0 6px; }
+input.in { width: 100%; min-height: 48px; border: 1.5px solid var(--line); background: var(--raised); color: var(--ink); border-radius: 12px; padding: 0 14px; font: inherit; }
+input.in:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.note { display: flex; gap: 10px; background: var(--signal-soft); border-radius: 12px; padding: 12px; font-size: 14px; margin: 12px 0; }
+.note.ok { background: var(--accent-soft); }
+.note.bad { background: var(--warn-soft); }
+.net { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; background: var(--raised); border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 14px; margin-bottom: 8px; text-align: left; }
+.net[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.net .n { flex: 1; font-weight: 600; }
+.net small { color: var(--muted); font-weight: 400; display: block; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; }
+.seg button { min-height: 44px; border: 0; background: transparent; border-radius: 9px; font-weight: 600; font-size: 14px; padding: 4px; }
+.seg button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--shadow); color: var(--accent); }
+details { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+summary { min-height: 48px; display: flex; align-items: center; padding: 0 14px; cursor: pointer; font-weight: 600; }
+details > div { padding: 0 14px 14px; }
+.map { position: relative; height: 170px; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; background:
+  linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 38px 38px, linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 38px 38px, var(--accent-soft); cursor: crosshair; touch-action: none; }
+.map .land { position: absolute; inset: 0; opacity: .9; }
+.map .zm { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+.map .zm span { width: 48px; height: 48px; display: grid; place-items: center; font-size: 24px; font-weight: 700; } .map .zm span + span { border-top: 1px solid var(--line); }
+.map .credit { position: absolute; left: 6px; bottom: 6px; font-size: 11px; background: color-mix(in srgb, var(--raised) 80%, transparent); border-radius: 6px; padding: 2px 6px; color: var(--muted); }
+.map .pin { position: absolute; width: 30px; height: 30px; margin: -30px 0 0 -15px; color: var(--accent); filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); pointer-events: none; }
+.map .area { position: absolute; border-radius: 50%; background: var(--accent); opacity: .18; transform: translate(-50%, -50%); pointer-events: none; }
+.sum { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.sum div.r { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); min-height: 56px; }
+.sum div.r:last-child { border-bottom: 0; }
+.sum .k { color: var(--muted); font-size: 13px; width: 96px; flex: none; }
+.sum .v { flex: 1; font-weight: 600; }
+.chk { list-style: none; margin: 8px 0; padding: 0; }
+.chk li { display: flex; gap: 12px; align-items: center; min-height: 52px; border-bottom: 1px solid var(--line); }
+.chk .st { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 2px solid var(--line); color: var(--accent-ink); font-size: 14px; font-weight: 700; }
+.chk li.done .st { background: var(--ok); border-color: var(--ok); }
+.chk li.run .st { border-color: var(--accent); border-top-color: transparent; animation: sp 1s linear infinite; }
+.chk li.bad .st { background: var(--warn); border-color: var(--warn); }
+.chk li.wait { color: var(--muted); }
+.chk small { display: block; color: var(--muted); }
+@keyframes sp { to { transform: rotate(360deg); } }
+.big { text-align: center; padding: 18px 8px 6px; }
+.big .badge { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.big .badge.bad { background: var(--warn-soft); color: var(--warn); }
+/* entry (Mesh tab) */
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.card h4 { margin: 0 0 4px; font-size: 16px; }
+.card.new { border-color: var(--accent); }
+.tabs { flex: none; display: flex; border-top: 1px solid var(--line); background: var(--raised); }
+.tabs div { flex: 1; text-align: center; font-size: 11px; color: var(--muted); padding: 8px 0 10px; min-height: 56px; }
+.tabs div.on { color: var(--accent); font-weight: 700; }
+.tabs svg { display: block; margin: 0 auto 2px; }
+.row2 { display: flex; gap: 10px; align-items: center; }
+.pcwiz { margin: auto; width: min(860px, 94%); height: min(640px, 92%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.25); display: flex; overflow: hidden; z-index: 3; }
+.steps { width: 230px; flex: none; background: var(--bg); border-right: 1px solid var(--line); padding: 20px 16px; }
+.steps h5 { margin: 0 0 16px; font-size: 15px; }
+.steps ol { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--muted); }
+.steps li i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; flex: none; }
+.steps li.on { color: var(--ink); font-weight: 700; }
+.steps li.on i { border-color: var(--accent); color: var(--accent); }
+.steps li.done i { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.pcwiz .screen { background: var(--panel); }
+.scrim { position: absolute; inset: 0; background: rgba(10,16,13,.35); z-index: 2; }
+.notes { margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.notes .card ul { margin: 6px 0 0; padding-left: 18px; }
+.notes .card li { margin-bottom: 4px; }
+table.f { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.f th, table.f td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.advrow { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); min-height: 52px; }
+.advrow .l { font-weight: 600; } .advrow small { color: var(--muted); display: block; font-weight: 400; }
+.sel { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 6px 10px; min-height: 40px; font-family: var(--mono); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.ch { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--raised); font-weight: 600; }
+.ch[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.ch.sug::after { content: " · suggested"; font-weight: 400; font-size: 12px; color: var(--muted); }
+.dev { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
+.dev small { display: block; color: var(--muted); }
+.cb { width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--line); display: grid; place-items: center; flex: none; color: var(--accent-ink); font-weight: 700; font-size: 14px; }
+.cb.on { background: var(--accent); border-color: var(--accent); }
+.live { font-size: 13px; margin: 6px 0 0; min-height: 18px; }
+.live.ok { color: var(--ok); } .live.bad { color: var(--warn); } .live.muted { color: var(--muted); }
+.logo { width: 72px; height: 72px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 800; font-size: 26px; margin: 6px 0 14px; }
+.sum .chg { background: none; border: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; min-height: 40px; padding: 0 4px; }
+.phase { font-size: 12px; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 18px 0 0; }
+.req { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 2px; }
+.pcfirst { margin: auto; width: min(560px, 94%); height: min(660px, 94%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.2); display: flex; overflow: hidden; }
+.ordl { margin: 6px 0 0; padding-left: 20px; } .ordl li { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Set up a radio: the full guide (proposal)</h1>
+  <p class="lead">Mockup, nothing is built. Compared with today's guide it adds <b>who looks after the radio</b> (owner and administrators), <b>antenna</b>, <b>region</b> and <b>protection</b> (own Bluetooth code), and the <b>first start</b> on both phone and PC. Optional steps can be skipped. Click through it. Everything technical stays behind <b>Advanced</b>.</p>
+  <div class="bar">
+    <button class="chip" id="f-radio" aria-pressed="true">Set up a radio</button>
+    <button class="chip" id="f-first" aria-pressed="false">First start (new person)</button>
+    <button class="chip" id="t-own" aria-pressed="false">Role: my own radio</button>
+    <button class="chip" id="t-nowifi" aria-pressed="false">Radio without Wi-Fi</button>
+    <button class="chip" id="t-fail" aria-pressed="false">Show: Wi-Fi fails</button>
+    <button class="chip" id="t-theme" aria-pressed="false">Dark theme</button>
+    <button class="chip" id="t-reset">Start over</button>
+  </div>
+  <div class="cols">
+    <div><p class="cap">Android app (phone)</p><div class="phone" id="phone"></div></div>
+    <div><p class="cap">PC (web client, served by the host)</p><div class="pc" id="pc"></div></div>
+  </div>
+
+  <div class="notes">
+    <div class="card"><h4>The steps (repeater with Wi-Fi)</h4>
+      <ol class="ordl">
+        <li><b>Purpose:</b> repeater, own radio, relay</li>
+        <li><b>Who it is:</b> name (checked for clashes) · owner and administrators</li>
+        <li><b>Where it stands:</b> place on a map · antenna (skip) · region (skip)</li>
+        <li><b>Connection:</b> Wi-Fi, radio only, or antenna for this device · Wi-Fi name and password</li>
+        <li><b>Protect and finish:</b> own Bluetooth code · review · run and check · map</li>
+      </ol>
+      <p class="hint">An own radio skips the antenna step. Radio only and antenna-for-this-device skip the Wi-Fi step.</p>
+      <p class="hint"><b>Connection by role:</b> a repeater or relay is offered Wi-Fi (recommended) and Radio only; my own radio is offered Antenna for this device (recommended), Wi-Fi and Radio only. A radio without Wi-Fi hardware gets only the options that do not need it. Changing the role resets a choice the new role does not offer. (A repeater that stays next to the computer and uses its internet is an Advanced setting, not part of the guide.)</p>
+      <p class="hint"><b>The map on the place step is a drawn stand-in.</b> The built guide uses the app's own Map tab component (MapLibre; tiles from the downloaded map file if there is one, otherwise OpenFreeMap over the internet) and zooms down to street level. It falls back to an outline of Denmark, with a hint, when no map can be loaded.</p></div>
+    <div class="card"><h4>What each answer sets</h4>
+      <table class="f">
+        <tr><th>The person picks</th><th>The radio gets</th></tr>
+        <tr><td>Role</td><td>role (repeater / client / relay)</td></tr>
+        <tr><td>Name</td><td>node name</td></tr>
+        <tr><td>Owner, "manage from a distance"</td><td>site owner text · administrator list (max 4)</td></tr>
+        <tr><td>Place, who can see it</td><td>sharing precision + coordinates</td></tr>
+        <tr><td>Antenna height, gain</td><td>site (repeater and anchor only)</td></tr>
+        <tr><td>Region chips</td><td>region list</td></tr>
+        <tr><td>Wi-Fi</td><td>Wi-Fi + server (default nj01)</td></tr>
+        <tr><td>Bluetooth code</td><td>BLE code (not 123456)</td></tr>
+      </table></div>
+    <div class="card"><h4>Honest list: what does not exist yet</h4>
+      <ul>
+        <li><b>Owner is only text today.</b> "Linked to your account" for a radio does not exist. It needs a decision: just text, or a signed link between radio and account.</li>
+        <li>Name clash check needs a lookup on the network (the host's DHT); offline it only checks the local node list.</li>
+        <li>Region suggestion needs the simplified borders of the five Danish regions (a few KB) shipped with both apps. The point is looked up on the device, so the place is never sent anywhere. Names: <code>dk</code> plus <code>hovedstaden</code>, <code>sjaelland</code>, <code>syddanmark</code>, <code>midtjylland</code>, <code>nordjylland</code>. Outside Denmark nothing is suggested. Later: a faded chip for the neighbour region when the mast is close to a border.</li>
+        <li>The host must pass settings on to a radio it holds, otherwise this guide cannot set up a radio that the host uses. On PC the Wi-Fi list also needs the host (a browser cannot scan).</li>
+        <li>Final check "heard by the network and shown on the map" asks the server. The open nj01 announce problem has to be solved first, or this step would fail for real.</li>
+        <li>"Copy this setup to another radio" (setup code) is later.</li>
+        <li>PC web client has no first start today, only the name dialog. Android and PC get the same steps (parity rule).</li>
+      </ul></div>
+  </div>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const svg = (d, s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICO = {
+  back: svg('<path d="M15 5l-7 7 7 7"/>'), close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  mast: svg('<path d="M12 10v11M8 21h8M12 10l-3 11M12 10l3 11"/><circle cx="12" cy="7" r="2"/><path d="M7.5 4.5a6 6 0 0 0 0 5M16.5 4.5a6 6 0 0 1 0 5"/>'),
+  person: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'),
+  users: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2 20c.8-3.5 3.4-5.5 7-5.5s6.2 2 7 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .6 3.4 2.3 4 5.2"/>'),
+  pc: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  phone: svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'),
+  wifi: svg('<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>'),
+  radio: svg('<circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'),
+  relay: svg('<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><path d="M7 12h3M14 12h3"/>'),
+  bt: svg('<path d="M7 7l10 10-5 4V3l5 4L7 17"/>'),
+  pin: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>',
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7"/>', 36), warn: svg('<path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>', 36),
+  lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 16),
+  chat: svg('<path d="M4 5h16v11H9l-5 4z"/>', 22), map: svg('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/>', 22),
+  nodes: svg('<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8 7l8 1M7 8l2 8M17 10l-6 7"/>', 22), mesh: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>', 22)
+};
+const NETS = [["Hjemmenet", 4, "2.4 GHz"], ["Hjemmenet-5G", 4, "5 GHz: not for the radio"], ["TP-Link_A41C", 3, "2.4 GHz"], ["Naboens-wifi", 2, "2.4 GHz"]];
+const PLACES = { around: "Around here (about 1 km)", exact: "Exact spot", hidden: "Hidden" };
+const PHASES = [["Purpose", ["role"]], ["Who it is", ["name", "owner"]], ["Where it stands", ["place", "mast", "region"]], ["Connection", ["link", "wifi"]], ["Protect and finish", ["secure", "review"]]];
+const FIRST = ["welcome", "uname", "use", "acct", "radioask"];
+const G = { fail: false, wifi: true, own: false };
+const TAKEN = ["repeater", "dennis", "nj01 repeater"];
+
+function Wizard(root, kind) {
+  const pc = kind === "pc", dev = pc ? "this computer" : "this phone";
+  const S = { flow: "radio", scr: "start", role: "repeater", name: "Repeater Aalborg", who: "me", owner: "", contact: "", adminHere: true, adminOther: true,
+    place: "around", px: .56, py: .42, ht: "8", gain: "3", regions: ["dk", "nordjylland"], link: "wifi", ssid: "Hjemmenet", pw: "", b1: "", b2: "", keep: false,
+    run: 0, uname: "Dennis", lang: "English", use: "phone", acct: "create", radio: "yes", skipped: [] };
+  let timer = null;
+  const h = location.hash.slice(1).split("&");
+  if (h.includes("dark")) document.documentElement.dataset.theme = "dark";
+  if (h.includes("first")) { S.flow = "first"; S.scr = "welcome"; }
+  if (h[0] && !["dark", "first"].includes(h[0])) { S.scr = h[0]; S.pw = "secret"; S.b1 = S.b2 = "482913"; if (h[0] === "run") S.run = 3; }
+
+  // The connection choices depend on the role: a repeater stands alone (on a roof, say), so it is never an antenna for this device.
+  // The first one is the recommended one; a choice the role does not offer goes back to it.
+  const offers = () => S.role === "own" ? (G.wifi ? ["here", "wifi", "none"] : ["here", "none"]) : (G.wifi ? ["wifi", "none"] : ["none"]);
+  const normLink = () => { if (!offers().includes(S.link)) S.link = offers()[0]; };
+  const order = () => {
+    normLink();
+    if (S.flow === "first") return FIRST;
+    const o = ["role", "name", "owner", "place"];
+    if (S.role !== "own") o.push("mast");
+    o.push("region", "link"); if (S.link === "wifi") o.push("wifi"); o.push("secure", "review"); return o;
+  };
+  const SKIP = ["mast", "region"];
+  const go = s => { S.scr = s; draw(); };
+  const next = () => { const o = order(), i = o.indexOf(S.scr); go(o[Math.min(i + 1, o.length - 1)]); };
+  const prev = () => { const o = order(), i = o.indexOf(S.scr); if (i > 0) go(o[i - 1]); else go(S.flow === "first" ? "welcome" : "start"); };
+  const mastSet = () => !S.skipped.includes("mast");
+
+  function valid(s) {
+    if (s === "name") return !!S.name.trim();
+    if (s === "owner") return S.who === "me" || !!S.owner.trim();
+    if (s === "wifi") return !!S.ssid.trim() && !!S.pw;
+    if (s === "uname") return !!S.uname.trim();
+    if (s === "secure") return S.keep || (/^\d{6}$/.test(S.b1) && S.b1 !== "123456" && S.b1 === S.b2);
+    return true;
+  }
+  function header(title, back, steps) {
+    const o = order(), i = o.indexOf(S.scr);
+    return `<div class="hd">${back ? `<button class="iconbtn" data-a="back" aria-label="Back">${ICO.back}</button>` : `<span style="width:12px"></span>`}<h2>${title}</h2>
+      ${steps ? `<span class="step">Step ${i + 1} of ${o.length}</span>` : ""}${S.flow === "radio" ? `<button class="iconbtn" data-a="close" aria-label="Close">${ICO.close}</button>` : ""}</div>
+      ${steps ? `<div class="dots">${o.map((_, k) => `<i class="${k <= i ? "on" : ""}"></i>`).join("")}</div>` : ""}`;
+  }
+  const opt = (f, v, ic, t, x, on, tag) => `<button class="opt" role="radio" aria-checked="${on}" data-set="${f}=${v}"><span class="ic">${ic}</span><span><b>${t}${tag ? `<span class="tag">${tag}</span>` : ""}</b><span class="t">${x}</span></span><span class="radio"></span></button>`;
+  const ft = (label, dis, extra) => `<div class="ft">${extra || ""}<button class="btn primary" data-a="next" ${dis ? "disabled" : ""}>${label}</button></div>`;
+  const skip = () => SKIP.includes(S.scr) ? `<button class="btn" data-a="skip">Skip</button>` : "";
+  const chips = (arr, key) => `<div class="chips">${arr.map(r => `<button class="ch ${r[1] ? "sug" : ""}" aria-pressed="${S[key].includes(r[0])}" data-tg="${key}:${r[0]}">${r[0]}</button>`).join("")}</div>`;
+  // Opens the scrolling body; the caller closes it with </div>.
+  const top = t => `<div class="scroll">${t}`;
+
+  // big = the place step: a street map you can zoom. The drawing here is only a stand-in; the real one is the Map tab's map.
+  function mapHtml(sz, big) {
+    const r = S.place === "around" ? 46 : 0;
+    return `<div class="map" data-map style="height:${sz || 170}px">
+      <svg class="land" viewBox="0 0 400 210" preserveAspectRatio="none"><path d="M120 0 C150 30 130 60 170 80 C200 95 190 130 230 150 C250 170 240 200 250 210 L0 210 L0 0Z" fill="var(--bg)" opacity=".7"/><path d="M60 40 L140 70 L220 60 L330 120" stroke="var(--muted)" stroke-width="1.5" fill="none" opacity=".5"/>${big ? '<path d="M0 120 L400 90 M180 0 L220 210 M90 210 L150 0 M300 0 L260 210 M0 170 L400 190" stroke="var(--muted)" stroke-width="1" fill="none" opacity=".35"/>' : ""}</svg>
+      ${big ? `<div class="zm"><span>+</span><span>−</span></div><div class="credit">OpenFreeMap © OpenMapTiles Data from OpenStreetMap</div>` : ""}
+      ${r ? `<div class="area" style="left:${S.px * 100}%;top:${S.py * 100}%;width:${r * 2}px;height:${r * 2}px"></div>` : ""}
+      ${S.place !== "hidden" ? `<div class="pin" style="left:${S.px * 100}%;top:${S.py * 100}%">${ICO.pin}</div>` : ""}</div>`;
+  }
+  const rname = () => S.role === "repeater" ? "Repeater" : S.role === "relay" ? "Relay" : "My own radio";
+  const ownerTxt = () => S.who === "me" ? S.uname + " (you)" : S.owner;
+  const adminTxt = () => { const a = []; if (S.adminHere) a.push(pc ? "This computer" : "This phone"); if (S.adminOther) a.push(pc ? "Dennis tlf" : "Dennis PC"); return a.join(", ") || "none"; };
+  const regTxt = () => S.regions.length ? S.regions.map(r => "#" + r).join(" ") : "None (passes everything on)";
+  const linkTxt = () => S.link === "wifi" ? "Wi-Fi “" + S.ssid + "”" : S.link === "here" ? "Antenna for " + dev : "Radio only";
+  const bleTxt = () => S.keep ? "Factory code (not recommended)" : "Own code (6 digits)";
+  const phase = p => `<p class="phase">${p}</p>`;
+
+  function screenBody() {
+    switch (S.scr) {
+      /* ---------- first start ---------- */
+      case "welcome": return `<div class="screen">${header("", false, true)}<div class="scroll"><div class="logo">M:</div>
+        <h3>Welcome to Må:rse</h3><p class="sub">With or without the internet. Må:rse uses the internet when it is there and radio when it is not.</p>
+        <label class="f">Language</label><div class="seg" style="grid-template-columns:repeat(2,1fr)"><button aria-pressed="${S.lang === "English"}" data-set="lang=English">English</button><button aria-pressed="${S.lang === "Dansk"}" data-set="lang=Dansk">Dansk</button></div>
+        <p class="hint">Filled in from this device's language. You can change it later.</p></div>${ft("Get started")}</div>`;
+      case "uname": return `<div class="screen">${header("", true, true)}${top(`<h3>What should we call you?</h3><p class="sub">This is what others see next to your address. You need a name to continue. You can change it later.</p>
+        <input class="in" aria-label="Your name" value="${S.uname}" maxlength="24" data-in="uname"><p class="hint">Anyone can pick any name, so it is a hint, not a proof.</p>`)}</div>${ft("Continue", !valid("uname"))}</div>`;
+      case "use": return `<div class="screen">${header("", true, true)}${top(`<h3>How will you use Må:rse?</h3><p class="sub">Most people choose the first one. You can change it any time.</p>
+        ${opt("use", "phone", pc ? ICO.pc : ICO.phone, pc ? "On this computer" : "On this phone", "Må:rse runs here and uses the internet. A radio can be added any time.", S.use === "phone", "Recommended")}
+        ${opt("use", "radio", pc ? ICO.radio : ICO.bt, pc ? "Through a radio on USB" : "Through my radio", pc ? "Plug a Må:rse radio into this computer and use it as the antenna." : "A Må:rse radio and this phone work together over Bluetooth.", S.use === "radio")}
+        ${opt("use", "follow", ICO.users, pc ? "Follow another computer" : "Follow my computer", "Shows what runs on a computer of yours.", S.use === "follow")}`)}</div>${ft("Continue")}</div>`;
+      case "acct": return `<div class="screen">${header("", true, true)}${top(`<h3>Your account</h3><p class="sub">An account lets your devices share your name and chats. MeshCore needs one.</p>
+        ${opt("acct", "create", ICO.person, "Create my account", "Takes a few seconds. Nothing is sent to anyone.", S.acct === "create", "Recommended")}
+        ${opt("acct", "link", ICO.users, "Link to my other device", pc ? "Scan the code shown on your phone." : "Scan the code shown on your computer.", S.acct === "link")}
+        <p class="hint">You can do this later under Settings › Account and devices.</p>`)}</div>${ft("Continue", false, `<button class="btn" data-a="next">Later</button>`)}</div>`;
+      case "radioask": return `<div class="screen">${header("", true, true)}${top(`<h3>Do you have a Må:rse radio?</h3><p class="sub">A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet.</p>
+        ${opt("radio", "yes", ICO.mast, "Yes, set it up now", "Plug it in or switch it on. The guide finds it and sets it up in a few steps.", S.radio === "yes", "Recommended")}
+        ${opt("radio", "no", ICO.chat, "Not now", "Start with chats. You can set up a radio later under Mesh › Radios.", S.radio === "no")}`)}</div>${ft("Continue")}</div>`;
+      case "ready": return `<div class="screen">${header("Ready", false, false)}<div class="scroll"><div class="big"><div class="badge">${ICO.check}</div><h3>You are all set</h3><p class="sub">Your messages will show up here.</p></div></div><div class="ft"><button class="btn primary" data-a="restart">Open Må:rse</button></div></div>`;
+
+      /* ---------- radio setup ---------- */
+      case "start": return `<div class="screen"><div class="hd"><h2 style="padding-left:8px">Mesh</h2></div><div class="scroll">
+        <div class="card new"><div class="row2"><span class="ic" style="width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none">${ICO.radio}</span>
+          <div><h4>A new radio was found</h4><span class="hint" style="margin:0">Heltec V4 · ${pc ? "USB" : "Bluetooth"} · factory settings. Set it up in about two minutes.</span></div></div>
+          <div style="margin-top:12px" class="row2"><button class="btn primary" data-a="begin">Set up this radio</button><button class="btn" data-a="later">Not now</button></div></div>
+        <div class="card"><h4>Radios</h4><span class="hint" style="margin:0">Heltec V4 · not set up</span></div>
+        <div class="card"><h4>Network</h4><span class="hint" style="margin:0">Connected · 17 nodes heard</span></div></div>
+        ${pc ? "" : `<div class="tabs"><div>${ICO.chat}Chats</div><div>${ICO.map}Map</div><div>${ICO.nodes}Nodes</div><div class="on">${ICO.mesh}Mesh</div></div>`}</div>`;
+      case "role": return `<div class="screen">${header("Set up a radio", true, true)}${top(`${phase("Purpose").replace("margin:18px 0 0", "")}<h3>What should this radio do?</h3><p class="sub">You can change this later.</p>
+        ${opt("role", "repeater", ICO.mast, "Repeater", "Stands in one place and passes messages on, so people around it can reach the network. Good for a roof, a mast or a hilltop.", S.role === "repeater", "Recommended")}
+        ${opt("role", "own", ICO.person, "My own radio", "Travels with you and works together with your phone or computer.", S.role === "own")}
+        <details><summary>More roles</summary><div>${opt("role", "relay", ICO.relay, "Relay", "Passes messages on where there are no repeaters: in a forest or at sea. Uses more battery.", S.role === "relay")}</div></details>`)}</div>${ft("Continue")}</div>`;
+      case "name": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>What is this radio called?</h3><p class="sub">Others see this name on the map and in the node list.</p>
+        <label class="f" for="nm-${kind}">Name <span class="req">required</span></label><input class="in" id="nm-${kind}" value="${S.name}" maxlength="24" data-in="name">
+        <p class="live" data-live="name"></p><p class="hint">Add the place, for example “Repeater Aalborg”. Two radios with the same name are hard to tell apart.</p>`)}</div>${ft("Continue", !valid("name"))}</div>`;
+      case "owner": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Who looks after it?</h3><p class="sub">Shown on the radio's page, so people know who to ask.</p>
+        ${opt("who", "me", ICO.person, "Me", S.uname + " · your account", S.who === "me", "Recommended")}
+        ${opt("who", "other", ICO.users, "Someone else or a group", "A person, a club or a company.", S.who === "other")}
+        ${S.who === "other" ? `<label class="f">Name or call sign</label><input class="in" value="${S.owner}" maxlength="40" data-in="owner" placeholder="E.g. Aalborg Radio Club">` : ""}
+        <details ${S.contact ? "open" : ""}><summary>Public contact (optional)</summary><div><label class="f">E-mail or phone</label><input class="in" value="${S.contact}" data-in="contact"><p class="hint">Everyone in the network can read this.</p></div></details>
+        <label class="f">Who may manage it from a distance?</label>
+        <p class="hint" style="margin:0 0 4px">They can see its status and change settings over the network. At most 4.</p>
+        <button class="dev" data-ck="adminHere"><span class="cb ${S.adminHere ? "on" : ""}">${S.adminHere ? "✓" : ""}</span><span><b>${pc ? "This computer" : "This phone"}</b><small>${S.uname}</small></span></button>
+        <button class="dev" data-ck="adminOther"><span class="cb ${S.adminOther ? "on" : ""}">${S.adminOther ? "✓" : ""}</span><span><b>${pc ? "Dennis tlf" : "Dennis PC"}</b><small>Linked to your account</small></span></button>`)}</div>${ft("Continue", !valid("owner"))}</div>`;
+      case "place": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Where does it stand?</h3><p class="sub">${pc ? "Click the map, or use the place of this computer." : "Tap the map, or use the place of this phone."}</p>
+        ${mapHtml(pc ? 360 : 330, true)}<p class="hint">Use + and − or pinch to zoom in, then tap to place the pin. The map comes from the internet (OpenFreeMap): the area you look at is requested from there.</p><p class="live ok">In Nordjylland, Denmark</p>
+        <div class="row2" style="margin-top:8px"><button class="btn" data-a="here" style="flex:1">${pc ? "Use this computer's place" : "Use my place"}</button></div>
+        <label class="f">Who can see the place?</label>
+        <div class="seg" role="group"><button aria-pressed="${S.place === "exact"}" data-set="place=exact">Exact spot</button><button aria-pressed="${S.place === "around"}" data-set="place=around">Around here</button><button aria-pressed="${S.place === "hidden"}" data-set="place=hidden">Hidden</button></div>
+        <p class="hint">${S.place === "around" ? "Shown as an area of about 1 km. Good for a home." : S.place === "exact" ? "Everyone in the network can see the exact spot. Good for a mast or a hilltop." : "Not shown on the map. The radio still works."}</p>
+        <details><summary>Type coordinates</summary><div><label class="f">Latitude</label><input class="in" value="57.04800"><label class="f">Longitude</label><input class="in" value="9.91900"></div></details>`)}</div>${ft("Continue")}</div>`;
+      case "mast": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>How is the antenna mounted?</h3><p class="sub">Others use this to see how far your repeater reaches. You can skip it.</p>
+        <div class="chips"><button class="ch" data-pick="8:3">On a house roof, 8 m</button><button class="ch" data-pick="15:5">On a mast, 15 m</button><button class="ch" data-pick="2:2">Indoors by a window, 2 m</button></div>
+        <div class="row2" style="align-items:flex-start"><div style="flex:1"><label class="f">Height above ground (m)</label><input class="in" value="${S.ht}" inputmode="decimal" data-in="ht"></div><div style="flex:1"><label class="f">Antenna gain (dBi)</label><input class="in" value="${S.gain}" inputmode="decimal" data-in="gain"></div></div>
+        <p class="hint">Height above the ground where the mast stands, in metres. Not above sea level. A roof of a two-storey house with a short mast is about 10 m.</p>
+        <p class="hint">The gain tells how strongly the antenna focuses the signal. It is printed on the antenna or its box; 2 to 5 dBi is common. Everything here is public.</p>`)}</div>${ft("Continue", false, skip())}</div>`;
+      case "region": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Which regions does it serve?</h3><p class="sub">Channel messages marked with a region only travel where radios have that region. You can skip it.</p>
+        ${chips([["dk", 1], ["nordjylland", 1], ["midtjylland"], ["syddanmark"], ["sjaelland"], ["hovedstaden"]], "regions")}
+        <p class="live ok">Found from the place you chose, on this device. Nothing is sent anywhere.</p>
+        <details><summary>Add another region</summary><div><label class="f">Region name</label><div class="row2"><input class="in" placeholder="E.g. a name you and your neighbours agree on"><button class="btn">Add</button></div><p class="hint">Only for special cases. Radios that should share messages must spell the name the same way.</p></div></details>
+        <p class="hint">With none selected, the radio passes everything on.</p>`)}</div>${ft("Continue", false, skip())}</div>`;
+      case "link": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>How should it reach the network?</h3><p class="sub">The network is how far-away places hear your radio.</p>
+        ${G.wifi ? "" : `<div class="note"><span>This radio has no Wi-Fi. Only ESP32 boards (such as the Heltec V4) can join a Wi-Fi network.</span></div>`}
+        ${offers().map((k, i) => k === "wifi" ? opt("link", "wifi", ICO.wifi, "Wi-Fi", "The radio joins your Wi-Fi and connects by itself. Afterwards you can unplug it from " + dev + " and put it anywhere with power.", S.link === "wifi", i ? "" : "Recommended")
+          : k === "here" ? opt("link", "here", pc ? ICO.pc : ICO.phone, "Antenna for " + dev, "The radio stays connected to " + dev + " and gives it radio reach. " + dev.charAt(0).toUpperCase() + dev.slice(1) + " provides the internet.", S.link === "here", i ? "" : "Recommended")
+          : opt("link", "none", ICO.radio, "Radio only", "No internet. It only talks to other radios nearby.", S.link === "none", i ? "" : "Recommended")).join("")}`)}</div>${ft("Continue")}</div>`;
+      case "wifi": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Join your Wi-Fi</h3><p class="sub">Pick the network the radio will use. ${pc ? "This computer sees these:" : "This phone sees these:"}</p>
+        ${NETS.map(n => `<button class="net" role="radio" aria-checked="${S.ssid === n[0]}" data-net="${n[0]}"><span class="n">${n[0]}<small>${n[2]}</small></span><span style="color:var(--muted)">${ICO.lock}</span><span style="color:var(--accent);display:flex;gap:2px;align-items:flex-end;height:16px">${[1, 2, 3, 4].map(k => `<i style="display:block;width:4px;height:${k * 4}px;border-radius:1px;background:currentColor;opacity:${k <= n[1] ? 1 : .25}"></i>`).join("")}</span></button>`).join("")}
+        <label class="f" for="pw-${kind}">Wi-Fi password</label><input class="in" id="pw-${kind}" type="password" placeholder="Password for ${S.ssid}" value="${S.pw}" data-in="pw">
+        <p class="hint">The radio only works on 2.4 GHz. If your router has one network for both, that is fine.</p>
+        <details><summary>Advanced</summary><div><label class="f">Må:rse server</label><input class="in" value="nj01.dk.eu.maarse.dk:4242" aria-label="Må:rse server"><p class="hint">Filled in with the default server. Change it only if you run your own.</p></div></details>`)}</div>${ft("Continue", !valid("wifi"))}</div>`;
+      case "secure": return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Protect the radio</h3><p class="sub">Choose a 6-digit code. A phone or computer must type it to use the radio over Bluetooth.</p>
+        <label class="f">New code</label><input class="in" type="password" inputmode="numeric" maxlength="6" value="${S.b1}" data-in="b1" aria-label="New code" ${S.keep ? "disabled" : ""}>
+        <label class="f">The same code again</label><input class="in" type="password" inputmode="numeric" maxlength="6" value="${S.b2}" data-in="b2" aria-label="The same code again" ${S.keep ? "disabled" : ""}>
+        <p class="live" data-live="secure"></p>
+        <div class="note"><span><b>Write the code down.</b> The radio never shows it again. A forgotten code is replaced over USB.</span></div>
+        <button class="link" data-a="keep">${S.keep ? "Choose my own code instead" : "Keep the factory code 123456 (not recommended)"}</button>`)}</div>${ft("Continue", !valid("secure"))}</div>`;
+      case "review": {
+        const rows = [["Does", rname(), "role"], ["Name", S.name, "name"], ["Looked after by", ownerTxt() + (S.contact ? " · " + S.contact : ""), "owner"], ["Managed from", adminTxt(), "owner"], ["Place", PLACES[S.place], "place"]];
+        if (S.role !== "own") rows.push(["Antenna", mastSet() ? S.ht + " m · " + S.gain + " dBi" : "Not set", "mast"]);
+        rows.push(["Regions", regTxt(), "region"], ["Connects by", linkTxt(), "link"], ["Protected by", bleTxt(), "secure"]);
+        return `<div class="screen">${header("Set up a radio", true, true)}${top(`<h3>Ready to set up</h3><p class="sub">Check that this is right. Tap Change to fix a row.</p>
+        <div class="sum">${rows.map(r => `<div class="r"><span class="k">${r[0]}</span><span class="v">${r[1]}</span><button class="chg" data-go="${r[2]}">Change</button></div>`).join("")}</div>
+        <div class="note ok"><span>${S.link === "wifi" ? "The radio restarts once. Keep it connected. This takes about a minute." : "This takes a few seconds."}</span></div>
+        <button class="link" data-a="adv">Advanced: set every option yourself</button>`)}</div>${ft("Set up the radio")}</div>`;
+      }
+      case "run": return `<div class="screen">${header("Setting up…", false, false)}<div class="scroll"><h3>Setting up your radio</h3><p class="sub">Please keep the radio connected.</p><ul class="chk">${checks()}</ul></div><div class="ft"><button class="btn" data-a="cancel">Cancel</button></div></div>`;
+      case "done": return `<div class="screen">${header("Done", false, false)}<div class="scroll"><div class="big"><div class="badge">${ICO.check}</div><h3>${S.link === "wifi" ? "Your radio is on the network" : "Your radio is set up"}</h3>
+        <p class="sub">“${S.name}” ${S.link === "wifi" ? "was heard by the network a moment ago" : "was saved on the radio"}${S.place === "hidden" ? "." : S.link === "wifi" ? " and now shows on the map." : "."}</p></div>
+        ${S.place === "hidden" || S.link !== "wifi" ? "" : mapHtml(140).replace("data-map", "")}
+        <ul class="chk">${doneList()}</ul>
+        <div class="note ok"><span><b>Now:</b> ${S.link === "wifi" ? "put the radio where it should stand. Any USB charger will power it. Check the antenna points up." : "you can put the radio away now."} Keep the Bluetooth code somewhere safe.</span></div>
+        <button class="link" data-a="adv">Copy this setup to another radio (later)</button></div>
+        <div class="ft"><button class="btn" data-a="adv">Advanced</button><button class="btn primary" data-a="finish">${S.place === "hidden" || S.link !== "wifi" ? "Done" : "Show on the map"}</button></div></div>`;
+      case "fail": return `<div class="screen">${header("Could not finish", false, false)}<div class="scroll"><div class="big"><div class="badge bad">${ICO.warn}</div><h3>The radio could not join “${S.ssid}”</h3><p class="sub">Everything else was saved on the radio. Wi-Fi is the only step left.</p></div>
+        <div class="note bad"><span><b>Try this:</b><br>1. Check the password.<br>2. Use a 2.4 GHz network. 5 GHz networks do not work.<br>3. Move the radio closer to the router while setting up.</span></div>
+        <ul class="chk"><li class="done"><span class="st">✓</span><span>Settings saved on the radio</span></li><li class="done"><span class="st">✓</span><span>Radio restarted</span></li><li class="done"><span class="st">✓</span><span>Radio kept name, owner, place, regions and code</span></li><li class="bad"><span class="st">!</span><span>Joining “${S.ssid}”<small>Wrong password or out of reach</small></span></li><li class="wait"><span class="st"></span><span>Connecting to the Må:rse network</span></li></ul></div>
+        <div class="ft"><button class="btn" data-a="adv">Advanced</button><button class="btn primary" data-a="retry">Change and try again</button></div></div>`;
+      case "adv": return `<div class="screen">${header("Advanced", true, false)}<div class="scroll"><p class="sub">Every option in one place, for people who know what they are doing. The guide sets these same values. (In the app this opens today's pages Radios, role and regions.)</p>
+        ${[["Role", rname()], ["Wi-Fi mode<small>Mesh node or modem for the host</small>", "Mesh node"], ["Network (SSID)", S.ssid], ["Server<small>host:port</small>", "nj01.dk.eu.maarse.dk:4242"], ["Administrators<small>Up to 4 addresses</small>", "2 set"], ["Regions", regTxt()], ["Site<small>Height, gain, owner</small>", S.ht + " m · " + S.gain + " dBi"], ["Place precision", PLACES[S.place]], ["Bluetooth code", bleTxt()], ["Radio settings<small>Same for all Må:rse radios</small>", "EU 869.4 MHz · SF 9"]]
+          .map(r => `<div class="advrow"><span class="l">${r[0]}</span><span class="sel">${r[1]}</span></div>`).join("")}</div><div class="ft"><button class="btn primary" data-a="back">Back</button></div></div>`;
+    }
+  }
+  function checks() {
+    const C = [["Saving the settings on the radio", ""], ["Restarting the radio", ""], ["Reconnecting to the radio", ""], ["Checking what the radio kept", "Name, owner, place, antenna, regions, code"],
+      ["Joining Wi-Fi “" + S.ssid + "”", ""], ["Connecting to the Må:rse network", ""], ["Waiting to be heard by the network", "This can take up to a minute"]];
+    const L = S.link === "wifi" ? C : [C[0], C[3]];
+    return L.map((c, i) => {
+      const bad = G.fail && S.link === "wifi" && i === 4 && S.run >= 4;
+      const cls = bad ? "bad" : i < S.run ? "done" : i === S.run ? "run" : "wait";
+      return `<li class="${cls}"><span class="st">${cls === "done" ? "✓" : bad ? "!" : ""}</span><span>${c[0]}${c[1] && i === S.run ? `<small>${c[1]}</small>` : ""}</span></li>`;
+    }).join("");
+  }
+  function doneList() {
+    const d = (t, s) => `<li class="done"><span class="st">✓</span><span>${t}${s ? `<small>${s}</small>` : ""}</span></li>`;
+    return d("Radio kept every setting", "Name, owner, place, antenna, regions and code") + (S.link === "wifi" ? d("Wi-Fi “" + S.ssid + "” joined", "2.4 GHz, strong signal") + d("Connected to the Må:rse network", "nj01.dk.eu.maarse.dk") : "");
+  }
+  function start() {
+    S.run = 0; go("run"); clearInterval(timer);
+    const n = S.link === "wifi" ? 7 : 2;
+    timer = setInterval(() => {
+      S.run++;
+      if (G.fail && S.link === "wifi" && S.run === 5) { clearInterval(timer); S.run = 4; draw(); setTimeout(() => go("fail"), 900); return; }
+      if (S.run >= n) { clearInterval(timer); setTimeout(() => go("done"), 600); }
+      draw();
+    }, 800);
+  }
+  function live() {
+    const n = $('[data-live="name"]', root);
+    if (n) { const t = TAKEN.includes(S.name.trim().toLowerCase()); n.className = "live " + (!S.name.trim() ? "muted" : t ? "bad" : "ok"); n.textContent = !S.name.trim() ? "" : t ? "A radio called “" + S.name.trim() + "” is already on the network. Add the place or a number." : "No other radio with this name has been heard nearby."; }
+    const s = $('[data-live="secure"]', root);
+    if (s) { const v = S.b1; s.className = "live " + (S.keep ? "bad" : !v ? "muted" : v === "123456" ? "bad" : v.length < 6 || !/^\d+$/.test(v) ? "muted" : v !== S.b2 ? "bad" : "ok");
+      s.textContent = S.keep ? "Anyone nearby who knows the factory code can use this radio." : !v ? "" : v === "123456" ? "Choose a code other than 123456." : !/^\d+$/.test(v) ? "Digits only." : v.length < 6 ? "6 digits." : S.b2.length < 6 ? "Now type it again." : v !== S.b2 ? "The two codes are not the same." : "Code accepted."; }
+    const nb = $('.ft [data-a="next"].primary', root); if (nb && ["name", "owner", "wifi", "uname", "secure"].includes(S.scr)) nb.disabled = !valid(S.scr);
+  }
+
+  function draw() {
+    const main = screenBody();
+    const wiz = S.flow === "radio" && ["role", "name", "owner", "place", "mast", "region", "link", "wifi", "secure", "review", "run", "done", "fail", "adv"].includes(S.scr);
+    if (!pc) root.innerHTML = `<div class="sbar"><span>09:41</span><span>5G ▂▄▆ 82%</span></div>${main}`;
+    else if (S.flow === "first") {
+      root.innerHTML = `<div class="top"><b>Må:rse</b></div><div class="body"><div class="pcmain" style="background:var(--bg)"><div class="pcfirst">${main}</div></div></div>`;
+    } else {
+      let cur = PHASES.findIndex(p => p[1].includes(S.scr)); if (["run", "done", "fail"].includes(S.scr)) cur = 4;
+      const rail = `<div class="rail"><div>${ICO.chat}Chats</div><div>${ICO.map}Map</div><div>${ICO.nodes}Nodes</div><div class="on">${ICO.mesh}Mesh</div></div>`;
+      const page = `<div class="screen"><div class="hd"><h2 style="padding-left:12px">Mesh</h2></div><div class="scroll" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start">
+        <div class="card ${S.scr === "start" ? "new" : ""}"><h4>${S.scr === "start" ? "A new radio was found" : "Radios"}</h4>${S.scr === "start" ? `<span class="hint" style="margin:0 0 12px;display:block">Heltec V4 · USB · factory settings. Set it up in about two minutes.</span><div class="row2"><button class="btn primary" data-a="begin">Set up this radio</button><button class="btn" data-a="later">Not now</button></div>` : `<span class="hint" style="margin:0">Heltec V4 · not set up</span>`}</div>
+        <div class="card"><h4>Network</h4><span class="hint" style="margin:0">Connected · 17 nodes heard</span></div>
+        <div class="card"><h4>Overview</h4><span class="hint" style="margin:0">Packets in and out, routes, and live traffic.</span></div><div class="card"><h4>Live log</h4><span class="hint" style="margin:0">Every packet and decision as it happens.</span></div></div></div>`;
+      const dlg = wiz ? `<div class="scrim"></div><div class="pcwiz" style="position:absolute;inset:0;margin:auto">
+        <div class="steps"><h5>Set up a radio</h5><ol>${PHASES.map((p, k) => `<li class="${k < cur || S.scr === "done" ? "done" : k === cur ? "on" : ""}"><i>${k < cur || S.scr === "done" ? "✓" : k + 1}</i>${p[0]}</li>`).join("")}</ol>
+          <p class="hint" style="margin-top:22px">Heltec V4<br>on this computer</p></div><div style="flex:1;min-width:0;display:flex">${main}</div></div>` : "";
+      root.innerHTML = `<div class="top"><b>Må:rse</b><span class="hint" style="margin:0">Ctrl+K to search</span><span class="pill">Connected</span></div><div class="body">${rail}<div class="pcmain">${page}${dlg}</div></div>`;
+    }
+    bind(); live();
+  }
+  function bind() {
+    root.querySelectorAll("[data-set]").forEach(b => b.onclick = () => { const [f, v] = b.dataset.set.split("="); S[f] = v; draw(); });
+    root.querySelectorAll("[data-net]").forEach(b => b.onclick = () => { S.ssid = b.dataset.net; draw(); });
+    root.querySelectorAll("[data-tg]").forEach(b => b.onclick = () => { const [k, v] = b.dataset.tg.split(":"); const a = S[k]; a.includes(v) ? a.splice(a.indexOf(v), 1) : a.push(v); draw(); });
+    root.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => { S[b.dataset.ck] = !S[b.dataset.ck]; draw(); });
+    root.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { [S.ht, S.gain] = b.dataset.pick.split(":"); draw(); });
+    root.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+    root.querySelectorAll("[data-in]").forEach(i => i.oninput = () => { S[i.dataset.in] = i.value; live(); });
+    const map = $("[data-map]", root);
+    if (map && S.scr === "place") map.onpointerdown = e => { const r = map.getBoundingClientRect(); S.px = Math.min(.95, Math.max(.05, (e.clientX - r.left) / r.width)); S.py = Math.min(.95, Math.max(.12, (e.clientY - r.top) / r.height)); draw(); };
+    root.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+      const a = b.dataset.a;
+      if (a === "begin") go("role");
+      else if (a === "later") draw();
+      else if (a === "next") {
+        if (S.scr === "review") start();
+        else if (S.scr === "radioask") { if (S.radio === "yes") { S.flow = "radio"; go("start"); } else go("ready"); }
+        else next();
+      }
+      else if (a === "skip") { if (!S.skipped.includes(S.scr)) S.skipped.push(S.scr); if (S.scr === "region") S.regions = []; next(); }
+      else if (a === "back") { if (S.scr === "adv") go("review"); else prev(); }
+      else if (a === "keep") { S.keep = !S.keep; draw(); }
+      else if (a === "close" || a === "finish" || a === "cancel") { clearInterval(timer); go("start"); }
+      else if (a === "restart") { S.flow = "first"; go("welcome"); }
+      else if (a === "here") { S.px = .5; S.py = .5; draw(); }
+      else if (a === "adv") go("adv");
+      else if (a === "retry") { S.pw = ""; go("wifi"); }
+    });
+  }
+  draw();
+  return {
+    reset(flow) { clearInterval(timer); if (flow) S.flow = flow; S.scr = S.flow === "first" ? "welcome" : "start"; S.pw = ""; S.skipped = []; draw(); },
+    role(r) { S.role = r; S.link = offers()[0]; draw(); },
+    redraw() { S.link = offers()[0]; draw(); }
+  };
+}
+const W = [Wizard($("#phone"), "phone"), Wizard($("#pc"), "pc")];
+const press = (id, on) => $(id).setAttribute("aria-pressed", String(on));
+$("#f-radio").onclick = () => { press("#f-radio", true); press("#f-first", false); W.forEach(w => w.reset("radio")); };
+$("#f-first").onclick = () => { press("#f-radio", false); press("#f-first", true); W.forEach(w => w.reset("first")); };
+$("#t-own").onclick = () => { G.own = !G.own; press("#t-own", G.own); W.forEach(w => w.role(G.own ? "own" : "repeater")); };
+$("#t-nowifi").onclick = () => { G.wifi = !G.wifi; press("#t-nowifi", !G.wifi); W.forEach(w => w.redraw()); };
+$("#t-fail").onclick = () => { G.fail = !G.fail; press("#t-fail", G.fail); W.forEach(w => w.reset()); };
+$("#t-theme").onclick = e => { const d = document.documentElement.dataset.theme === "dark"; document.documentElement.dataset.theme = d ? "" : "dark"; press("#t-theme", !d); e.target.textContent = d ? "Dark theme" : "Light theme"; };
+$("#t-reset").onclick = () => W.forEach(w => w.reset());
+</script>
+</body>
+</html>

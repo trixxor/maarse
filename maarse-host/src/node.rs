@@ -440,6 +440,8 @@ pub struct Node {
     /// Every announce we have heard (payload without stamp), to answer key
     /// requests: a host keeps all of them, a radio node cannot.
     announce_cache: HashMap<Address, Vec<u8>>,
+    /// Senders of channel messages we looked up in the DHT only to learn their name (no gateway is connected for them).
+    name_lookups: HashMap<Address, Instant>,
     /// Quiet sending (node/quiet.rs): the chosen interval (`--send-every`), when the radio gets our next announce,
     /// announces passed from the internet to the radio, keys asked for after scan answers, and our movement.
     send_every_s: Option<u32>,
@@ -742,6 +744,7 @@ impl Node {
             heard_via: HashMap::new(),
             radio_heard: HashMap::new(),
             announce_cache: HashMap::new(),
+            name_lookups: HashMap::new(),
             send_every_s: cfg.send_every_s,
             next_radio_announce: Instant::now(),
             passed_on: HashMap::new(),
@@ -2067,6 +2070,7 @@ impl Node {
                             return;
                         }
                         self.mqtt_channel(&dest, &from, hops, &out[..n]);
+                        self.lookup_sender_name(from);
                         self.broadcast(&Event::ChannelReceived {
                             channel: dest,
                             from: peer,
@@ -4712,6 +4716,7 @@ impl Node {
             return;
         }
         let waiting = self.dht.waiting.remove(&target).unwrap_or_default();
+        let name_only = self.name_lookups.remove(&target).is_some();
         if let Some(rec) = result.record {
             self.dht.found += 1;
             self.log(format!(
@@ -4735,7 +4740,7 @@ impl Node {
             let rx = self.rx_link.take();
             let accepted = self.on_announce(rec.dest, &rec.announce, rec.hops.saturating_add(1));
             self.rx_link = rx;
-            if accepted && trusted_route {
+            if accepted && trusted_route && !name_only {
                 if eligible_host {
                     self.dht_hosts.insert(rec.dest);
                 }
@@ -4776,6 +4781,20 @@ impl Node {
         self.dht.dynamic.insert(rec.ep.clone());
         self.broadcast_log(format!("Connecting to gateway {} (found in the DHT)", rec.ep));
         crate::links::spawn_discovered_tcp_peer(rec.ep.clone(), self.dht.allowed_endpoints.clone(), tx);
+    }
+
+    /// A channel message came from an address whose announce we have never seen, so no name is known: ask the DHT
+    /// for it (a record carries the signed announce, and with it the name). Only for the name: no gateway is
+    /// connected for it, and at most a few such lookups are open at a time (the sender field is not authenticated,
+    /// so anyone with the channel key could name many made-up addresses).
+    fn lookup_sender_name(&mut self, from: Address) {
+        let now = Instant::now();
+        self.name_lookups.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
+        if self.announce_cache.contains_key(&from) || self.name_lookups.contains_key(&from) || self.name_lookups.len() >= 8 {
+            return;
+        }
+        self.name_lookups.insert(from, now);
+        self.dht_maybe_lookup(from);
     }
 
     /// Looks up an unknown address if we do not already know a route.

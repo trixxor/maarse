@@ -66,6 +66,8 @@ object Node : LinkListener {
     val radio = MutableStateFlow<RadioCfg?>(null)
     /** The attached radio's board, if it has said so. */
     val board = MutableStateFlow<Int?>(null)
+    /** When each kind of answer from the node last came (the setup guide checks its read-back against it). */
+    val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
     val regions = MutableStateFlow<Ev.Regions?>(null)
     /** The connected node's administrators; null until it has answered, so another node's list is never saved to it. */
     val admins = MutableStateFlow<List<String>?>(null)
@@ -74,6 +76,8 @@ object Node : LinkListener {
     /** Set while a radio over Bluetooth still has the factory code: call it with the code the person chooses. */
     val codeNeeded = MutableStateFlow<((Int) -> Unit)?>(null)
     val sharing = MutableStateFlow<Ev.Sharing?>(null)
+    /** Wi-Fi of the attached radio (an ESP32 radio over Bluetooth); null until it has answered. */
+    val wifi = MutableStateFlow<Ev.Wifi?>(null)
     /** Site of the node (fixed nodes: antenna height, gain, owner). */
     val site = MutableStateFlow<Ev.Site?>(null)
     val neighbors = MutableStateFlow<List<Neighbor>>(emptyList())
@@ -1121,7 +1125,9 @@ object Node : LinkListener {
 
     override fun onFrame(link: Link, frame: ByteArray) {
         if (link !== this.link) return
-        when (val ev = decodeEvent(frame)) {
+        val decoded = decodeEvent(frame)
+        seen[decoded::class.java.simpleName] = System.currentTimeMillis()
+        when (val ev = decoded) {
             is Ev.Info -> {
                 infoAt = System.currentTimeMillis()
                 me.value = Me(ev.addr, ev.maxText, ev.maxFile, ev.repeater, ev.version, me.value?.name ?: "")
@@ -1188,6 +1194,7 @@ object Node : LinkListener {
                     meshcoreAccess.value = MeshCoreAccess()
                 }
                 person.value = ev
+                if (ev.state == PersonState.MEMBER) prefs.ownDevices = OwnDevices(me.value?.addr.orEmpty(), ev.devices.filter { !it.second }.map { it.first }, me.value?.name.orEmpty())
             }
             is Ev.PersonPhrase -> phrase.value = ev.phrase
             is Ev.Sensor -> Sensors.onEvent(ev)
@@ -1227,6 +1234,7 @@ object Node : LinkListener {
                 if (ev.prec > 0 && previous?.prec != ev.prec) updatePosition()
             }
             is Ev.Site -> site.value = ev
+            is Ev.Wifi -> wifi.value = ev
             is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio) }
             is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev) }
             is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) { History.onNeighbours(neighbors.value); Mapping.onNeighbours(neighbors.value) } }

@@ -5,6 +5,7 @@
 | I want to... | Guide | Status |
 | --- | --- | --- |
 | Flash firmware onto a LoRa board | [How to flash a board](flash-a-board.md) | released; web flasher not yet tested on every board |
+| Set up a radio with the guide (PC and phone) | [How to set up a radio with the guide](set-up-a-radio.md) | working copy; browser-tested with a mock radio, not run on real radios |
 | Run a dedicated server (backbone, post office, dashboard) | [How to run a server](run-a-server.md) | released |
 | Build and run the tests | [How to build and test](build-and-test.md) | released |
 | Measure range, loss and power outdoors | [Field test](../FIELD-TEST.md) | procedure only; no results yet |

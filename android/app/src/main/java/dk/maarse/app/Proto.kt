@@ -110,6 +110,12 @@ object Cmd {
         u8(prec); u32(latE7.toLong()); u32(lonE7.toLong()); u8(if (tel) 1 else 0)
     }
     fun getSharing() = frame(0x23)
+    /** Wi-Fi of an ESP32 radio: the radio joins [ssid] and keeps a link to the server [peer] (host:port). It restarts when saved. */
+    fun setWifi(enabled: Boolean, ssid: String, password: String, peer: String, modem: Boolean = false) = frame(0x28) {
+        val s = ssid.toByteArray().take(32).toByteArray(); val p = password.toByteArray().take(64).toByteArray()
+        u8((if (enabled) 1 else 0) or (if (modem) 2 else 0)); u8(s.size); bytes(s); u8(p.size); bytes(p); bytes(peer.toByteArray().take(64).toByteArray())
+    }
+    fun getWifi() = frame(0x29)
     fun setName(name: String) = frame(0x24) { text(name) }
     fun getName() = frame(0x25)
     // Site of a fixed node: antenna height (0.1 m), gain (0.5 dB), power (filled in by the node), owner.
@@ -203,6 +209,8 @@ sealed class Ev {
     data class Trace(val req: Int, val dest: String, val path: List<Int>, val out: List<Int>, val back: List<Int>) : Ev()
     data class Neighbors(val part: Int, val last: Boolean, val items: List<Neighbor>) : Ev()
     data class Sharing(val prec: Int, val lat: Double, val lon: Double, val telemetry: Boolean) : Ev()
+    /** Wi-Fi of the radio. [state]: 0 off, 1 joining, 2 on the network, 3 linked to the server. */
+    data class Wifi(val enabled: Boolean, val modem: Boolean, val state: Int, val ip: String, val ssid: String, val peer: String) : Ev()
     data class Name(val name: String) : Ev()
     /** Which board the radio is (`maarse_crypto::ota::board`). */
     data class Board(val board: Int) : Ev()
@@ -300,6 +308,7 @@ fun decodeEvent(f: ByteArray): Ev {
             Neighbor(r.u16(o), f.copyOfRange(o + 2, o + 6).hex(), r.s8(o + 6), r.s16(o + 7), r.u32(o + 9), r.u16(o + 13))
         })
         0xa2 -> Ev.Sharing(r.u8(1), r.i32(2) / 1e7, r.i32(6) / 1e7, r.u8(10) != 0)
+        0xa6 -> { val n = r.u8(7); Ev.Wifi(r.u8(1) and 1 != 0, r.u8(1) and 2 != 0, r.u8(2), "${r.u8(3)}.${r.u8(4)}.${r.u8(5)}.${r.u8(6)}", r.txt(8, minOf(8 + n, f.size)), r.txt(8 + n)) }
         0xa3 -> nodeInfo(r.addr(1), r.u8(17), f.copyOfRange(minOf(18, f.size), f.size))
         0xa4 -> Ev.Name(r.txt(1))
         0xbb -> Ev.Site(r.u16(1), r.s8(3), r.s8(4), r.txt(5))

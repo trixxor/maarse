@@ -72,6 +72,7 @@ sealed interface Screen {
     data class Net(val page: NetPage) : Screen
     data object Welcome : Screen
     data object WelcomeAccount : Screen
+    data object WelcomeRadio : Screen
     /** Sensors (Nodes > Sensors): one sensor, the start page, the designer, a rule and the test-and-send page. */
     data class Sensor(val node: String) : Screen
     data object SensorStart : Screen
@@ -92,14 +93,14 @@ class Nav(start: Screen) {
     var tab by mutableStateOf(Tab.CHATS)
     var sheet by mutableStateOf(false)
     /** The first-start screens (no bar), until they are done. */
-    var welcome by mutableStateOf(start.takeIf { it == Screen.Welcome || it == Screen.WelcomeAccount })
+    var welcome by mutableStateOf(start.takeIf { it == Screen.Welcome || it == Screen.WelcomeAccount || it == Screen.WelcomeRadio })
     val top: Screen get() = welcome ?: stacks.getValue(tab).lastOrNull() ?: Screen.Home
     /** A MeshCore conversation is open on the Chats place: it is a screen without the bar. */
     val mcChatOpen: Boolean get() = welcome == null && tab == Tab.CHATS && stacks.getValue(tab).isEmpty() && McNav.open != null
     val canGoBack get() = mcChatOpen || stacks.getValue(tab).isNotEmpty() || tab != Tab.CHATS
     fun go(s: Screen) {
         when {
-            s == Screen.Welcome || s == Screen.WelcomeAccount -> welcome = s
+            s == Screen.Welcome || s == Screen.WelcomeAccount || s == Screen.WelcomeRadio -> welcome = s
             // Pages is a part of Nodes now.
             s == Screen.Net(NetPage.PAGES) -> { select(Tab.CONTACTS, reset = false); NodesNav.showPages() }
             else -> stacks.getValue(tab).add(s)
@@ -147,6 +148,7 @@ fun AppShell(nav: Nav) {
         val s = nav.top
         if (s == Screen.Welcome) Welcome(nav)
         else if (s == Screen.WelcomeAccount) WelcomeAccount(nav)
+        else if (s == Screen.WelcomeRadio) WelcomeRadio(nav)
         else {
             val mcChat = nav.mcChatOpen
             // A MeshCore node page (and the repeater screens) has its own back arrow: no place title, no bar.

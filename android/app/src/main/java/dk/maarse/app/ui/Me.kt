@@ -102,6 +102,13 @@ private val CHOICES = listOf(
     ModeChoice(Mode.REMOTE, Icons.Outlined.Computer, "My home computer", "Follow the maarse-host on your PC (on Wi-Fi or over VPN) with its access key."),
 )
 
+/** The same three ways, worded for the first start (docs/mockups/setup-wizard-v2.html). */
+private val FIRST_CHOICES = listOf(
+    ModeChoice(Mode.PHONE, Icons.Outlined.Smartphone, "On this phone", "Recommended. Må:rse runs here and uses the internet. A radio can be added any time."),
+    ModeChoice(Mode.BLE, Icons.Outlined.Router, "Through my radio", "A Må:rse radio and this phone work together over Bluetooth."),
+    ModeChoice(Mode.REMOTE, Icons.Outlined.Computer, "Follow my computer", "Shows what runs on a computer of yours."),
+)
+
 private val SERVER_CHOICE = ModeChoice(Mode.SERVER, Icons.Outlined.Dns, "Server on this phone",
     "An old phone on Wi-Fi and a charger as a backbone node and post office. Stops when Wi-Fi or power goes.")
 
@@ -127,7 +134,7 @@ private fun ModeCard(c: ModeChoice, on: Boolean, onClick: () -> Unit) {
 
 /** The connection choices, used by the sheet and the first-start guide. `advanced` adds the server mode. */
 @Composable
-fun ModeChooser(advanced: Boolean = false, onConnected: () -> Unit) {
+fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: () -> Unit) {
     val ctx = LocalContext.current
     val conn by Node.conn.collectAsState()
     // First start: the recommended choice; later: what is in use.
@@ -139,7 +146,7 @@ fun ModeChooser(advanced: Boolean = false, onConnected: () -> Unit) {
     var key by remember { mutableStateOf(Node.prefs.remoteKey) }
     var modem by remember { mutableStateOf(ModemBridge.enabled(ctx)) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        (if (advanced) CHOICES + SERVER_CHOICE else CHOICES).forEach { c -> ModeCard(c, mode == c.mode) { mode = c.mode } }
+        (if (first) FIRST_CHOICES else if (advanced) CHOICES + SERVER_CHOICE else CHOICES).forEach { c -> ModeCard(c, mode == c.mode) { mode = c.mode } }
         when (mode) {
             // The radio as a LoRa modem: one switch, or a way to choose the radio first.
             Mode.PHONE -> Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -425,7 +432,7 @@ fun Welcome(nav: Nav) {
     val title = listOf("Welcome to Må:rse", "What should we call you?", "How will you use Må:rse?")[step]
     val text = listOf(
         "With or without the internet. Må:rse uses the internet when it is there and radio when it is not.",
-        "This is what others see next to your address. You can change it later.",
+        "This is what others see next to your address. You need a name to continue. You can change it later.",
         "Most people choose the first one. You can change it any time.",
     )[step]
     fun finish() { Node.prefs.onboarded = true; nav.home() }
@@ -445,21 +452,34 @@ fun Welcome(nav: Nav) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (step) {
+            0 -> {
+                val ctx = LocalContext.current
+                Text("Language", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (listOf(dk.maarse.app.I18n.Lang("en", "English")) + dk.maarse.app.I18n.languages).forEach { l ->
+                        val on = dk.maarse.app.I18n.active == l.code
+                        androidx.compose.material3.Surface(Modifier.weight(1f).heightIn(min = 44.dp).clickable { dk.maarse.app.I18n.setChoice(ctx, l.code) }, shape = RoundedCornerShape(9.dp), color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant) {
+                            Box(contentAlignment = Alignment.Center) { androidx.compose.material3.Text(l.name, fontWeight = FontWeight.SemiBold, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+                        }
+                    }
+                }
+                Hint("Filled in from this device's language. You can change it later.")
+            }
             1 -> {
                 OutlinedTextField(
                     name, { name = it.take(24) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Your name") },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { step = 2 }),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { if (name.isNotBlank()) step = 2 }),
                 )
                 Hint("Anyone can pick any name, so it is a hint, not a proof.")
             }
-            2 -> ModeChooser(onConnected = {
+            2 -> ModeChooser(first = true, onConnected = {
                 sendNameWhenReady(name)
+                Node.prefs.personName = name.trim()
                 finish()
-                if (Node.prefs.mode == Mode.PHONE || Node.prefs.mode == Mode.REMOTE) nav.go(Screen.WelcomeAccount)
+                nav.go(if (Node.prefs.mode == Mode.PHONE || Node.prefs.mode == Mode.REMOTE) Screen.WelcomeAccount else Screen.WelcomeRadio)
             })
         }
-        if (step < 2) Button(onClick = { step++ }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (step == 0) "Get started" else "Continue") }
-        TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)) { Text("Skip for now") }
+        if (step < 2) Button(onClick = { step++ }, enabled = step != 1 || name.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (step == 0) "Get started" else "Continue") }
     }
 }
 
@@ -487,13 +507,46 @@ fun WelcomeAccount(nav: Nav) {
             AccountSection()
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { nav.home() }, modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp)) {
-            Text(if (account?.state == PersonState.NONE) "Later" else "Done")
+        Button(onClick = { nav.go(Screen.WelcomeRadio) }, modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp)) {
+            Text(if (account?.state == PersonState.NONE) "Later" else "Continue")
         }
         if (account?.state == PersonState.NONE) {
             Text("You can do this later under Settings → Account and devices. MeshCore needs an account.",
                 Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** Last step of the first start: is there a radio? Yes opens the radio guide (over Bluetooth); not now goes to the chats. */
+@Composable
+fun WelcomeRadio(nav: Nav) {
+    var yes by remember { mutableStateOf(true) }
+    var picking by remember { mutableStateOf(false) }
+    var radio by remember { mutableStateOf(Node.prefs.bleName) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Do you have a Må:rse radio?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ModeCard(ModeChoice(Mode.BLE, Icons.Outlined.Router, "Yes, set it up now", "Recommended. Switch it on. The guide finds it over Bluetooth and sets it up in a few steps."), yes) { yes = true }
+        ModeCard(ModeChoice(Mode.PHONE, Icons.Outlined.Smartphone, "Not now", "Start with chats. You can set up a radio later under Mesh › Radios."), !yes) { yes = false }
+        if (yes) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(radio?.let { "Radio: $it" } ?: "No radio chosen yet", Modifier.weight(1f))
+            TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (radio == null) "Choose radio" else "Change") }
+        }
+        Button(
+            onClick = {
+                if (yes) {
+                    // The guide talks to the radio as the node: connect to it over Bluetooth, then it opens (GuideRequest).
+                    Node.start(Mode.BLE)
+                    GuideRequest.pending = true
+                    nav.home(Tab.NETWORK)
+                } else nav.home()
+            },
+            enabled = !yes || radio != null, modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) { Text(if (yes) "Continue" else "Open Må:rse") }
+    }
+    if (picking) BlePicker { addr, name ->
+        picking = false
+        if (addr != null) { Node.prefs.bleAddress = addr; Node.prefs.bleName = name; radio = name }
     }
 }
 

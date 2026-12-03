@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text as RawText
 import androidx.compose.material3.TextButton
+import dk.maarse.app.Cmd
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -514,6 +515,20 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit) {
             if (r.start()) { recording = r; recSecs = 0 } else error = "The microphone could not be opened"
         }
         val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) startRec() else error = "Voice messages need the microphone" }
+        // In a channel without a name of your own, others see you as "Unnamed": offer to add one right here.
+        val myName = Node.me.collectAsState().value?.name.orEmpty()
+        var nudgeOff by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (!ownAccount && conv.startsWith("ch:") && me != null && myName.isBlank() && !nudgeOff) {
+            var nm by remember { mutableStateOf("") }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Others see you without a name. Add your name so they know who you are.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(nm, { nm = it.take(24) }, Modifier.weight(1f), singleLine = true, label = { Text("Your name") })
+                    TextButton(onClick = { if (nm.isNotBlank()) { Node.send(Cmd.setName(nm.trim())); Node.send(Cmd.getName()); Node.send(Cmd.announce()) } }, enabled = nm.isNotBlank()) { Text("Save name") }
+                    TextButton(onClick = { nudgeOff = true }) { Text("Not now") }
+                }
+            }
+        }
         if (ownAccount) Text(
             "This is your own account: it shows messages written on your other devices. To answer, use the device you want to write on.",
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).navigationBarsPadding(),

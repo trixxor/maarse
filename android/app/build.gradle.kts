@@ -69,6 +69,14 @@ val copyLanguages by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18n"))
 tasks.named("preBuild") { dependsOn(copyLanguages) }
 
+// The simplified borders of the Danish regions (shared with the web client) go into the app as assets/regions.
+val copyRegions by tasks.registering(Copy::class) {
+    from(File(rootProject.projectDir.parentFile, "maarse-client")) { include("regions-dk.json") }
+    into(layout.buildDirectory.dir("generated/regions/regions"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/regions"))
+tasks.named("preBuild") { dependsOn(copyRegions) }
+
 // The map's styles, fonts and symbols (shared with the web client) go into the app as assets/map.
 val copyMapFiles by tasks.registering(Copy::class) {
     from(File(rootProject.projectDir.parentFile, "maarse-client/map")) { include("style-*.json", "fonts/**", "sprite/**", "LICENSE-*") }

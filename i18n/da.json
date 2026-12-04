@@ -4318,6 +4318,11 @@
     "Send large files quickly over radio": "Sende store filer hurtigt over radio",
     "My radio": "Min radio",
     "Messages and sound": "Beskeder og lyd",
-    "Role, frequency and regions": "Rolle, frekvens og regioner"
+    "Role, frequency and regions": "Rolle, frekvens og regioner",
+    "This radio": "Denne radio",
+    "Antenna height and gain, for a fixed node": "Antennehøjde og forstærkning, for en fast node",
+    "Radio settings": "Radioindstillinger",
+    "Radio settings and role": "Radioindstillinger og rolle",
+    "Do not raise the transmit power above what your country allows, and do not leave the default band unless you know the rules. A wrong value can break the law and heat the radio.": "Hæv ikke sendeeffekten over det, dit land tillader, og forlad ikke standardbåndet, medmindre du kender reglerne. En forkert værdi kan bryde loven og varme radioen op."
   }
 }

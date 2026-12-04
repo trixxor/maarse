@@ -1957,6 +1957,23 @@ function uiDialog({ title, text, more, safe, ok = "OK", cancel = "Cancel", input
     sc.append(d); document.body.append(sc); (inp || (safe && cb) || okb).focus();
   });
 }
+// The one way to change a value: a row shows the value, a tap opens this dialog, Save is inside it (the phone app shows a sheet).
+function editDialog(title, ...content) {
+  const sc = el("div", { className: "scrim", style: "z-index:90", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true", "aria-label": title });
+  const close = () => { sc.remove(); document.removeEventListener("keydown", key, true); };
+  const key = e => { if (e.key === "Escape" && !document.querySelector(".scrim[style*='z-index:95']")) { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", key, true);
+  sc.onclick = e => { if (e.target === sc) close(); };
+  const x = el("button", { textContent: "Close", type: "button" }); x.onclick = close;
+  d.append(el("h3", { textContent: title }), ...content, el("div", { className: "row", style: "margin-top:12px" }, x));
+  sc.append(d); document.body.append(sc);
+  return close;
+}
+// A row with a name, its value and a Change-by-tapping behaviour.
+function valueRow(name, value, onTap) {
+  const b = el("button", { className: "ghost", type: "button", style: "display:flex;justify-content:space-between;gap:12px;width:100%;min-height:48px;text-align:left;align-items:center" }, el("b", { textContent: name }), el("span", { className: "muted", textContent: value + " ›" }));
+  b.onclick = onTap; return b;
+}
 const askConfirm = (text, ok = "Continue", danger = false) => uiDialog({ text, ok, danger });
 const askText = (title, value = "") => uiDialog({ title, input: title, value, ok: "Save" });
 const tell = text => uiDialog({ text, cancel: null });
@@ -4302,7 +4319,7 @@ function renderRadio(box) {
   const w = document.createElement("div");
   w.innerHTML = `<div class="warn"><b>Important:</b> all nodes in a network must use the same frequency, bandwidth, spreading factor
     and coding rate. Otherwise they cannot hear each other. Duty cycle is the legal airtime; in the EU it is 10 % at 869.4–869.65 MHz
-    and otherwise typically 1 %.</div>`;
+    and otherwise typically 1 %. Do not raise the transmit power above what your country allows.</div>`;
   const f = document.createElement("div"); f.className = "form";
   const row = (label, el) => { const l = document.createElement("label"); l.textContent = label; f.append(l, el); return el; };
   const preset = row("Preset", document.createElement("select"));
@@ -4353,7 +4370,8 @@ function renderRadio(box) {
   };
   f.append(document.createElement("span"), saveRole);
   w.appendChild(f);
-  box.appendChild(w);
+  const summary = (c.freq / 1e6).toFixed(3) + " MHz · SF" + c.sf + " · " + (c.bw / 1000) + " kHz · " + c.power + " dBm";
+  box.appendChild(valueRow("Radio settings and role", summary, () => editDialog("Radio settings and role", w)));
   if (!state.target && state.wifi) renderWifi(box);
 }
 
@@ -4564,7 +4582,7 @@ function renderRegions(box) {
     transport?.send(Cmd.setRegions(cb.checked, names));
   };
   w.append(inp, lbl, b);
-  box.appendChild(w);
+  box.appendChild(valueRow("Regions", state.regions?.names ? state.regions.names.split(",").join(", ") : "Everything", () => editDialog("Regions", w)));
 }
 
 // ---------- diagnostics: trace route, neighbours, noise floor, sharing ----------

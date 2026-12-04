@@ -22,6 +22,10 @@ Open the node, then **Manage**. Nothing is asked by itself, because every reques
 
 The administrator list can only be changed at the node itself (USB or Bluetooth), so an administrator cannot lock the owner out. A maarse-host as a node answers that its settings are changed on the host.
 
+## How a value is changed
+
+Every setting that can do harm if wrong is changed the same way: a row shows the value, tapping it opens a **sheet** on the phone or a **dialog** on the PC, you change it there and press Save, and a warning in plain words sits above the fields when a wrong value can break the law or the radio (radio settings: transmit power and band). This is used for the role, regions and site on the radio page and for the radio settings of a repeater you manage. Other pages still edit in place.
+
 ## Change the regions on several repeaters at once
 
 Advanced > Tools > **Change several repeaters** (PC web client: Settings > Change several repeaters). Search and tick up to 10 repeaters, type the new regions and press the button. The repeaters are changed **one at a time**, each with its own status: Waiting, Sending, Changed, or a reason. A repeater that does not answer within 30 seconds is marked "No answer" and **nothing is queued** for it: when it can be reached, run the change again for that one. You must be an administrator of every repeater picked. Only regions can be changed this way for now; radio settings keep their trial-and-confirm flow on each repeater.

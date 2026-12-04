@@ -135,6 +135,17 @@ internal fun NodeSection(radioPart: Boolean = false) {
     val sharing by Node.sharing.collectAsState()
     val radio by Node.radio.collectAsState()
     val conn by Node.conn.collectAsState()
+    // The radio page changes values in a sheet: tap a row, change, save.
+    var edit by remember { mutableStateOf<String?>(null) }
+
+    if (radioPart) {
+        GroupTitle("This radio")
+        Group {
+            GroupRow("Role", roleSummary()) { edit = "role" }
+            GroupRow("Regions", regions?.names?.takeIf { it.isNotBlank() } ?: "Everything") { edit = "regions" }
+            GroupRow("Site", "Antenna height and gain, for a fixed node", last = true) { edit = "site" }
+        }
+    }
 
     if (!radioPart) {
     GroupTitle("Your name")
@@ -151,8 +162,7 @@ internal fun NodeSection(radioPart: Boolean = false) {
     }
 
     if (radioPart) {
-    GroupTitle("Role — how this node helps others")
-    Card2 {
+    if (edit == "role") EditSheet("Role — how this node helps others", { edit = null }) {
         when (conn.mode) {
             Mode.BLE -> {
                 val role = stats[7]
@@ -216,8 +226,7 @@ internal fun NodeSection(radioPart: Boolean = false) {
         Mode.REMOTE -> true
     }
     if (radioPart && fixedNode) {
-    GroupTitle("Site — for a fixed node")
-    Card2 { SiteCard() }
+    if (edit == "site") EditSheet("Site — for a fixed node", { edit = null }) { SiteCard() }
     }
 
     if (!radioPart) {
@@ -272,14 +281,13 @@ internal fun NodeSection(radioPart: Boolean = false) {
     if (radioPart) {
     AdminSection()
     BleSection()
-    GroupTitle("Regions")
-    Card2 {
+    if (edit == "regions") EditSheet("Regions", { edit = null }) {
         var reg by remember(regions) { mutableStateOf(regions?.names ?: "") }
         Text("Channel messages marked with a region (e.g. #help@nordjylland) only travel where nodes have that region. Leave empty to get everything.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(reg, { reg = it }, Modifier.weight(1f), label = { Text("e.g. dk, nordjylland") }, singleLine = true)
-            TextButton(onClick = { Node.send(Cmd.setRegions(regions?.strict ?: false, reg.trim())); Node.send(Cmd.getRegions()) }) { Text("Save") }
+            TextButton(onClick = { Node.send(Cmd.setRegions(regions?.strict ?: false, reg.trim())); Node.send(Cmd.getRegions()); edit = null }) { Text("Save") }
         }
     }
 

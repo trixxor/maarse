@@ -159,6 +159,7 @@ private fun RadioPart(addr: String) {
     var bw by remember(c) { mutableStateOf(c?.let { (it.bw / 1000.0).toString().removeSuffix(".0") } ?: "") }
     var power by remember(c) { mutableStateOf(c?.power?.toString() ?: "") }
     var ask by remember { mutableStateOf<RadioCfg?>(null) }
+    var editing by remember { mutableStateOf(false) }
     val t = trial?.takeIf { it.target == addr }
 
     if (t != null) TrialCard(t)
@@ -170,6 +171,12 @@ private fun RadioPart(addr: String) {
         }
         Text("All Må:rse radios in a network must use the same frequency, bandwidth and spreading factor, or they cannot hear each other. " +
             "A change here is only a trial until you confirm it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        GroupRow("Radio settings", "%.3f MHz · SF%d · %.1f kHz · %d dBm".format(c.freq / 1e6, c.sf, c.bw / 1e3, c.power), last = true) { editing = true }
+    }
+    if (editing && c != null) EditSheet(
+        "Radio settings", { editing = false },
+        warning = "Do not raise the transmit power above what your country allows, and do not leave the default band unless you know the rules. A wrong value can break the law and heat the radio.",
+    ) {
         PRESETS.forEach { (name, p) ->
             TextButton(onClick = { freq = "%.3f".format(p.freq / 1e6); sf = p.sf.toString(); bw = (p.bw / 1000).toString(); power = p.power.toString() }) { Text(name) }
         }
@@ -179,7 +186,7 @@ private fun RadioPart(addr: String) {
         OutlinedTextField(power, { power = it }, Modifier.fillMaxWidth(), label = { Text("Transmit power (dBm)") }, singleLine = true)
         Button(onClick = {
             val f = freq.toDoubleOrNull(); val s = sf.toIntOrNull(); val b = bw.toDoubleOrNull(); val p = power.toIntOrNull()
-            if (f != null && s != null && b != null && p != null) ask = c.copy(freq = Math.round(f * 1e6), sf = s, bw = Math.round(b * 1000), power = p)
+            if (f != null && s != null && b != null && p != null && c != null) { editing = false; ask = c.copy(freq = Math.round(f * 1e6), sf = s, bw = Math.round(b * 1000), power = p) }
         }, Modifier.heightIn(min = 48.dp)) { Text("Try on the node") }
     }
     ask?.let { cfg ->

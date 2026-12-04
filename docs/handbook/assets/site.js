@@ -31,7 +31,7 @@
     ["meshcore.html", "MeshCore", "Features", "gateway bridge access identity"],
     ["apps.html", "Apps and clients", "Features", "android web client pwa windows tray service languages"],
     ["operations.html", "Operations and diagnostics", "Features", "firmware update ping crawl dht check range test status mqtt home assistant"],
-    ["simulation.html", "Simulation results", "Evidence", "sim denmark mesh lab numbers airtime delivered carry mail trunks"],
+    ["simulation.html", "Simulation results", "Evidence", "sim denmark numbers airtime delivered carry mail trunks"],
     ["status.html", "What works today", "Evidence", "status released working copy simulated bench field verification"],
     ["decisions.html", "Decisions", "Evidence", "adr rejected shelved measured ota load control"],
     ["glossary.html", "Glossary", "Evidence", "lora sf airtime duty cycle hop flood path dht announce"]

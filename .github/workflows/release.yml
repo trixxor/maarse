@@ -158,7 +158,6 @@ jobs:
           cp maarse-client/flash.html site/index.html
           cp maarse-client/icon.svg site/
           cp docs/site/*.html site/   # docs pages, e.g. pages.html (how maarse:// pages work)
-          cp -r docs/simulator site/simulator   # the network simulator, in the browser (no server needed)
           cp -r docs/denmark site/denmark       # the Denmark simulator (the real routing code as WebAssembly)
           cp maarse-client/index.html site/denmark/client.html   # its phones run the current web client
           # Languages: the flasher and the Denmark simulator's phones translate with the same files.

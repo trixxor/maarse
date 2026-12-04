@@ -4,7 +4,7 @@
 
 ![Status: prototype](https://img.shields.io/badge/status-prototype-orange) ![Rust, no heap](https://img.shields.io/badge/firmware-Rust%2C%20no%20heap-blue) ![Licence MIT or Apache-2.0](https://img.shields.io/badge/licence-MIT%20%2F%20Apache--2.0-green)
 
-[Documentation](docs/index.md) · [Technical guide](docs/GUIDE.md) · [Full comparison](compare.md) · [Mesh Lab simulator](https://trixxor.github.io/maarse/simulator/) · [Denmark simulator](https://trixxor.github.io/maarse/denmark/)
+[Documentation](docs/index.md) · [Technical guide](docs/GUIDE.md) · [Full comparison](compare.md) · [Denmark simulator](https://trixxor.github.io/maarse/denmark/)
 
 ## What is Må:rse?
 
@@ -56,7 +56,7 @@ Må:rse can also bridge a Heltec V4 as a [MeshCore gateway](firmware/meshcore-ga
 - **Host and DHT.** A PC, a Raspberry Pi or an ESP32 on Wi-Fi joins its radio area to the backbone.
 - **Duty cycle enforced.** 869.525 MHz in the EU band, with listen-before-talk.
 
-The design is tested in a [simulator of a national network](docs/denmark/README.md) that runs the real routing code: 96 % of messages arrive nationally, and 98 % of a traveller's mail reaches Bornholm with the internet down. Every claim above can be replayed in the [Mesh Lab](https://trixxor.github.io/maarse/simulator/), which also shows where the other designs win.
+The design is tested in a [simulator of a national network](docs/denmark/README.md) that runs the real routing code: 96 % of messages arrive nationally, and 98 % of a traveller's mail reaches Bornholm with the internet down.
 
 ## How far can a message go?
 

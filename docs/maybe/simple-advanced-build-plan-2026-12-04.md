@@ -110,3 +110,14 @@ Built in the working copy, not committed, not released:
 ## Order
 
 A, then B (first start and My devices depend on it), then C and D (host) in parallel with E and F (screens).
+
+## Status (2026-12-05)
+
+Built since the first round (committed locally, not pushed): observer (default on, open collecting, unverified marking, daily address
+hash, `--no-observe`; ADR 0018; nj01 runs it with `--observe-open`), batch change of regions on up to 10 repeaters one at a time with
+refusal when there is no answer (Android Tools, PC web Settings), first-start steps "what you can and cannot do" and "Help the network",
+settings register (`tools/settings_register.py`), and the Advanced regrouping into **My radio** (name and position, role, frequency and
+regions, firmware), **Internet and sharing**, **Messages and sound** and **Tools** on both Android and the PC client.
+
+**Not done:** the one editing pattern (tap a row, change in a sheet or dialog, power warning above the Denmark preset) is not built;
+pages keep their existing editors. Not tried on a real phone or from a second PC. No ordinary-host report has been seen on nj01 yet.

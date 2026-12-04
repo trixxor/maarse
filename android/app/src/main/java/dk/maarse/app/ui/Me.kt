@@ -361,7 +361,7 @@ private fun MeSimple(nav: Nav) {
         }
         GroupTitle("My devices")
         Group { GroupRow("Phone, computer and radio", "Link another device, or remove one", last = true, leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) } }
-        GroupTitle("Notifications")
+        GroupTitle("Messages and sound")
         Group { GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) } }
         Hint("Need more control? Choose Advanced in the ⋮ menu at the top.")
         Hint("Må:rse " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
@@ -416,14 +416,18 @@ fun MeScreen(nav: Nav) {
                 PersonState.AWAITING -> "Waiting to be linked"
                 else -> "One address for your phone, PC and more"
             }, leading = { RowIcon(Icons.Outlined.Person) }) { nav.go(Screen.Page(MePage.ACCOUNT)) }
-            GroupRow("How this phone connects", connectionSummary(), leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
+            GroupRow("How this phone connects", connectionSummary(), last = !hostPage, leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
+            if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", last = true, leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
+        }
+
+        GroupTitle("My radio")
+        Group {
             GroupRow("Name and position", when {
                 sharing == null -> "What your announces share"
                 sharing!!.prec == 0 -> "Position not shared"
                 else -> tr("Position shared: {0}", tr(PRECISION.getOrElse(sharing!!.prec) { "" }).lowercase())
             }, leading = { RowIcon(Icons.Outlined.PinDrop) }) { nav.go(Screen.Page(MePage.NODE)) }
-            if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
-            GroupRow("Role and regions", roleSummary(), leading = { RowIcon(Icons.Outlined.Tune) }) { nav.go(Screen.Page(MePage.RADIO)) }
+            GroupRow("Role, frequency and regions", roleSummary(), leading = { RowIcon(Icons.Outlined.Tune) }) { nav.go(Screen.Page(MePage.RADIO)) }
             GroupRow("Firmware", "Update your radios over USB, Bluetooth or Wi-Fi", last = true, leading = { RowIcon(Icons.Outlined.Memory) }) { nav.go(Screen.Page(MePage.FIRMWARE)) }
         }
 

@@ -4315,6 +4315,9 @@
     "Reach people far away through the net": "Nå folk langt væk gennem nettet",
     "See nodes and coverage on a map": "Se noder og dækning på et kort",
     "Reach someone who is out of range of every radio and has no internet": "Nå én, der er uden for rækkevidde af alle radioer og uden internet",
-    "Send large files quickly over radio": "Sende store filer hurtigt over radio"
+    "Send large files quickly over radio": "Sende store filer hurtigt over radio",
+    "My radio": "Min radio",
+    "Messages and sound": "Beskeder og lyd",
+    "Role, frequency and regions": "Rolle, frekvens og regioner"
   }
 }

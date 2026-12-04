@@ -4337,6 +4337,10 @@
     "e.g. index.mu": "fx index.mu",
     "No page files yet.": "Ingen sidefiler endnu.",
     "Page (.mu)": "Side (.mu)",
-    "Pages others can open from this phone (repeater or anchor only)": "Sider andre kan åbne fra denne telefon (kun repeater eller anchor)"
+    "Pages others can open from this phone (repeater or anchor only)": "Sider andre kan åbne fra denne telefon (kun repeater eller anchor)",
+    "A Wi-Fi radio that reaches MeshCore for this computer": "En Wi-Fi-radio, der giver denne computer adgang til MeshCore",
+    "Name and port": "Navn og port",
+    "Pair the gateway": "Par gatewayen",
+    "Make a pairing code": "Lav en parringskode"
   }
 }

@@ -1223,10 +1223,6 @@ pub fn run(cli: Vec<String>) {
     }
     #[cfg(not(target_os = "android"))]
     if let Some(address) = cfg.meshcore_gateway {
-        if !server_mode() {
-            eprintln!("--meshcore-gateway requires maarse-server");
-            std::process::exit(2);
-        }
         if let Err(err) = meshcore_gateway::spawn(address, cfg.meshcore_worker, &cfg.data_dir) {
             eprintln!("MeshCore gateway: {err}");
             std::process::exit(2);

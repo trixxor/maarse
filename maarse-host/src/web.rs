@@ -778,6 +778,34 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
         ),
         // Approved devices (clients.rs): the list, a pairing code for a new one, removing one.
         ("GET", "/api/clients") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::clients::list_json()),
+        // The MeshCore gateway of this host (Settings > MeshCore gateway): a Wi-Fi radio that reaches MeshCore for us.
+        ("GET", "/api/meshcore/gateway") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::meshcore_gateway::config_json(data_dir).to_string()),
+        ("GET", "/api/meshcore/gateway/status") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::meshcore_gateway::status().to_string()),
+        ("POST", "/api/meshcore/gateway/pairing") => match crate::meshcore_gateway::create_pairing(data_dir) {
+            Ok((code, expires)) => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &serde_json::json!({"code": code, "expires": expires}).to_string()),
+            Err(error) => reply(&mut stream, "400 Bad Request", "application/json; charset=utf-8", &serde_json::json!({"error": error}).to_string()),
+        },
+        ("POST", "/api/meshcore/gateway/token") => match crate::meshcore_gateway::create_token(data_dir) {
+            Ok(token) => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &serde_json::json!({"token": token}).to_string()),
+            Err(error) => reply(&mut stream, "500 Internal Server Error", "application/json; charset=utf-8", &serde_json::json!({"error": error}).to_string()),
+        },
+        ("POST", "/api/meshcore/gateway") => {
+            let body = match request_body(&mut stream, &mut req, head_end, 64 * 1024, HTTP_TIMEOUT) {
+                Ok(body) => body,
+                Err(error) => return reply(&mut stream, "400 Bad Request", "application/json; charset=utf-8", &serde_json::json!({"error": error}).to_string()),
+            };
+            let Ok(update) = serde_json::from_slice::<serde_json::Value>(body) else {
+                return reply(&mut stream, "400 Bad Request", "application/json; charset=utf-8", "{\"error\":\"Send the gateway settings as JSON.\"}");
+            };
+            match crate::meshcore_gateway::save_config(data_dir, &update) {
+                Ok(()) => {
+                    reply(&mut stream, "200 OK", "text/plain; charset=utf-8", "Saved. Restarting ...");
+                    thread::sleep(Duration::from_millis(400));
+                    crate::settings::restart();
+                }
+                Err(error) => reply(&mut stream, "400 Bad Request", "application/json; charset=utf-8", &serde_json::json!({"error": error}).to_string()),
+            }
+        }
         // This host's page files (Settings > Share pages). A client-role node does not share them: see /api/pages/status.
         ("GET", "/api/pages/status") => {
             let name = ["unknown", "sharing", "needs_role", "off"][crate::node::pages_state().min(3) as usize];

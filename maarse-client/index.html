@@ -1415,6 +1415,7 @@
         <h3 class="grp adv">Tools</h3>
         <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
         <button class="si adv" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
+        <button class="si adv" id="btn-mcgw" data-view="mcgateway" disabled title="A Wi-Fi radio that reaches MeshCore for this computer"><svg class="i"><use href="#i-radio"/></svg><span>MeshCore gateway</span></button>
         <button class="si adv" id="btn-sharepages" data-view="sharepages" disabled title="Pages this computer shares with the network (only as repeater or anchor)"><svg class="i"><use href="#i-globe"/></svg><span>Share pages</span></button>
         <button class="si adv" id="btn-batch" data-view="batch" disabled title="One setting on up to 10 repeaters, one at a time"><svg class="i"><use href="#i-status"/></svg><span>Change several repeaters</span></button>
         <button class="si adv" id="btn-traffic" data-view="traffic" disabled title="Every packet in and out, with the reason for each choice"><svg class="i"><use href="#i-status"/></svg><span>Traffic and debugging<small>Which way packets go, and why</small></span></button>
@@ -2332,6 +2333,7 @@ function renderChatInner() {
   if (state.view === "traffic") return renderTraffic(box);
   if (state.view === "batch") return renderBatch(box);
   if (state.view === "sharepages") return renderSharePages(box);
+  if (state.view === "mcgateway") return renderMcGateway(box);
   renderChatTools();
   if (renderSecurityView(box)) return;
   if (!key) { box.appendChild(EMPTY_EL); return; }
@@ -2492,6 +2494,7 @@ function setConnected(on, name) {
   $("btn-traffic").disabled = !(on && transport instanceof WsTransport);
   $("btn-batch").disabled = !on;
   $("btn-sharepages").disabled = !(on && transport instanceof WsTransport);
+  $("btn-mcgw").disabled = !(on && transport instanceof WsTransport);
   if (on && transport instanceof WsTransport) hostUpdateCheck(); else $("host-update").hidden = true;
   if (!$("btn-service").disabled && store.get("openServiceOnConnect", false)) { store.set("openServiceOnConnect", false); $("btn-service").click(); }
   $("btn-disconnect").hidden = !on;
@@ -11443,6 +11446,52 @@ function trUpdate() {
     if (TR.tab === "links") trLinksAndContacts(body); else trWaiting(body);
   }
 }
+// ---- MeshCore gateway: a Heltec V4 on Wi-Fi that connects out to this computer and gives it a MeshCore radio ----
+const GW = { cfg: null, status: null, err: "", code: null, token: null, timer: 0 };
+async function gwCall(method, path, body) {
+  const { base, headers } = hsBase();
+  const r = await fetch(`${base}${path}`, { method, headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" }, body, cache: "no-store" });
+  const text = await r.text();
+  if (!r.ok) { let m = text; try { m = JSON.parse(text).error || text; } catch {} throw new Error(m); }
+  try { return JSON.parse(text); } catch { return text; }
+}
+async function gwLoad() {
+  try { GW.cfg = await gwCall("GET", "/api/meshcore/gateway"); GW.status = await gwCall("GET", "/api/meshcore/gateway/status"); GW.err = ""; }
+  catch (e) { GW.err = "Could not read the gateway: " + e.message; }
+  if (state.view === "mcgateway") renderChat();
+}
+function renderMcGateway(box) {
+  $("chat-title").textContent = t("MeshCore gateway");
+  $("chat-sub").textContent = t("A Wi-Fi radio that reaches MeshCore for this computer");
+  const wrap = el("div", { className: "secure" });
+  box.append(wrap);
+  clearInterval(GW.timer); GW.timer = setInterval(() => { if (state.view === "mcgateway") gwLoad(); else clearInterval(GW.timer); }, 5000);
+  if (!GW.cfg && !GW.err) gwLoad();
+  wrap.append(el("p", { className: "hint", textContent: "A MeshCore gateway is a Heltec V4 flashed with the gateway firmware. It joins your Wi-Fi, connects out to this computer over TLS and gives it a MeshCore radio, as on the public backbone. This computer must be reachable by the gateway (same network, or a forwarded port)." }));
+  if (GW.err) wrap.append(el("p", { className: "wz-live bad", textContent: GW.err }));
+  const st = GW.status, c = GW.cfg;
+  if (st) {
+    const lines = [st.enabled ? "Listening on " + st.address : "Not switched on yet: fill in the name and port below and save.",
+      st.gatewayConnected ? "The gateway is connected." : (st.enabled ? "Waiting for the gateway." : ""),
+      st.enabled ? (st.workerInstalled ? (st.workerConnected ? "The MeshCore radio worker is running." : "The MeshCore radio worker is starting.") : "The MeshCore radio worker (meshcore-host) is not installed on this computer, so the gateway is turned away. See the how-to.") : ""].filter(Boolean);
+    wrap.append(el("div", { className: "row" + (st.enabled && st.gatewayConnected && st.workerConnected ? "" : " bad"), style: "flex-direction:column;align-items:flex-start" }, ...lines.map(x => el("span", { textContent: x }))));
+  }
+  if (c) {
+    const host = el("input", { value: c.host || "", placeholder: "Name the gateway uses, e.g. mypc.example.org", "aria-label": "Name" });
+    const listen = el("input", { value: c.listen || "0.0.0.0:4343", "aria-label": "Listen address" });
+    const save = el("button", { className: "primary", textContent: "Save and restart", type: "button" });
+    const msg = el("p", { className: "hint", textContent: c.overriddenByCommandLine ? "This was set on the command line; saving here changes settings.txt." : "" });
+    save.onclick = async () => { try { await gwCall("POST", "/api/meshcore/gateway", JSON.stringify({ host: host.value, listen: listen.value })); msg.textContent = "Saved. The host restarts."; setTimeout(() => { GW.cfg = null; gwLoad(); }, 6000); } catch (e) { msg.textContent = "Not saved: " + e.message; } };
+    wrap.append(el("h3", { textContent: "Name and port" }), host, listen, save, msg);
+    if (st?.enabled) {
+      const pair = el("button", { textContent: "Make a pairing code", type: "button" });
+      const out = el("p", { className: "hint", style: "word-break:break-all", textContent: GW.code ? "Pairing code (valid 10 minutes, used once): " + GW.code : "" });
+      pair.onclick = async () => { try { const r = await gwCall("POST", "/api/meshcore/gateway/pairing"); GW.code = r.code; out.textContent = "Pairing code (valid 10 minutes, used once): " + r.code; } catch (e) { out.textContent = "No code: " + e.message; } };
+      wrap.append(el("h3", { textContent: "Pair the gateway" }), el("p", { className: "hint", textContent: "Paste the code into the gateway's setup page, under Backbone connection > Pairing code." }), pair, out);
+    }
+  }
+}
+
 // ---- Share pages: the page files of this host. Only a repeater, relay or anchor shares them; a client does not. ----
 const SP = { status: null, files: null, err: "", loading: false };
 async function spCall(method, path, body) {
@@ -11873,7 +11922,7 @@ Object.assign(state, { tab: "chats", activity: [], airHist: [], nodeSel: null, c
 var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "chats", newprivate: "chats", joininvite: "chats",
   map: "map", node: "nodes", announces: "nodes", mcnodes: "nodes", sensors: "nodes", pages: "nodes",
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
-  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings",
+  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings", mcgateway: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
   notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];

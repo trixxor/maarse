@@ -1,5 +1,6 @@
 package dk.maarse.app
 
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -1069,11 +1070,14 @@ object Node : LinkListener {
      * A call to the host's HTTP API (the phone's own node, or the computer it follows). Runs on a worker thread;
      * [done] gets the status code (-1 for no answer) and the body.
      */
-    fun hostCall(method: String, path: String, done: (Int, String) -> Unit) {
+    fun hostCall(method: String, path: String, done: (Int, String) -> Unit) = hostCall(method, path, null, done)
+
+    /** The same with a text body (PUT of a page file). */
+    fun hostCall(method: String, path: String, text: String?, done: (Int, String) -> Unit) {
         val (base, key) = hostBase() ?: return done(-1, "No host to ask")
         Thread {
             try {
-                val body = if (method == "POST") okhttp3.RequestBody.create(null, ByteArray(0)) else null
+                val body = if (text != null) okhttp3.RequestBody.create("text/plain; charset=utf-8".toMediaTypeOrNull(), text.toByteArray()) else if (method == "POST" || method == "PUT") okhttp3.RequestBody.create(null, ByteArray(0)) else null
                 val req = okhttp3.Request.Builder().url(base + path).method(method, body)
                     .apply { if (key.isNotEmpty()) header("Authorization", "Bearer $key") }.build()
                 http.newCall(req).execute().use { r -> done(r.code, r.body?.string().orEmpty()) }

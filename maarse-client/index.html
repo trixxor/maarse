@@ -1415,6 +1415,7 @@
         <h3 class="grp adv">Tools</h3>
         <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
         <button class="si adv" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
+        <button class="si adv" id="btn-sharepages" data-view="sharepages" disabled title="Pages this computer shares with the network (only as repeater or anchor)"><svg class="i"><use href="#i-globe"/></svg><span>Share pages</span></button>
         <button class="si adv" id="btn-batch" data-view="batch" disabled title="One setting on up to 10 repeaters, one at a time"><svg class="i"><use href="#i-status"/></svg><span>Change several repeaters</span></button>
         <button class="si adv" id="btn-traffic" data-view="traffic" disabled title="Every packet in and out, with the reason for each choice"><svg class="i"><use href="#i-status"/></svg><span>Traffic and debugging<small>Which way packets go, and why</small></span></button>
         <h3 class="grp mc adv">MeshCore</h3>
@@ -2330,6 +2331,7 @@ function renderChatInner() {
   if (state.view === "service") return renderService(box);
   if (state.view === "traffic") return renderTraffic(box);
   if (state.view === "batch") return renderBatch(box);
+  if (state.view === "sharepages") return renderSharePages(box);
   renderChatTools();
   if (renderSecurityView(box)) return;
   if (!key) { box.appendChild(EMPTY_EL); return; }
@@ -2489,6 +2491,7 @@ function setConnected(on, name) {
   $("btn-service").disabled = !(on && transport instanceof WsTransport);
   $("btn-traffic").disabled = !(on && transport instanceof WsTransport);
   $("btn-batch").disabled = !on;
+  $("btn-sharepages").disabled = !(on && transport instanceof WsTransport);
   if (on && transport instanceof WsTransport) hostUpdateCheck(); else $("host-update").hidden = true;
   if (!$("btn-service").disabled && store.get("openServiceOnConnect", false)) { store.set("openServiceOnConnect", false); $("btn-service").click(); }
   $("btn-disconnect").hidden = !on;
@@ -11440,6 +11443,56 @@ function trUpdate() {
     if (TR.tab === "links") trLinksAndContacts(body); else trWaiting(body);
   }
 }
+// ---- Share pages: the page files of this host. Only a repeater, relay or anchor shares them; a client does not. ----
+const SP = { status: null, files: null, err: "", loading: false };
+async function spCall(method, path, body) {
+  const { base, headers } = hsBase();
+  const r = await fetch(`${base}${path}`, { method, headers: body === undefined ? headers : { ...headers, "Content-Type": "text/plain" }, body, cache: "no-store" });
+  if (!r.ok) throw new Error(await r.text());
+  return r;
+}
+async function spLoad() {
+  SP.loading = true; SP.err = "";
+  try { SP.status = await (await spCall("GET", "/api/pages/status")).json(); SP.files = (await (await spCall("GET", "/api/pages/files")).json()).files || []; }
+  catch (e) { SP.err = "Could not read the pages: " + e.message; }
+  SP.loading = false; if (state.view === "sharepages") renderChat();
+}
+function spEdit(path) {
+  const ta = el("textarea", { style: "width:100%;min-height:260px;font-family:monospace", "aria-label": path, spellcheck: false });
+  const msg = el("p", { className: "hint", textContent: "" });
+  const save = el("button", { className: "primary", textContent: "Save", type: "button" });
+  const close = editDialog(path, ta, msg, el("div", { className: "row" }, save));
+  spCall("GET", "/api/pages/file?path=" + encodeURIComponent(path)).then(r => r.text()).then(t => { ta.value = t; }, () => { ta.value = ""; });
+  save.onclick = async () => { try { await spCall("PUT", "/api/pages/file?path=" + encodeURIComponent(path), ta.value); close(); spLoad(); } catch (e) { msg.textContent = "Not saved: " + e.message; } };
+}
+function renderSharePages(box) {
+  $("chat-title").textContent = t("Share pages");
+  $("chat-sub").textContent = t("Pages this computer shares with the network");
+  const wrap = el("div", { className: "secure" });
+  box.append(wrap);
+  if (!SP.status && !SP.loading) spLoad();
+  wrap.append(el("p", { className: "hint", textContent: "Pages are Må:rse markup files (.mu) that others can open as maarse:// pages. Only a node that passes traffic on for others shares them: a repeater, relay or anchor. A client, such as a phone that comes and goes, does not." }));
+  if (SP.err) wrap.append(el("p", { className: "wz-live bad", textContent: SP.err }));
+  const st = SP.status;
+  if (st) {
+    const words = { sharing: st.index ? "Sharing pages. The front page is index.mu." : "Ready to share, but there is no front page yet: create index.mu.", needs_role: "Not sharing: this node is a client. Give it the role Repeater or Anchor (Settings > Radios, role and regions) and pages are shared.", off: "Switched off with --no-pages.", unknown: "Not known yet." };
+    wrap.append(el("div", { className: "row" + (st.state === "sharing" ? "" : " bad") }, el("b", { textContent: words[st.state] || words.unknown })));
+  }
+  const nn = el("input", { placeholder: "New page, e.g. index.mu or news/today.mu", "aria-label": "New page" });
+  const add = el("button", { textContent: "New page", type: "button" });
+  add.onclick = () => { let n = nn.value.trim().replace(/^\/+/, ""); if (!n) return; if (!/\.[a-z0-9]+$/i.test(n)) n += ".mu"; spEdit(n); nn.value = ""; };
+  wrap.append(el("div", { className: "row" }, nn, add));
+  wrap.append(el("h3", { textContent: "Files" }));
+  if (SP.files && !SP.files.length) wrap.append(el("p", { className: "hint", textContent: "No page files yet." }));
+  for (const f of SP.files || []) {
+    if (f.dir) { wrap.append(el("div", { className: "row" }, el("b", { textContent: f.path + "/" }))); continue; }
+    const row = valueRow(f.path, (f.size / 1024).toFixed(1) + " KB", () => { if (/\.mu$/i.test(f.path)) spEdit(f.path); else tell("Only .mu pages can be edited here. Pictures and other files are added in the data folder."); });
+    const del = el("button", { className: "danger", textContent: "Delete", type: "button" });
+    del.onclick = async () => { if (await askConfirm("Delete " + f.path + "?", "Delete", true)) { try { await spCall("DELETE", "/api/pages/file?path=" + encodeURIComponent(f.path)); spLoad(); } catch (e) { SP.err = "Not deleted: " + e.message; renderChat(); } } };
+    wrap.append(el("div", { className: "row", style: "display:flex;gap:8px;align-items:center" }, row, del));
+  }
+}
+
 // ---- Change several repeaters: one setting (regions), up to 10 repeaters, one at a time ----
 const BATCH = { max: 10, waitMs: 30000, rows: [], running: false, picked: new Set(), query: "", strict: false, names: "", wait: null };
 function batchOnReply(from, i) {
@@ -11820,7 +11873,7 @@ Object.assign(state, { tab: "chats", activity: [], airHist: [], nodeSel: null, c
 var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "chats", newprivate: "chats", joininvite: "chats",
   map: "map", node: "nodes", announces: "nodes", mcnodes: "nodes", sensors: "nodes", pages: "nodes",
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
-  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings",
+  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
   notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];

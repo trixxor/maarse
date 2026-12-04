@@ -273,15 +273,30 @@ pub(crate) fn picture_for(data: &[u8], name: &str, style: PicStyle, via_lora: bo
     }
 }
 
+/// What the page server is doing, for `/api/pages/status`: 0 not known yet, 1 sharing pages, 2 waiting for a role
+/// (a client does not share pages), 3 switched off (`--no-pages`).
+pub static PAGES_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 impl Node {
     pub(super) fn pages_dir(&self) -> PathBuf {
         self.data_dir.join("pages")
     }
 
+    /// Pages are shared only by a node that carries traffic for others: a repeater, a relay or an anchor. A client (a phone
+    /// that comes and goes) cannot be depended on, so it neither answers page requests nor announces pages.
+    pub(super) fn pages_on(&self) -> bool {
+        !self.pages.off && self.router.role != maarse_core::Role::Client
+    }
+
+    pub(super) fn publish_pages_state(&self) {
+        let state = if self.pages.off { 3 } else if self.router.role == maarse_core::Role::Client { 2 } else { 1 };
+        PAGES_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Markup for the answer to `path`.
-    fn page_markup(&self, path: &str) -> String {
+    pub(super) fn page_markup(&self, path: &str) -> String {
         let root = self.pages_dir();
-        if !root.is_dir() || self.pages.off {
+        if !root.is_dir() || !self.pages_on() {
             return "# No pages\n\nThis node does not share pages.\n".into();
         }
         match find_page(&root, path).and_then(|f| crate::pagefiles::read_markup(&root, &f).ok()) {

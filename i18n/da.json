@@ -4323,6 +4323,20 @@
     "Antenna height and gain, for a fixed node": "Antennehøjde og forstærkning, for en fast node",
     "Radio settings": "Radioindstillinger",
     "Radio settings and role": "Radioindstillinger og rolle",
-    "Do not raise the transmit power above what your country allows, and do not leave the default band unless you know the rules. A wrong value can break the law and heat the radio.": "Hæv ikke sendeeffekten over det, dit land tillader, og forlad ikke standardbåndet, medmindre du kender reglerne. En forkert værdi kan bryde loven og varme radioen op."
+    "Do not raise the transmit power above what your country allows, and do not leave the default band unless you know the rules. A wrong value can break the law and heat the radio.": "Hæv ikke sendeeffekten over det, dit land tillader, og forlad ikke standardbåndet, medmindre du kender reglerne. En forkert værdi kan bryde loven og varme radioen op.",
+    "Share pages": "Del sider",
+    "Pages this computer shares with the network": "Sider, denne computer deler med nettet",
+    "Pages are Må:rse markup files (.mu) that others can open as maarse:// pages. Only a node that passes traffic on for others shares them: a repeater, relay or anchor. A client, such as a phone that comes and goes, does not.": "Sider er Må:rse-markup-filer (.mu), som andre kan åbne som maarse://-sider. Kun en node, der sender trafik videre for andre, deler dem: en repeater, relay eller anchor. En klient, fx en telefon, der kommer og går, gør ikke.",
+    "Not sharing: this node is a client. Give it the role Repeater or Anchor (Settings > Radios, role and regions) and pages are shared.": "Deler ikke: denne node er en klient. Giv den rollen Repeater eller Anchor (Indstillinger > Radioer, rolle og regioner), så deles siderne.",
+    "Not sharing: this node is a client. Give it the role Repeater or Anchor (Role, frequency and regions) and pages are shared.": "Deler ikke: denne node er en klient. Giv den rollen Repeater eller Anchor (Rolle, frekvens og regioner), så deles siderne.",
+    "Switched off with --no-pages.": "Slået fra med --no-pages.",
+    "Not known yet.": "Ikke kendt endnu.",
+    "Sharing pages. The front page is index.mu.": "Deler sider. Forsiden er index.mu.",
+    "Ready to share, but there is no front page yet: create index.mu.": "Klar til at dele, men der er ingen forside endnu: opret index.mu.",
+    "New page, e.g. index.mu or news/today.mu": "Ny side, fx index.mu eller nyt/i-dag.mu",
+    "e.g. index.mu": "fx index.mu",
+    "No page files yet.": "Ingen sidefiler endnu.",
+    "Page (.mu)": "Side (.mu)",
+    "Pages others can open from this phone (repeater or anchor only)": "Sider andre kan åbne fra denne telefon (kun repeater eller anchor)"
   }
 }

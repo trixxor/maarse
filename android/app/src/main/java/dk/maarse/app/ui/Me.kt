@@ -416,8 +416,9 @@ fun MeScreen(nav: Nav) {
                 PersonState.AWAITING -> "Waiting to be linked"
                 else -> "One address for your phone, PC and more"
             }, leading = { RowIcon(Icons.Outlined.Person) }) { nav.go(Screen.Page(MePage.ACCOUNT)) }
-            GroupRow("How this phone connects", connectionSummary(), last = !hostPage, leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
-            if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", last = true, leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
+            GroupRow("How this phone connects", connectionSummary(), leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
+            if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
+            GroupRow("Share pages", "Pages others can open from this phone (repeater or anchor only)", last = true, leading = { RowIcon(Icons.Outlined.Public) }) { nav.go(Screen.Page(MePage.SHARE_PAGES)) }
         }
 
         GroupTitle("My radio")
@@ -571,6 +572,7 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.X_DHT -> DhtPage()
             MePage.TRAFFIC -> TrafficPage()
             MePage.BATCH -> RepeaterBatchPage()
+            MePage.SHARE_PAGES -> SharePagesPage()
             MePage.X_SPECTRUM -> SpectrumPage(go)
             MePage.X_RECORDINGS -> RecordingsPage()
             MePage.HOST -> when (conn.mode) {

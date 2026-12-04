@@ -461,6 +461,13 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
             }
         }
         ("GET", "/api/settings") => send(&mut stream, "200 OK", jsn, "", crate::settings::status_json(data_dir).as_bytes()),
+        // Is this node sharing pages? Only a repeater, relay or anchor does (a client does not); --no-pages switches it off.
+        ("GET", "/api/pages/status") => {
+            let state = crate::node::pages_state();
+            let name = ["unknown", "sharing", "needs_role", "off"][state.min(3) as usize];
+            let body = serde_json::json!({"state": name, "index": crate::pagefiles::read(data_dir, "index.mu").is_ok()});
+            send(&mut stream, "200 OK", jsn, "", body.to_string().as_bytes())
+        }
         // The page server's files (the dashboard's Pages tab).
         ("GET", "/api/pages/files") => send(&mut stream, "200 OK", jsn, "", crate::pagefiles::list(data_dir).to_string().as_bytes()),
         ("GET", "/api/pages/file") => {
@@ -771,6 +778,38 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
         ),
         // Approved devices (clients.rs): the list, a pairing code for a new one, removing one.
         ("GET", "/api/clients") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::clients::list_json()),
+        // This host's page files (Settings > Share pages). A client-role node does not share them: see /api/pages/status.
+        ("GET", "/api/pages/status") => {
+            let name = ["unknown", "sharing", "needs_role", "off"][crate::node::pages_state().min(3) as usize];
+            let body = serde_json::json!({"state": name, "index": crate::pagefiles::read(data_dir, "index.mu").is_ok()});
+            reply(&mut stream, "200 OK", "application/json; charset=utf-8", &body.to_string())
+        }
+        ("GET", "/api/pages/files") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::pagefiles::list(data_dir).to_string()),
+        ("GET", "/api/pages/file") => {
+            let rel = url_decode(query.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or(""));
+            match crate::pagefiles::read(data_dir, &rel) {
+                Ok(d) => send(&mut stream, "200 OK", "application/octet-stream", "", &d),
+                Err(e) => reply(&mut stream, "404 Not Found", "text/plain; charset=utf-8", e),
+            }
+        }
+        ("PUT", "/api/pages/file") | ("DELETE", "/api/pages/file") | ("POST", "/api/pages/mkdir") => {
+            let rel = url_decode(query.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or(""));
+            let result = match method {
+                "PUT" => {
+                    let body = match request_body(&mut stream, &mut req, head_end, crate::pagefiles::MAX_FILE, Duration::from_secs(30)) {
+                        Ok(body) => body,
+                        Err(error) => return reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", error),
+                    };
+                    crate::pagefiles::write(data_dir, &rel, body)
+                }
+                "DELETE" => crate::pagefiles::delete(data_dir, &rel),
+                _ => crate::pagefiles::mkdir(data_dir, &rel),
+            };
+            match result {
+                Ok(()) => reply(&mut stream, "200 OK", "text/plain; charset=utf-8", "ok"),
+                Err(e) => reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", &e),
+            }
+        }
         ("POST", "/api/clients/pair") => {
             let (code, expires) = crate::clients::new_code();
             reply(&mut stream, "200 OK", "application/json; charset=utf-8", &format!("{{\"code\":\"{code}\",\"expires\":{expires}}}"))

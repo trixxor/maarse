@@ -15,6 +15,7 @@
 | Add a sensor to a node | [Sensors](../sensors.md) | released; sensor firmware not run on boards |
 | Publish a release | [Releases (signed)](../GUIDE.md#releases-signed) | released |
 | Use the app as an ordinary person | [User guide](../user/README.md) | partly written |
+| Share pages from a computer or phone | [Share pages](share-pages.md) | built, not released |
 
 Older, longer how-to material still lives in [GUIDE.md](../GUIDE.md) and is
 being moved here one task at a time.

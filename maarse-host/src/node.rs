@@ -12,6 +12,8 @@ mod person;
 mod mailkey;
 mod sensors;
 pub(crate) use person::{BACKUP_FILE, RESTORE_FILE};
+/// 0 not known, 1 sharing pages, 2 waiting for a role, 3 off (see `pages::PAGES_STATE`).
+pub(crate) fn pages_state() -> u8 { pages::PAGES_STATE.load(std::sync::atomic::Ordering::Relaxed) }
 mod seq;
 mod seen;
 mod identity;
@@ -900,6 +902,7 @@ impl Node {
         } else {
             node.set_regions(&cfg.regions.join(","), cfg.strict_region);
         }
+        node.publish_pages_state();
         Ok(node)
     }
 
@@ -5419,6 +5422,31 @@ pub(super) mod file_interop_tests {
             issuer_key: None,
             issuer_cert: None,
         }
+    }
+
+    #[test]
+    fn only_a_node_with_a_role_shares_pages() {
+        use crate::HostRole;
+        let unique = OsRng.next_u64();
+        let node_with = |role: HostRole, no_pages: bool| {
+            let dir = std::env::temp_dir().join(format!("maarse-pagerole-{unique}-{role:?}-{no_pages}"));
+            let mut c = cfg(dir.clone());
+            c.role = Some(role);
+            c.no_pages = no_pages;
+            std::fs::create_dir_all(dir.join("pages")).unwrap();
+            std::fs::write(dir.join("pages").join("index.mu"), "# Hello
+").unwrap();
+            let node = Node::new(&c).unwrap();
+            let on = node.pages_on();
+            let markup = node.page_markup("index");
+            let state = super::pages::PAGES_STATE.load(std::sync::atomic::Ordering::Relaxed);
+            let _ = std::fs::remove_dir_all(&dir);
+            (on, markup.contains("Hello"), state)
+        };
+        assert_eq!(node_with(HostRole::Client, false), (false, false, 2), "a client shares nothing and says it needs a role");
+        assert_eq!(node_with(HostRole::Repeater, false), (true, true, 1));
+        assert_eq!(node_with(HostRole::Anchor, false), (true, true, 1));
+        assert_eq!(node_with(HostRole::Anchor, true), (false, false, 3), "--no-pages still switches it off");
     }
 
     #[test]

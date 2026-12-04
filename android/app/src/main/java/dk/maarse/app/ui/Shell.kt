@@ -58,6 +58,7 @@ enum class MePage(val title: String) {
     EXPERIMENTAL("Experimental"), X_SPECTRUM("Spectrum"), X_RECORDINGS("Recordings"), X_GPS("GPS"), X_NEIGHBOURS("Signal per neighbour"), X_POWER("Battery and temperature"), X_PING("Ping test"), X_CRAWL("Network crawl"), X_DHT("DHT check"),
     TRAFFIC("Traffic and debugging"),
     BATCH("Change several repeaters"),
+    SHARE_PAGES("Share pages"),
 }
 
 sealed interface Screen {

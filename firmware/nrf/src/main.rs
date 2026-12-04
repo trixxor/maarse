@@ -217,6 +217,7 @@ async fn main(spawner: Spawner) {
     // The Bluetooth code and the phones paired with it.
     maarse_fw_common::bus::set_ble_pin(maarse_fw_common::node::Settings::load_ble_pin(&mut flash));
     let ble_bonds = maarse_fw_common::node::Settings::load_ble_bonds(&mut flash);
+    maarse_fw_common::bus::set_ble_name(&maarse_fw_common::node::Settings::load_ble_name(&mut flash));
 
     // The tag: its 1000 mAh battery and the GPS module's typical 23 mA (data sheet of a module with the same
     // AT6558R receiver). With these the node gives the time left and what draws current.

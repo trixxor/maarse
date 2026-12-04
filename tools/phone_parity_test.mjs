@@ -33,6 +33,8 @@ const APP_ONLY = {
   0x0d: "setting a node's administrators is not in the simulated phone yet",
   0x0e: "showing a node's administrators is not in the simulated phone yet",
   0x3c: "GPS details: the simulated phone has no GPS screen yet",
+  0x49: "the radio's Bluetooth name: the simulated phone has no radio of its own to name",
+  0x4a: "the radio's Bluetooth name: the simulated phone has no radio of its own to name",
   0x3d: "spectrum sweeps are not in the simulated phone yet",
   0x3e: "spectrum recordings are not in the simulated phone yet",
   0x3f: "spectrum recordings are not in the simulated phone yet",

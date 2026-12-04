@@ -174,6 +174,12 @@ pub enum Command {
     /// 0x47: has the node its own Bluetooth code? The reply is `BlePin`; the
     /// code itself is never sent.
     GetBlePin,
+    /// 0x49: the node's Bluetooth name, the one phones see when they scan (printable ASCII, at most
+    /// [`crate::blepair::MAX_NAME`] characters; empty = the factory name `Maarse-xxxx`). Stored; the node
+    /// advertises it at once. Locally or through `Remote` from an administrator. Reply: `BleName`.
+    SetBleName { name: Text },
+    /// 0x4a: the node's Bluetooth name. Reply: `BleName` (empty = the factory name).
+    GetBleName,
     /// 0x48: ask the nodes in direct radio reach to answer. The node replies `ScanStarted`; each answer is a
     /// `ScanAnswer`. A node scans at most once in ten seconds, and answers arrive within a few seconds. A node from
     /// before scans does not reply. With `alias`, the question goes out under that passing name (war driving), and
@@ -625,6 +631,8 @@ pub enum Event {
     /// 0xc1: whether the node has its own Bluetooth code, or still the factory
     /// code (reply to `SetBlePin` and `GetBlePin`).
     BlePin { own: bool },
+    /// 0xc4: the node's chosen Bluetooth name (empty = the factory name); reply to `SetBleName` and `GetBleName`.
+    BleName { name: Text },
     /// 0xc2: a node answered a scan (this node's or somebody else's): its address and role, how well we heard it,
     /// and how well it heard us if the answer was to us ([`NO_UP_SNR`] otherwise). RSSI 0 = unknown.
     /// `moving`: the node says it moves.
@@ -1300,6 +1308,8 @@ impl Command {
             Command::ConfirmRadio => w.start(0x44),
             Command::SetBlePin { pin } => w.start(0x46).b(&pin.to_le_bytes()),
             Command::GetBlePin => w.start(0x47),
+            Command::SetBleName { name } => w.start(0x49).b(name),
+            Command::GetBleName => w.start(0x4a),
             Command::Scan { alias } => {
                 w.start(0x48);
                 match alias {
@@ -1449,6 +1459,8 @@ impl Command {
                 Command::SetBlePin { pin }
             }
             0x47 => Command::GetBlePin,
+            0x49 => Command::SetBleName { name: r.text()? },
+            0x4a => Command::GetBleName,
             0x48 => Command::Scan { alias: r.addr().ok() },
             0x22 => Command::SetSharing(Sharing::from_bytes(r.take(Sharing::LEN)?).ok_or(FrameError::TooShort)?),
             0x23 => Command::GetSharing,
@@ -1672,6 +1684,7 @@ impl Event {
             Event::Gps { data } => w.start(0xbe).b(data),
             Event::DhtLine { req, level, last, text } => w.start(0xc0).b(&req.to_le_bytes()).b(&[*level, *last as u8]).b(text),
             Event::BlePin { own } => w.start(0xc1).b(&[*own as u8]),
+            Event::BleName { name } => w.start(0xc4).b(name),
             Event::ScanStarted { sent, radio } => {
                 w.start(0xc3).b(&[*sent as u8]);
                 match radio {
@@ -1962,6 +1975,7 @@ impl Event {
             0xbe => Event::Gps { data: r.text()? },
             0xc0 => Event::DhtLine { req: r.u16()?, level: r.u8()?, last: r.u8()? != 0, text: r.text()? },
             0xc1 => Event::BlePin { own: r.u8()? != 0 },
+            0xc4 => Event::BleName { name: r.text()? },
             0xc3 => Event::ScanStarted { sent: r.u8()? != 0, radio: r.take(RadioConfig::LEN).ok().and_then(RadioConfig::from_bytes) },
             0xc2 => Event::ScanAnswer {
                 addr: r.addr()?,
@@ -2164,6 +2178,11 @@ mod tests {
     fn the_bluetooth_code_is_set_but_never_read_back() {
         roundtrip_cmd(Command::SetBlePin { pin: 42 });
         roundtrip_cmd(Command::GetBlePin);
+        roundtrip_cmd(Command::SetBleName { name: text(b"FullTurtle-Tag") });
+        roundtrip_cmd(Command::SetBleName { name: text(b"") });
+        roundtrip_cmd(Command::GetBleName);
+        roundtrip_ev(Event::BleName { name: text(b"FullTurtle-Car") });
+        assert_eq!(Command::GetBleName.encode()[2..], [0x4a]);
         roundtrip_cmd(Command::Scan { alias: None });
         roundtrip_cmd(Command::Scan { alias: Some(Address([9; 16])) });
         assert_eq!(Command::Scan { alias: None }.encode()[2..], [0x48]);

@@ -54,8 +54,10 @@ enum class Tab(val title: String) { CHATS("Chats"), MAP("Map"), CONTACTS("Nodes"
 /** Pages behind "Me" (Settings). */
 enum class MePage(val title: String) {
     ACCOUNT("Account and devices"), MESHCORE("MeshCore setup"), NODE("Name and position"), RADIO("Role and regions"), APP("Notifications and sounds"),
-    HOST("Internet link and post office"), FIRMWARE("Firmware"), WARDRIVING("War driving"),
+    HOST("Internet and sharing"), FIRMWARE("Firmware"), WARDRIVING("War driving"),
     EXPERIMENTAL("Experimental"), X_SPECTRUM("Spectrum"), X_RECORDINGS("Recordings"), X_GPS("GPS"), X_NEIGHBOURS("Signal per neighbour"), X_POWER("Battery and temperature"), X_PING("Ping test"), X_CRAWL("Network crawl"), X_DHT("DHT check"),
+    TRAFFIC("Traffic and debugging"),
+    BATCH("Change several repeaters"),
 }
 
 sealed interface Screen {
@@ -72,6 +74,7 @@ sealed interface Screen {
     data class Net(val page: NetPage) : Screen
     data object Welcome : Screen
     data object WelcomeAccount : Screen
+    data object WelcomeShare : Screen
     data object WelcomeRadio : Screen
     /** Sensors (Nodes > Sensors): one sensor, the start page, the designer, a rule and the test-and-send page. */
     data class Sensor(val node: String) : Screen
@@ -93,14 +96,14 @@ class Nav(start: Screen) {
     var tab by mutableStateOf(Tab.CHATS)
     var sheet by mutableStateOf(false)
     /** The first-start screens (no bar), until they are done. */
-    var welcome by mutableStateOf(start.takeIf { it == Screen.Welcome || it == Screen.WelcomeAccount || it == Screen.WelcomeRadio })
+    var welcome by mutableStateOf(start.takeIf { it == Screen.Welcome || it == Screen.WelcomeAccount || it == Screen.WelcomeShare || it == Screen.WelcomeRadio })
     val top: Screen get() = welcome ?: stacks.getValue(tab).lastOrNull() ?: Screen.Home
     /** A MeshCore conversation is open on the Chats place: it is a screen without the bar. */
     val mcChatOpen: Boolean get() = welcome == null && tab == Tab.CHATS && stacks.getValue(tab).isEmpty() && McNav.open != null
     val canGoBack get() = mcChatOpen || stacks.getValue(tab).isNotEmpty() || tab != Tab.CHATS
     fun go(s: Screen) {
         when {
-            s == Screen.Welcome || s == Screen.WelcomeAccount || s == Screen.WelcomeRadio -> welcome = s
+            s == Screen.Welcome || s == Screen.WelcomeAccount || s == Screen.WelcomeShare || s == Screen.WelcomeRadio -> welcome = s
             // Pages is a part of Nodes now.
             s == Screen.Net(NetPage.PAGES) -> { select(Tab.CONTACTS, reset = false); NodesNav.showPages() }
             else -> stacks.getValue(tab).add(s)
@@ -148,6 +151,7 @@ fun AppShell(nav: Nav) {
         val s = nav.top
         if (s == Screen.Welcome) Welcome(nav)
         else if (s == Screen.WelcomeAccount) WelcomeAccount(nav)
+        else if (s == Screen.WelcomeShare) WelcomeShare(nav)
         else if (s == Screen.WelcomeRadio) WelcomeRadio(nav)
         else {
             val mcChat = nav.mcChatOpen
@@ -161,7 +165,7 @@ fun AppShell(nav: Nav) {
                     else when (s) {
                         Screen.Home -> Home(nav)
                         is Screen.Chat -> Box(Modifier.statusBarsPadding()) {
-                            ChatScreen(s.conv, onBack = nav::back, onContact = { nav.go(Screen.Contact(it)) })
+                            ChatScreen(s.conv, onBack = nav::back, onContact = { nav.go(Screen.Contact(it)) }, onRoute = { nav.go(Screen.Page(MePage.TRAFFIC)) })
                         }
                         is Screen.Contact -> Box(Modifier.statusBarsPadding()) {
                             ContactPage(s.addr, onBack = nav::back, onChat = { c -> nav.home(Tab.CHATS); nav.go(Screen.Chat(c)) },
@@ -171,7 +175,7 @@ fun AppShell(nav: Nav) {
                         Screen.NewChat -> SubPage("New chat", nav::back) {
                             NewChatScreen(onOpen = { c -> nav.back(); nav.go(Screen.Chat(c)) }, onDone = { nav.back() })
                         }
-                        Screen.Me -> SubPage("Settings", nav::back) { MeScreen(nav) }
+                        Screen.Me -> SubPage("Settings", nav::back, actions = { SettingsViewMenu() }) { MeScreen(nav) }
                         is Screen.Page -> SubPage(s.page.title, nav::back) { MePageContent(s.page) { nav.go(Screen.Page(it)) } }
                         is Screen.Net -> SubPage(s.page.title, nav::back) { NetPageContent(s.page) }
                         is Screen.Sensor -> SubPage("Sensor", nav::back) {
@@ -229,11 +233,12 @@ private fun BottomBar(nav: Nav) {
 }
 
 @Composable
-private fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun SubPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             Text(title, Modifier.weight(1f), style = if (title.length > 22) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            actions()
         }
         Box(Modifier.weight(1f)) { content() }
     }

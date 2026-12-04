@@ -199,6 +199,8 @@ class Prefs(ctx: Context) {
     var remoteKey: String get() = p.getString("remoteKey", "") ?: ""; set(v) = p.edit().putString("remoteKey", v).apply()
     /** Should the app connect at start (the user pressed Connect and not Disconnect)? */
     var running: Boolean get() = p.getBoolean("running", false); set(v) = p.edit().putBoolean("running", v).apply()
+    /** Settings view: false = Simple (a few settings, guided), true = Advanced (every setting). */
+    var settingsAdvanced: Boolean get() = p.getBoolean("settingsAdvanced", false); set(v) = p.edit().putBoolean("settingsAdvanced", v).apply()
     /** May the phone's GPS be used when the radio has no position (it has no GPS, or no radio is connected)? */
     var usePhoneGps: Boolean get() = p.getBoolean("phoneGps", true); set(v) = p.edit().putBoolean("phoneGps", v).apply()
     /** The war driving equipment (without the board, which the radio reports); null until it has been set up. */

@@ -8,7 +8,9 @@
 - PC: connect a radio over USB (Chrome or Edge), then **Mesh › Set up this radio** or **Settings › Set up a radio**.
 - Android: connect the radio over Bluetooth ("Through my radio only"), then **Mesh › Set up this radio**.
 - First start of a new person: after the welcome, name, how to use Må:rse and the account, "Do you have a Må:rse radio?"
-  answers **Yes** into this guide.
+  answers **Yes** into this guide. The radio is asked only once: if the person already chose a radio in the "how to use
+  Må:rse" step ("Through my radio" on Android, "Through a radio on USB" on the PC), the guide opens straight away and
+  the "Do you have a Må:rse radio?" step is skipped. The first-start step no longer asks about a radio for the other ways.
 
 ## The steps
 

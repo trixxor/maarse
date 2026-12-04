@@ -456,6 +456,8 @@ const PTYPE = {
 const KIND = {
   rx: ["IN", "--rx", "received"], tx: ["OUT", "--tx", "sent"], router: ["ROUTER", "--router", "routing decisions"], dht: ["DHT", "--dht", "backbone directory"],
   mail: ["MAIL", "--mail", "post office"], modem: ["MODEM", "--modem", "modem polls"], admin: ["ADMIN", "--admin", "logins"], log: ["LOG", "--log", "log lines"],
+  outcome: ["RESULT", "--router", "what the router did with a received packet"], send: ["MINE", "--tx", "messages this server sent"], ack: ["ACK", "--rx", "acknowledgements of them"],
+  remote: ["REMOTE", "--dht", "commands to radios and replies"],
 };
 const STAT = {
   1: "uptime s", 2: "known nodes", 3: "routes", 4: "channels", 5: "links", 6: "clients", 7: "role", 10: "rx packets", 11: "rx invalid", 12: "rx duplicates",
@@ -732,8 +734,14 @@ function overview(m) {
 }
 
 // ---------- live ----------
-function meaning(e) {
+// The event in words, with the host's reason for its choice when it has one.
+function meaning(e) { const m = meaningOnly(e); return e.why ? `${m} · Why: ${e.why}` : m; }
+function meaningOnly(e) {
   switch (e.kind) {
+    case "outcome": return `${PTYPE[e.ptype] || e.ptype}: ${e.outcome}`;
+    case "send": return e.channel ? `channel message to #${e.channel}` : `${e.what} to ${e.name || short(e.dest || "")}`;
+    case "ack": return `${e.what || "message"} acknowledged${e.after_ms != null ? " after " + e.after_ms + " ms" : ""}`;
+    case "remote": return `${e.op || "command"} ${e.state}${e.after_ms != null ? " after " + e.after_ms + " ms" : ""}`;
     case "rx": case "tx": { let s = PTYPE[e.ptype] || e.ptype; if (e.kind === "tx" && e.links && !e.links.length) s = "(not sent: no link takes it) " + s; if (e.flood) s += " Flood."; if (e.path?.length) s += ` Route: ${e.path.join(" → ")}.`; return s; }
     case "router": return e.action + (e.ptype ? " – " + (PTYPE[e.ptype] || e.ptype) : "");
     case "dht": return `${e.op}${e.req ? ": " + e.req : ""}${e.found !== undefined ? (e.found ? " – found at " + e.found : " – not found") : ""}${e.ep ? " (from " + e.ep + ")" : ""}`;
@@ -1149,6 +1157,7 @@ const FIELDS = [
   { f: "--public-traffic", label: "Share live traffic", help: "Requires Share the public map. Publishes recent packet counts and observations of verified announces", kind: "flag" },
   { f: "--public-history-hours", label: "Public history (hours)", help: "Requires Share live traffic. Keeps this many hours of public traffic (packets per minute and type, announces and open channel messages) so the website can step back in time. Default 24, 0 keeps nothing", kind: "number" },
   { f: "--observe-to", label: "Observation collector", help: "send encrypted packet metadata over an existing outgoing TCP peer connection (host:port@128-hex collector identity)", kind: "text" },
+  { f: "--observe-open", label: "Take reports from any announced node", help: "Also accept anonymous statistics from nodes this server has seen announced. They are marked unverified, limited per minute, and a moving node's address is shown as a hash that changes every day. Needed for the default sharing of ordinary hosts", kind: "flag" },
   { f: "--observe-allow", label: "Allowed observers", help: "128-hex public identities, one per line. With Share the public map, the website can read recent packet observations, including this server's", kind: "list" },
   { f: "--share-open-channels", label: "Share open channels", help: "Requires Share the public map. Automatically publishes activity and new text from public and named open channels this server can identify. Anyone who can reach it can read the text", kind: "flag" },
   { f: "--public-channel", label: "Additional known open channels", help: "Optional for older hosts or radio paths that cannot send channel names. Enter public or #name, optionally @region, one per line", kind: "list" },

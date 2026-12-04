@@ -147,7 +147,8 @@ def main():
             data = root / name
             data.mkdir(exist_ok=True)
             with (root / f"{name}.log").open("wb") as log:
-                proc = subprocess.Popen([str(BIN / (exe + SUFFIX)), "--data", str(data), "--no-browser", *args],
+                # --no-observe: a test host must not report to the real shared collector (the default); explicit --observe-to still counts.
+                proc = subprocess.Popen([str(BIN / (exe + SUFFIX)), "--data", str(data), "--no-browser"] + ([] if exe == "maarse-server" else ["--no-observe"]) + list(args),
                                         stdout=log, stderr=subprocess.STDOUT)
             children.append(proc)
             return proc

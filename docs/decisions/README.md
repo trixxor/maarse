@@ -22,8 +22,11 @@ Format of every page: **Context**, **Options**, **Decision**, **Consequences**, 
 | [0013](0013-quiet-repeaters-scan.md) | Repeaters stay quiet and are found with a scan | accepted (simulated) | 2026-11-30 |
 | [0014](0014-signed-owner-link.md) | The owner of a radio as a signed link to an account | proposed | 2026-12-03 |
 | [0015](0015-public-packet-paths.md) | A server publishes the path of a packet | accepted (built, not on nj01) | 2026-12-03 |
+| [0016](0016-every-host-records-traffic.md) | Every host records its traffic with reasons; the clients choose to show it | accepted (working copy) | 2026-12-04 |
 
 Longer analyses behind several decisions are in `docs/maybe/` (for example
 [airtime-optimisation.md](../maybe/airtime-optimisation.md),
 [network-stack.md](../maybe/network-stack.md),
 [crisis-carry.md](../maybe/crisis-carry.md)).
+| [0017](0017-each-device-gets-its-own-key.md) | Each phone and browser gets its own key from the host (pairing code, mDNS) | accepted (working copy) | 2026-12-04 |
+| [0018](0018-anonymous-statistics-on-by-default.md) | Hosts share anonymous radio statistics by default; a moving device's address is a daily hash | accepted (working copy, not on nj01) | 2026-12-04 |

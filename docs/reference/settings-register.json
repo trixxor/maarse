@@ -1,0 +1,743 @@
+{
+ "flags": {
+  "--alert-root": {
+   "android": "Alert root keys",
+   "argument": "<hex>",
+   "description": "accept alert issuer certificates signed by this root key (128 hex digits; can be repeated)",
+   "server_page": "Alert roots",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--allow-legacy-web-token": {
+   "android": null,
+   "argument": "",
+   "description": "allow deprecated URL query keys during upgrades",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--baud": {
+   "android": null,
+   "argument": "<rate>",
+   "description": "serial baud rate (default: 115200)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "LoRa radio (serial)",
+    "kind": "text",
+    "label": "Baud rate"
+   }
+  },
+  "--block": {
+   "android": null,
+   "argument": "<ip|net|node> never accept this IP address, network (a.b.c.d/24) or",
+   "description": "node address (32 hex); can be repeated; the dashboard keeps its own list in blocked.txt",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--bulletin-key": {
+   "android": "Trusted bulletin keys",
+   "argument": "<hex>",
+   "description": "trust signed bulletins from this identity (128 hex digits, printed by the sender's host at start-up; can be repeated). Joins the #bulletin channel, where only verified bulletins are shown",
+   "server_page": "Trusted bulletin keys",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--data": {
+   "android": null,
+   "argument": "<folder>",
+   "description": "where identity and settings are stored (default: maarse-data)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--dht": {
+   "android": "DHT seeds",
+   "argument": "<host:port>",
+   "description": "DHT seed (lookups only, can be repeated). --peer and --public are also used as seeds",
+   "server_page": "Directory seeds",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "list",
+    "label": "DHT seeds"
+   }
+  },
+  "--dht-allow-private": {
+   "android": null,
+   "argument": "<host:port>",
+   "description": "allow a private DHT-discovered endpoint without using it as a seed (can be repeated)",
+   "server_page": "Private directory endpoints",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--file-mailbox-mb": {
+   "android": null,
+   "argument": "<MB>",
+   "description": "space for files to recipients who are offline (default: 200, 0 disables the file mailbox). Files expire after 7 days",
+   "server_page": "File mailbox (MB)",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "text",
+    "label": "File mailbox (MB)"
+   }
+  },
+  "--file-mailbox-recipient-mb": {
+   "android": null,
+   "argument": "<MB>",
+   "description": "of which at most per recipient (default: 20)",
+   "server_page": "File mailbox per recipient (MB)",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "text",
+    "label": "Of which per recipient (MB)"
+   }
+  },
+  "--help": {
+   "android": null,
+   "argument": "",
+   "description": "show this text",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--history-days": {
+   "android": "History (days)",
+   "argument": "<N>",
+   "description": "keep message history for N days, so several screens see the whole conversation (default: 90). NOTE: stored unencrypted in <data>/history",
+   "server_page": "Message history (days)",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "text",
+    "label": "History (days)"
+   }
+  },
+  "--http": {
+   "android": null,
+   "argument": "<addr:port>",
+   "description": "web client and WebSocket (default: 127.0.0.1:8080, 'off' disables)",
+   "server_page": "Dashboard address",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Web client",
+    "kind": "text",
+    "label": "Web address"
+   }
+  },
+  "--issuer-cert": {
+   "android": null,
+   "argument": "<file>",
+   "description": "our issuer certificate, sent before our alerts (from --sign-issuer-cert)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--issuer-key": {
+   "android": null,
+   "argument": "<file>",
+   "description": "issue alerts with this key (kept apart from the node identity; create one with --new-alert-key)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss": {
+   "android": null,
+   "argument": "<port>[:baud]",
+   "description": "KISS TNC on a serial port, e.g. a packet radio TNC or an RNode-like KISS device (default 9600 baud; can be repeated). Counts as a slow radio link",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss-callsign": {
+   "android": null,
+   "argument": "<CALL[-SSID]>",
+   "description": "wrap KISS packets in AX.25 UI frames from this callsign (to QST), for amateur-radio identification",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss-persist": {
+   "android": null,
+   "argument": "<N>",
+   "description": "KISS persistence (0-255)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss-slottime": {
+   "android": null,
+   "argument": "<N>",
+   "description": "KISS slot time, in 10 ms units",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss-tcp": {
+   "android": null,
+   "argument": "<host:port>",
+   "description": "KISS TNC over TCP, e.g. Direwolf on port 8001 (reconnects every 5 s; can be repeated)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--kiss-txdelay": {
+   "android": null,
+   "argument": "<N>",
+   "description": "KISS TXDELAY sent to the TNC, in 10 ms units",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--listen": {
+   "android": "Accept connections on",
+   "argument": "<addr:port>",
+   "description": "accept backbone connections over TCP (default: 127.0.0.1:4242, 'off' disables)",
+   "server_page": "Backbone port",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "text",
+    "label": "Listen on"
+   }
+  },
+  "--mail-quota-mb": {
+   "android": "Post office size (MB)",
+   "argument": "<N>",
+   "description": "keep at most N MB of mail for others (default: 200, 0 = no limit)",
+   "server_page": "Mail quota (MB)",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--mail-replica-id": {
+   "android": null,
+   "argument": "<address>",
+   "description": "allow this authenticated host in replica selection (repeatable)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--mailbox": {
+   "android": "My mailbox",
+   "argument": "<address>",
+   "description": "use this node as my mailbox while I am offline",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "text",
+    "label": "My mailbox"
+   }
+  },
+  "--map-url": {
+   "android": null,
+   "argument": "<url>",
+   "description": "where the offline map of Denmark is downloaded from (the address of its map-manifest.json; default: the project's release on GitHub)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--max-file": {
+   "android": null,
+   "argument": "<KB>",
+   "description": "largest file sent and received (default: 1024)",
+   "server_page": "Largest file (KB)",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "text",
+    "label": "Largest file (KB)"
+   }
+  },
+  "--meshcore-gateway": {
+   "android": null,
+   "argument": "<addr:port>",
+   "description": "accept outbound MeshCore gateways over TLS",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--meshcore-worker": {
+   "android": null,
+   "argument": "<addr:port>",
+   "description": "loopback KISS listener for the radio worker (default: 127.0.0.1:5057)",
+   "server_page": "MeshCore worker socket",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--min-peers": {
+   "android": "Minimum backbone links",
+   "argument": "<N>",
+   "description": "keep at least N backbone links, connecting to nodes from the DHT when there are fewer (default 0; maarse-server 6)",
+   "server_page": "Minimum backbone links",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--modem-ip": {
+   "android": null,
+   "argument": "<host:port> connect to a Wi-Fi LoRa modem that listens at this",
+   "description": "address (its host set to listen:<port>); can be repeated",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--modem-key": {
+   "android": null,
+   "argument": "<passphrase>",
+   "description": "Wi-Fi LoRa modems must prove this key (set the same passphrase in the modem); maarse-server accepts no Wi-Fi modem without it (at least 12 characters)",
+   "server_page": "Wi-Fi modem key",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--modem-tcp": {
+   "android": null,
+   "argument": "<host:port> a LoRa modem as a plain byte stream over TCP (the",
+   "description": "serial modem protocol; the Android app bridges it to a radio over Bluetooth). Key in modem-tcp-key.txt.",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--mqtt": {
+   "android": null,
+   "argument": "<host:port>",
+   "description": "MQTT bridge: publish received telemetry, positions and channel messages as JSON, with Home Assistant discovery",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "MQTT / Home Assistant",
+    "kind": "text",
+    "label": "Broker"
+   }
+  },
+  "--mqtt-pass": {
+   "android": null,
+   "argument": "<pass>",
+   "description": "password for the broker",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "MQTT / Home Assistant",
+    "kind": "password",
+    "label": "Password"
+   }
+  },
+  "--mqtt-prefix": {
+   "android": null,
+   "argument": "<topic> topic prefix (default: maarse)",
+   "description": "",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "MQTT / Home Assistant",
+    "kind": "text",
+    "label": "Topic prefix"
+   }
+  },
+  "--mqtt-user": {
+   "android": null,
+   "argument": "<name>",
+   "description": "user name for the broker",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "MQTT / Home Assistant",
+    "kind": "text",
+    "label": "User name"
+   }
+  },
+  "--new-alert-key": {
+   "android": null,
+   "argument": "<file>",
+   "description": "create an alert root or issuer key and exit",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--no-bordercast": {
+   "android": "Bordercast",
+   "argument": "",
+   "description": "put every path request from TCP on the radio (default: only for nodes heard over our own radio, or on a retry)",
+   "server_page": "No bordercast",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--no-browser": {
+   "android": null,
+   "argument": "",
+   "description": "do not open the browser automatically",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Web client",
+    "kind": "bool",
+    "label": "Do not open the browser at startup"
+   }
+  },
+  "--no-history": {
+   "android": null,
+   "argument": "",
+   "description": "keep no message history on disk",
+   "server_page": "No message history",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Storage and mailbox",
+    "kind": "bool",
+    "label": "Keep no history"
+   }
+  },
+  "--no-lan-announce": {
+   "android": null,
+   "argument": "",
+   "description": "do not tell the local network that this computer runs MÃ¥:rse (a phone then cannot find it by itself)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Web client",
+    "kind": "bool",
+    "label": "Do not let phones find this computer"
+   }
+  },
+  "--no-observe": {
+   "android": "Share anonymous statistics",
+   "argument": "",
+   "description": "do not share anonymous statistics (by default what the radio hears goes to the shared collector, nj01)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "bool",
+    "label": "Do not share anonymous statistics"
+   }
+  },
+  "--no-post-office": {
+   "android": "Post office",
+   "argument": "",
+   "description": "do not keep mail for others (told to the backbone, so no one picks this host as a replica)",
+   "server_page": "No post office",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--no-relay": {
+   "android": "Relay for hosts behind NAT",
+   "argument": "",
+   "description": "do not relay for hosts behind NAT (only addresses heard over our own radio are published)",
+   "server_page": "No relay",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--observe-allow": {
+   "android": null,
+   "argument": "<key> accept observations from this public identity",
+   "description": "(128 hex digits, repeatable)",
+   "server_page": "Allowed observers",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--observe-open": {
+   "android": null,
+   "argument": "",
+   "description": "also accept observations from nodes this collector has seen announced; they are marked unverified and limited",
+   "server_page": "Take reports from any announced node",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--observe-to": {
+   "android": null,
+   "argument": "<peer@key>",
+   "description": "report packet observations over an existing TCP peer link (host:port@128-hex collector identity)",
+   "server_page": "Observation collector",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--peer": {
+   "android": "Also connect to",
+   "argument": "<host:port>",
+   "description": "connect to another maarse-host (can be repeated)",
+   "server_page": "Peers",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "list",
+    "label": "Connect to"
+   }
+  },
+  "--public": {
+   "android": "Join the open backbone",
+   "argument": "",
+   "description": "also connect to the public backbone servers (nj01.dk.eu.maarse.dk:4242; more are found from there)",
+   "server_page": "Join the public backbone",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "bool",
+    "label": "Public backbone nodes"
+   }
+  },
+  "--public-addr": {
+   "android": "My public address",
+   "argument": "<host:port>",
+   "description": "my public backbone address: makes me a DHT node, so others can look up the addresses I can reach",
+   "server_page": "Public address",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Backbone (TCP)",
+    "kind": "text",
+    "label": "My public address"
+   }
+  },
+  "--public-channel": {
+   "android": null,
+   "argument": "<name>",
+   "description": "publish new text from this explicitly named channel (public or #name, optionally @region; repeatable, needs --public-map)",
+   "server_page": "Additional known open channels",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--public-history-hours": {
+   "android": null,
+   "argument": "<n>",
+   "description": "with --public-traffic, keep this many hours of public traffic history so the website can step back (default 24, 0 = none)",
+   "server_page": "Public history (hours)",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--public-map": {
+   "android": "Share the public map",
+   "argument": "",
+   "description": "share this host's map data (its site, nodes with a shared position, the radio links it hears) with everyone at /api/public/map (for map pages)",
+   "server_page": "Share the public map",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--public-traffic": {
+   "android": "Share live traffic",
+   "argument": "",
+   "description": "with --public-map, publish packet counts and recent observations of verified announces",
+   "server_page": "Share live traffic",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--radio-quiet": {
+   "android": "Silence the radio's beeper",
+   "argument": "",
+   "description": "the radio (USB or Bluetooth) does not beep for new messages",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "LoRa radio (serial)",
+    "kind": "bool",
+    "label": "Silence the radio's beeper"
+   }
+  },
+  "--region": {
+   "android": null,
+   "argument": "<name>",
+   "description": "region I forward channel messages for, e.g. dk or nordjylland (can be repeated, at most 8). Without regions everything is forwarded",
+   "server_page": "Regions",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Regions",
+    "kind": "list",
+    "label": "Regions"
+   }
+  },
+  "--repeater-role": {
+   "android": null,
+   "argument": "",
+   "description": "older form of --role repeater",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--require-key": {
+   "android": null,
+   "argument": "",
+   "description": "ask for the access key from this machine too (for phones and shared computers, where other programs can reach 127.0.0.1)",
+   "server_page": "Require the access key",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--role": {
+   "android": null,
+   "argument": "<client|repeater|anchor>",
+   "description": "routing role of this host. A client forwards nothing, a repeater forwards, an anchor also splits long routes at the host (12 hops per side). Default: anchor; a phone node: client",
+   "server_page": "Routing role",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Routing role",
+    "kind": "select",
+    "label": "Role"
+   }
+  },
+  "--seed-dns": {
+   "android": null,
+   "argument": "<name[:port]>",
+   "description": "a DNS name with several backbone nodes behind it; all of them become peers (can be repeated)",
+   "server_page": "DNS seeds",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--send-every": {
+   "android": "Send by itself every (hours)",
+   "argument": "<hours>",
+   "description": "how often the node announces itself on the radio, 0.25 to 64 (default: 6 for a repeater or anchor, 12 for a client). It answers scans whatever this says",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Routing role",
+    "kind": "text",
+    "label": "Send by itself every (hours)"
+   }
+  },
+  "--serial": {
+   "android": null,
+   "argument": "<port>",
+   "description": "LoRa node in modem mode, e.g. COM3 or /dev/ttyACM0",
+   "server_page": "LoRa modem",
+   "settings_txt_only": false,
+   "web": {
+    "group": "LoRa radio (serial)",
+    "kind": "port",
+    "label": "Port"
+   }
+  },
+  "--serial-link": {
+   "android": null,
+   "argument": "<port>[:baud]",
+   "description": "direct link to another maarse-host over a serial line (null-modem cable, USB-serial, transparent radio modem); default 115200 baud. At 230400 baud or more it counts as backbone (like TCP), below that as a slow radio link (can be repeated)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--service": {
+   "android": null,
+   "argument": "",
+   "description": "run under a service manager (systemd, Task Scheduler): implies --no-browser; a settings restart exits with code 75 and leaves the restart to the supervisor",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--set-admin-password": {
+   "android": null,
+   "argument": "<password>",
+   "description": "maarse-server: set the dashboard's admin password and exit",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--set-admin-password-stdin": {
+   "android": null,
+   "argument": "",
+   "description": "set the dashboard password from one line on stdin and exit",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--share-open-channels": {
+   "android": "Share open channels",
+   "argument": "",
+   "description": "publish new text and activity from automatically identified open channels (requires --public-map)",
+   "server_page": "Share open channels",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--sign-issuer-cert": {
+   "android": null,
+   "argument": "<root key> <issuer hex> <name> <days> <out> [events] [max severity]",
+   "description": "sign an issuer certificate with a root key and exit",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--strict-region": {
+   "android": null,
+   "argument": "",
+   "description": "without regions: forward only messages without a region",
+   "server_page": "Strict regions",
+   "settings_txt_only": false,
+   "web": {
+    "group": "Regions",
+    "kind": "bool",
+    "label": "Only messages without a region"
+   }
+  },
+  "--trunk": {
+   "android": null,
+   "argument": "<port>[:baud] long-distance LoRa trunk: a LoRa node in modem mode with",
+   "description": "a directional antenna; used only when TCP cannot reach the other end, and only for what has to cross",
+   "server_page": "LoRa trunks",
+   "settings_txt_only": false,
+   "web": null
+  },
+  "--udp-broadcast": {
+   "android": null,
+   "argument": "<port>",
+   "description": "find peers on the LAN: broadcast to this port and accept packets from any sender on it",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--udp-listen": {
+   "android": null,
+   "argument": "<addr:port>",
+   "description": "UDP socket for backbone peers, e.g. 0.0.0.0:4243; senders become peers and are forgotten after 3 minutes of silence",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--udp-peer": {
+   "android": null,
+   "argument": "<host:port>",
+   "description": "send to this UDP peer (can be repeated)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--wardriving-delay-min": {
+   "android": null,
+   "argument": "<n>",
+   "description": "maarse-server: minutes before others see an uploaded war driving point (default 60); the sender sees it at once",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--wardriving-limit-mb": {
+   "android": null,
+   "argument": "<n>",
+   "description": "maarse-server: most room for war driving data in MB (default 500); when it is full, uploads are refused",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--wardriving-proxy": {
+   "android": null,
+   "argument": "<ip>",
+   "description": "maarse-server: address of the reverse proxy in front of the server; only from it is X-Forwarded-For believed, for the war driving limits per client address",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  },
+  "--wardriving-uploads": {
+   "android": null,
+   "argument": "",
+   "description": "maarse-server: accept war driving uploads and publish them as open data at /api/public/wardriving/ (default off; deleting one's own data always works)",
+   "server_page": null,
+   "settings_txt_only": true,
+   "web": null
+  }
+ },
+ "shown_but_unknown": [
+  "--board-every",
+  "--board-keep",
+  "--no-pages",
+  "--no-previews",
+  "--pages-burst-lora",
+  "--pages-burst-net",
+  "--tun",
+  "--tun-lora",
+  "--wintun"
+ ]
+}

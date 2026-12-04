@@ -51,7 +51,7 @@ traffic analysis by someone who can observe many places at once.
 | Firmware updates | Ed25519-signed manifest; a node installs only for its own board, a newer version, and a signature matching its built-in release key; OTA is disabled with a missing, weak or development key | Whoever holds the release private key. **Back it up and protect it**: without it field nodes cannot be updated | [6.7](../protocol-spec.md#67-firmware-update-signing) |
 | Releases | `SHA256SUMS` signed with the release key | Same key | [6.7](../protocol-spec.md#67-firmware-update-signing) |
 | Recovery phrase | BIP39 24 words; the node identity **is** the master identity | Anyone with the phrase is you; it is not stored by the project | [6.8](../protocol-spec.md#68-recovery-phrase) |
-| Web client and API on a host | The credential-free path requires the request authority to match the real listener (loopback or its numeric IP) and a same-origin browser request; others need the access key; header size, time and connection limits; `--require-key` for phones and shared computers | Put a reverse proxy in front for public access and require the key; query-string keys are disabled by default | [GUIDE](../GUIDE.md#public-web-access-with-caddy-and-lets-encrypt) |
+| Web client and API on a host | The credential-free path requires the request authority to match the real listener (loopback or its numeric IP) and a same-origin browser request; others need an access key: the shared emergency key or a key of their own from pairing (one-time six-digit code, two minutes, five tries; only a hash kept; a device can be removed alone, [ADR 0017](../decisions/0017-each-device-gets-its-own-key.md)); the host announces its name and port with mDNS, which lets nobody in; header size, time and connection limits; `--require-key` for phones and shared computers | Put a reverse proxy in front for public access and require the key; query-string keys are disabled by default | [GUIDE](../GUIDE.md#public-web-access-with-caddy-and-lets-encrypt) |
 | Server admin | Password stored as a hash, sessions stored as hashes, lockout after 5 failures for 15 minutes; changing the password revokes sessions | The dashboard is plain HTTP unless you put HTTPS in front | audit item 2 |
 | Backbone links | Per-IP and per-link rate limits, bans, block lists, a limit of 4 DHT contacts per network | A single operator with many networks is not stopped | [GUIDE](../GUIDE.md#dedicated-server-maarse-server) |
 | Moved nodes in the DHT | A host drops its own radio path to a node only for another gateway's record with a valid gateway proof (or a configured endpoint) and an announce signed by the node that is more than an hour newer than the one heard on radio | Any identity can sign a gateway record, so someone holding such an announce can make the host drop the radio path until it hears the node again | [8.3](../protocol-spec.md#83-dht-purpose-and-records) |
@@ -77,6 +77,13 @@ traffic analysis by someone who can observe many places at once.
   published data has no time of day, contributor, point or trip, and positions are
   rounded to about 10 m; others see a point an hour after the upload, the sender at
   once; a person is warned before every trip.
+
+- **The traffic journal on every host** (working copy, [decision 0016](../decisions/0016-every-host-records-traffic.md)):
+  every host keeps `traffic.jsonl` in its data folder (at most 16 MB) with every packet it sent and received: addresses,
+  names, channel names, link names with peer IP addresses, sizes, times and the reasons for its choices, no message
+  text and no keys. The client API serves it under its usual rule (the local browser, or the access key; the phone always
+  needs the key); a server serves it after the dashboard login. Anyone who can read the data folder or use the
+  client API learns whom this host talked to and when.
 
 Må:rse gives **no anonymity**: it protects content and hides the sender inside a
 message, not the fact that two nodes are communicating.

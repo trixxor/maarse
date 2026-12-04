@@ -1522,8 +1522,16 @@ the capability and are sent ordinary traffic.
 
 The encrypted report uses the existing direct-message sealing envelope addressed
 to the configured collector's public identity (section 6). The collector's key
-lookup is limited to its configured observer identities. Plaintext is
-`"OBS1" | session (u64 LE) | batch sequence (u32 LE) | Unix ms (u64 LE) | rows`.
+lookup covers its configured observer identities and, with `--observe-open`, the
+identities it has seen announced; reports of the latter are marked unverified,
+limited to 2400 rows per minute per reporter, and the reporter's address is
+published as a hash that changes every UTC day unless the report says it comes
+from a fixed node. Plaintext is
+`"OBS2" | session (u64 LE) | batch sequence (u32 LE) | Unix ms (u64 LE) | flags (u8) | rows`.
+Report flags: bit 0 is set when the reporter is a fixed node (a repeater or
+anchor). Hosts share anonymous statistics with the default collector unless
+`--no-observe`; that default reports only what the radio heard (no queued sends,
+no backbone rows).
 A row is `packet ID (u64 LE) | age in ms (u16 LE) | packet type (u8) | hops (u8)
 | flags (u8) | SNR (i8) | path (2 bytes per repeater id, big endian)`. Flags use
 bits 0–1 for radio (0), trunk (1) or backbone (2), bit 2 for a queued send, bit 3
@@ -1821,6 +1829,8 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x39 | Sensor | req (2) \| dest (16, all zeros = the connected node or the host) \| op (1) \| data | sensor nodes: recipe, owners, status, host operations (history, simulation); a command for another node goes to it as a control command; see `docs/sensors.md` | |
 | 0x46 | SetBlePin | code (u32, 0..999999, not 123456) | radio nodes (2026-11-27): a new Bluetooth code (section 9.8); locally or through `Remote` from an administrator. Other paired devices are forgotten. Reply `BlePin` |
 | 0x47 | GetBlePin | – | reply `BlePin`; the code is never sent |
+| 0x49 | SetBleName | name (UTF-8, rest of frame) | radio nodes (2026-12-04): the Bluetooth name phones see when they scan, printable ASCII, at most 20 characters, empty = the factory name `Maarse-xxxx`. Stored in flash (`BNM1`, 0x4C0) and advertised at once; the GATT device name follows at the next restart. Locally (USB, or Bluetooth once paired) or through `Remote`. Reply `BleName` |
+| 0x4a | GetBleName | – | reply `BleName` |
 | 0x48 | Scan | – or passing name (16) | ask the nodes in direct radio reach to answer (2026-11-30). Reply `ScanStarted`, then one `ScanAnswer` per answer within about 9 s. With a name the question goes under it. Earlier software does not reply |
 | 0x44 | ConfirmRadio | – | keep the radio settings on trial (allowed through `Remote`); reply `Radio` with the settings in use. Without a trial it only answers that, so a repeated confirmation is harmless |
 
@@ -1862,6 +1872,7 @@ client queue is full, as before.
 | 0xa0 | TraceResult | req (2) \| dest (16) \| k (1) \| k × PathId (u16 LE) \| m (1) \| m × SNR out (i8) \| SNR back (rest) |
 | 0xa1 | Neighbors | part (1) \| last (1) \| n × neighbour (15) |
 | 0xc1 | BlePin | own (1) | 1: the node has its own Bluetooth code; 0: the factory code |
+| 0xc4 | BleName | name (rest of frame) | the chosen Bluetooth name (empty = the factory name); reply to `SetBleName` and `GetBleName` |
 | 0xc2 | ScanAnswer | address (16) \| role (1) \| SNR (i8) \| RSSI (i16, 0 = unknown) \| their SNR of us (i8, -128 = the answer was to others) \| moving (1) | a node answered a scan |
 | 0xc3 | ScanStarted | sent (1) \| radio settings (16, only when known) | reply to `Scan`; 0: nothing went out (asked less than 10 s ago, or a host without a radio). The settings are those of the radio that sent it (a host: its modem's) |
 | 0xc0 | DhtLine | req (2) \| level (1: 0 info, 1 good, 2 check, 3 problem) \| last (1) \| text (UTF-8, rest of the frame) |
@@ -2088,7 +2099,10 @@ are set again locally (`SetAdmins`), which starts the counters afresh.
 arrive through `Remote`. Through `Remote`, firmware accepts `GetStats` (with or without a key list),
 `GetRadio`, `SetRadio`, `ConfirmRadio`, `GetNeighbors` (the first 8 neighbours in one frame), `SetRole`, the OTA commands (downgrade flag
 ignored) and the three spectrum recording commands (`SweepRecStart`, `SweepRecStop`, `SweepRecStatus`),
-and `SetBlePin` and `GetBlePin` (section 9.8).
+and `SetBlePin` and `GetBlePin` (section 9.8). Since 2026-12-04 everything about a node except its radio can be
+managed from afar too: `SetName`/`GetName`, `SetRegions`/`GetRegions`, `SetSharing`/`GetSharing`, `SetSite`/`GetSite`
+and `SetBleName`/`GetBleName`. The setters count as state-changing (they reserve a persistent counter like `SetRole`).
+The administrator list stays local-only, so an administrator cannot lock the owner out.
 
 **Radio change on trial** (`maarse-core/src/radiotrial.rs`). A `SetRadio` through `Remote` applies the settings but leaves
 flash alone and starts a timer (default 5 minutes, at most 30). `ConfirmRadio` from an administrator saves what is in use. If the timer

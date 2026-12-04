@@ -376,6 +376,8 @@ async fn main(spawner: Spawner) {
     #[cfg(feature = "ble")]
     maarse_fw_common::bus::set_ble_pin(maarse_fw_common::node::Settings::load_ble_pin(&mut flash));
     #[cfg(feature = "ble")]
+    maarse_fw_common::bus::set_ble_name(&maarse_fw_common::node::Settings::load_ble_name(&mut flash));
+    #[cfg(feature = "ble")]
     let ble_bonds = maarse_fw_common::node::Settings::load_ble_bonds(&mut flash);
     let wifi_settings = flash.load_wifi();
     // ----- sensor node: a timer wake out of deep sleep runs just one cycle -----

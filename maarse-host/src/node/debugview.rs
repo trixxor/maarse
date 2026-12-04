@@ -72,7 +72,7 @@ impl Node {
                 let via = self.heard_via.get(a).map(|(l, tcp, hops)| {
                     json!({"link": self.links.get(l).map(|(n, _)| n.clone()), "tcp": tcp, "hops": hops})
                 });
-                json!({"addr": hex(&a.0), "name": self.name_of(a), "via": via, "route": self.router.has_route(a)})
+                json!({"addr": hex(&a.0), "name": self.name_of(a), "via": via, "route": self.router.has_route(a), "reach": self.reach_of(a)})
             })
             .collect();
         let dht_table: Vec<_> = self
@@ -155,6 +155,8 @@ impl Node {
             "mailbox": mailbox,
             "trunks": trunks,
             "clients": self.clients.len(),
+            "waiting": self.traffic_waiting(),
+            "links_up": self.links.values().map(|(n, _)| json!({"name": n, "kind": super::link_kind(n)})).collect::<Vec<_>>(),
         });
         crate::debug::set_snapshot(snap.to_string());
     }

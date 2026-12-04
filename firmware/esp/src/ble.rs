@@ -9,7 +9,7 @@ use embassy_futures::select::{Either, select};
 use bt_hci::controller::ExternalController;
 use esp_radio::ble::controller::BleConnector;
 use maarse_core::companion::FrameDecoder;
-use maarse_fw_common::bus::{BLE_OUT, BLE_PIN_CHANGED, USB_IN};
+use maarse_fw_common::bus::{BLE_NAME_CHANGED, BLE_OUT, BLE_PIN_CHANGED, USB_IN};
 use trouble_host::prelude::*;
 
 /// Pairing with the node's Bluetooth code (shared with the other firmware).
@@ -66,14 +66,21 @@ pub async fn ble_task(sdc: Ble, mac: [u8; 6], name: &'static str, bonds: maarse_
             let mut pairing = Security::default();
             loop {
                 pairing.apply(&stack);
-                let conn = match select(advertise(name, &mut peripheral, &server), BLE_PIN_CHANGED.wait()).await {
+                // The name the person chose, or the factory one.
+                let mut chosen = [0u8; maarse_core::blepair::MAX_NAME];
+                let n = maarse_fw_common::bus::ble_name(&mut chosen);
+                let shown = core::str::from_utf8(&chosen[..n]).ok().filter(|s| !s.is_empty()).unwrap_or(name);
+                let changed = async { matches!(select(BLE_PIN_CHANGED.wait(), BLE_NAME_CHANGED.wait()).await, Either::First(())) };
+                let conn = match select(advertise(shown, &mut peripheral, &server), changed).await {
                     Either::First(Ok(conn)) => conn,
                     Either::First(Err(_)) => {
                         embassy_time::Timer::after_secs(1).await;
                         continue;
                     }
-                    Either::Second(()) => {
-                        pairing.code_changed_idle(&stack);
+                    Either::Second(code) => {
+                        if code {
+                            pairing.code_changed_idle(&stack);
+                        }
                         continue;
                     }
                 };
@@ -92,7 +99,7 @@ pub async fn ble_task(sdc: Ble, mac: [u8; 6], name: &'static str, bonds: maarse_
 }
 
 async fn advertise<'v, 's, C: Controller>(
-    name: &'v str,
+    name: &str,
     peripheral: &mut Peripheral<'v, C, DefaultPacketPool>,
     server: &'s Server<'v>,
 ) -> Result<GattConnection<'v, 's, DefaultPacketPool>, BleHostError<C::Error>> {

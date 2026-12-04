@@ -52,6 +52,27 @@ pub fn set_ble_pin(pin: Option<u32>) {
     BLE_PIN.store(pin.unwrap_or(NO_BLE_PIN), core::sync::atomic::Ordering::Relaxed);
 }
 
+/// The Bluetooth name the person chose (printable ASCII, empty = the factory name `Maarse-xxxx`).
+static BLE_NAME: Mutex<M, core::cell::Cell<([u8; maarse_core::blepair::MAX_NAME], u8)>> =
+    Mutex::new(core::cell::Cell::new(([0; maarse_core::blepair::MAX_NAME], 0)));
+/// The name was changed: the Bluetooth task advertises the new one when it is next idle.
+pub static BLE_NAME_CHANGED: Signal<M, ()> = Signal::new();
+
+/// The chosen Bluetooth name, copied into `out`; returns its length (0 = the factory name).
+pub fn ble_name(out: &mut [u8; maarse_core::blepair::MAX_NAME]) -> usize {
+    let (buf, len) = BLE_NAME.lock(|c| c.get());
+    *out = buf;
+    len as usize
+}
+
+/// Remembers the chosen Bluetooth name (empty = the factory name).
+pub fn set_ble_name(name: &[u8]) {
+    let mut buf = [0u8; maarse_core::blepair::MAX_NAME];
+    let n = name.len().min(buf.len());
+    buf[..n].copy_from_slice(&name[..n]);
+    BLE_NAME.lock(|c| c.set((buf, n as u8)));
+}
+
 /// Received over LoRa: packet and SNR.
 pub static RADIO_RX: Channel<M, (Pkt, i8), 4> = Channel::new();
 /// To be sent over LoRa.

@@ -87,9 +87,12 @@ Back to the [documentation index](../index.md) · How-to: [run a host or server]
 | `--wardriving-proxy <ip>` | maarse-server: address of the reverse proxy in front of the server; only from it is X-Forwarded-For believed, for the war driving limits per client address |
 | `--observe-to <peer@key>` | report packet observations over an existing TCP peer link (host:port@128-hex collector identity) |
 | `--observe-allow <key> accept observations from this public identity` | (128 hex digits, repeatable) |
+| `--observe-open` | also accept observations from nodes this collector has seen announced; they are marked unverified and limited |
+| `--no-observe` | do not share anonymous statistics (by default what the radio hears goes to the shared collector, nj01) |
 | `--share-open-channels` | publish new text and activity from automatically identified open channels (requires --public-map) |
 | `--public-channel <name>` | publish new text from this explicitly named channel (public or #name, optionally @region; repeatable, needs --public-map) |
 | `--allow-legacy-web-token` | allow deprecated URL query keys during upgrades |
 | `--require-key` | ask for the access key from this machine too (for phones and shared computers, where other programs can reach 127.0.0.1) |
+| `--no-lan-announce` | do not tell the local network that this computer runs MÃ¥:rse (a phone then cannot find it by itself) |
 | `--service` | run under a service manager (systemd, Task Scheduler): implies --no-browser; a settings restart exits with code 75 and leaves the restart to the supervisor |
 | `--help` | show this text |

@@ -21,6 +21,7 @@ mod debugview;
 mod announce_freshness;
 mod reach;
 mod quiet;
+mod traffic;
 
 use crate::dht::{self, Contact, Record};
 use crate::filebox::{self, Boxed, FileBox, LORA_MAX_FILE, PathKind};
@@ -157,7 +158,7 @@ const PROBE_WAIT: Duration = Duration::from_secs(60);
 const PROBE_LIFETIME: Duration = Duration::from_secs(3600);
 
 enum Timer {
-    Tx { packet: Vec<u8>, id: u64, only: Only },
+    Tx { packet: Vec<u8>, id: u64, only: Only, why: Option<&'static str> },
     Tick,
     Announce,
     Housekeeping,
@@ -520,6 +521,8 @@ pub struct Node {
     dht: Dht,
     /// Diagnostics, sharing and MQTT (see node/ext.rs).
     ext: ext::Ext,
+    /// The Traffic view: reasons, our messages on their way (node/traffic.rs).
+    traffic: traffic::Traffic,
     /// Message history for several screens (see history.rs and node/hist.rs).
     hist: hist::Hist,
     /// Linked devices: our person, other devices' certificates (node/person.rs).
@@ -732,7 +735,7 @@ impl Node {
             rx_link: None,
             rx_snr: None,
             tele: (cfg.backbone || cfg.public_map).then(|| Box::new(crate::telemetry::Telemetry::load(&cfg.data_dir.join("telemetry.json")))),
-            observers: crate::observe::Observers::new(cfg.observe_to.clone(), &cfg.observe_allow),
+            observers: crate::observe::Observers::new(cfg.observe_to.clone(), &cfg.observe_allow, cfg.observe_open, matches!(cfg.role, Some(crate::HostRole::Repeater) | Some(crate::HostRole::Anchor)) || cfg.repeater_role, cfg.observe_default),
             public_channels: cfg.public_channels.clone(),
             share_open_channels: cfg.share_open_channels,
             public_traffic: cfg.public_traffic,
@@ -817,6 +820,7 @@ impl Node {
                 lookups: 0,
                 found: 0,
             },
+            traffic: traffic::Traffic::default(),
             ext: ext::Ext::load(
                 &cfg.data_dir,
                 cfg.mqtt.clone().map(|m| crate::mqtt::Mqtt::spawn(m, format!("maarse-{}", short(&addr)))),
@@ -963,9 +967,11 @@ impl Node {
             }
             self.timers.pop();
             match self.timer_items.remove(&seq) {
-                Some(Timer::Tx { packet, id, only }) => {
-                    if !self.cancelled.remove(&id) && !self.defer_beacon(&packet, id, only) {
-                        self.send_links_only(&packet, only);
+                Some(Timer::Tx { packet, id, only, why }) => {
+                    if self.cancelled.remove(&id) {
+                        crate::debug::push("router", serde_json::json!({"action": "not sent", "pid": format!("{id:016x}"), "why": "flood cancelled: neighbours already sent it"}));
+                    } else if !self.defer_beacon(&packet, id, only) {
+                        self.send_links_why(&packet, only, why);
                     }
                 }
                 Some(Timer::FileCheck(file_id)) => self.file_resend_check(file_id),
@@ -1036,7 +1042,7 @@ impl Node {
                     self.broadcast_log(format!("Link down ({} left)", self.links.len()));
                 }
             }
-            In::ObservationReport(report) => self.observers.receive(&self.identity, &report),
+            In::ObservationReport(report) => self.observers.receive(&self.identity, &report, &self.known),
             In::Packet { data, snr, link, open_channel } => {
                 // Blocked nodes (guard.rs): nothing to, from or about them.
                 if let Ok((h, _)) = Header::decode(&data)
@@ -1076,7 +1082,8 @@ impl Node {
                     c[2] += data.len() as u64;
                     let mut f = crate::debug::packet_fields(&data);
                     f["link"] = self.links.get(&link).map(|(n, _)| n.clone()).unwrap_or_default().into();
-                    f["snr"] = snr.into();
+                    // The SNR means something only on a radio link (an internet link reports a fixed value).
+                    f["snr"] = if self.links.get(&link).is_some_and(|(n, _)| link_kind(n) == "radio") { snr.into() } else { serde_json::Value::Null };
                     let named = self.links.get(&link).map(|(n, _)| (n.clone(), link_kind(n)));
                     if crate::web::PUBLIC_TRAFFIC.load(std::sync::atomic::Ordering::Relaxed)
                         && f.get("pid").is_some()
@@ -1121,7 +1128,9 @@ impl Node {
                     }
                 }
                 let now = self.now_ms();
+                let before = self.router.stats;
                 let actions = self.router.on_receive(&data, snr, now);
+                self.traffic_rx_outcome(&data, &before, &actions);
                 self.rx_link = Some(link);
                 self.rx_snr = Some(snr);
                 self.apply(actions.into_iter().collect());
@@ -1169,6 +1178,7 @@ impl Node {
                     Ok(Event::Stats { items }) => {
                         let items: Vec<(u8, i32)> = items.iter().map(|(k, v)| (*k, *v)).collect();
                         crate::debug::push("modem", serde_json::json!({"link": name, "stats": items.len()}));
+                        self.traffic.modem.insert(link, (items.clone(), Instant::now()));
                         if let Some(t) = self.tele.as_mut() {
                             t.modem_stats(&name, &items);
                         }
@@ -1426,6 +1436,14 @@ impl Node {
     }
 
     fn send_links_only(&mut self, packet: &[u8], only: Only) {
+        self.send_links_why(packet, only, None);
+    }
+
+    /// [`Node::send_links_only`] with the caller's reason for the choice of
+    /// links, for the Traffic view (node/traffic.rs). The reason, and why
+    /// each link that was left out was left out, go into the `tx` event.
+    fn send_links_why(&mut self, packet: &[u8], only: Only, why: Option<&'static str>) {
+        let asked = only;
         let only = self.forced_only(packet, only);
         // Decide for the trunks first (needs &mut self).
         let trunk_ids: Vec<LinkId> = self.links.iter().filter(|(_, (n, _))| n.starts_with("trunk ")).map(|(id, _)| *id).collect();
@@ -1442,11 +1460,13 @@ impl Node {
         // A routed packet goes only to the link of its next hop, if known
         // (before, it went out on every backbone link).
         let mut target = header.as_ref().and_then(|h| self.next_hop_link(h));
+        let mut retry = false;
         if target.is_some() {
             let pid = maarse_core::dedup::packet_id(header.as_ref().unwrap().ptype, &header.as_ref().unwrap().dest, packet);
             self.targeted.retain(|_, t| t.elapsed() < Duration::from_secs(10));
             if self.targeted.insert(pid, Instant::now()).is_some() {
                 target = None; // a retry: everywhere, as before
+                retry = true;
             }
         }
         let region = header.as_ref().map_or(0, |h| h.region);
@@ -1456,6 +1476,8 @@ impl Node {
             .as_ref()
             .is_some_and(|h| h.ptype == PacketType::Fragment && self.path_kind(&h.dest) == PathKind::Tcp);
         let mut sent_to: Vec<(LinkId, String)> = Vec::new();
+        // Links left out, and why (the Traffic view).
+        let mut skipped: Vec<(String, String)> = Vec::new();
         let scan = maarse_core::scan::is_scan(packet);
         let descriptor = header.as_ref().and_then(|header| self.open_channel_name(header)).map(|channel| channel.frame());
         let decoded = if self.observers.enabled() || self.share_open_channels || !self.public_channels.is_empty() {
@@ -1465,26 +1487,33 @@ impl Node {
         };
         let mut open = None;
         for (id, (name, tx)) in &self.links {
+            let mut skip = |why: &str| skipped.push((name.clone(), why.to_string()));
             if trunk_skip.contains(id) {
+                skip(if only == Only::Backbone { "trunk: internet links only" } else { "trunk: a backup link; only routed packets, alerts and needed searches cross it" });
                 continue;
             }
             if target.is_some_and(|t| t != *id) && only != Only::Link(*id) {
+                skip("not the next hop's link");
                 continue;
             }
             if let Only::Link(l) = only
                 && l != *id
             {
+                skip("meant for one other link only");
                 continue;
             }
             let backbone = crate::extra_links::is_backbone(name);
             // Scans go to radios in our own surroundings only.
             if scan && !quiet::local_radio(name) {
+                skip("scans stay on our own radios");
                 continue;
             }
             if (tcp_only || only == Only::Backbone) && !backbone {
+                skip("kept off the radio");
                 continue;
             }
             if only == Only::Radio && backbone {
+                skip("radio links only");
                 continue;
             }
             // Floods with a region only to peers that serve the region.
@@ -1492,6 +1521,7 @@ impl Node {
                 && let Some((strict, regions)) = self.link_regions.get(id)
                 && !maarse_core::region::forwards(regions, *strict, region)
             {
+                skip(&format!("the peer does not serve region {region}"));
                 continue;
             }
             let queued = if let Some(name) = &descriptor
@@ -1514,14 +1544,54 @@ impl Node {
                     crate::public_history::count(true, link_kind(name), &format!("{:?}", h.ptype));
                 }
             }
+            if !queued {
+                skipped.push((name.clone(), "the link's queue is full or closed".into()));
+            }
             self.counters.packets_out += 1;
             self.counters.bytes_out += packet.len() as u64;
             sent_to.push((*id, name.clone()));
         }
-        let mut f = crate::debug::packet_fields(packet);
-        f["links"] = sent_to.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>().into();
-        f["skipped_trunks"] = trunk_skip.len().into();
-        crate::debug::push("tx", f);
+        if crate::debug::enabled() {
+            let mut f = crate::debug::packet_fields(packet);
+            let failed = |n: &String| skipped.iter().any(|(s, _)| s == n);
+            f["links"] = sent_to.iter().filter(|(_, n)| !failed(n)).map(|(_, n)| n.clone()).collect::<Vec<_>>().into();
+            f["link_kinds"] = sent_to.iter().filter(|(_, n)| !failed(n)).map(|(_, n)| link_kind(n)).collect::<Vec<_>>().into();
+            f["skipped"] = skipped.iter().map(|(n, w)| serde_json::json!({"link": n, "why": w})).collect::<Vec<_>>().into();
+            f["skipped_trunks"] = trunk_skip.len().into();
+            f["own"] = self.rx_link.is_none().into();
+            f["from_link"] = self.link_name(self.rx_link).into();
+            let target_name = target.and_then(|t| self.links.get(&t)).map(|(n, _)| n.clone());
+            let reason: String = if let Some(w) = why {
+                w.into()
+            } else if let Only::Link(_) = only {
+                "one link only (a trunk summary)".into()
+            } else if only != asked {
+                format!("a trace route asked to use only the {} links", if only == Only::Radio { "radio" } else { "internet" })
+            } else if let Some(name) = target_name {
+                match header.as_ref().and_then(|h| h.path.as_ref().map(|p| (p.get(h.hops as usize).copied(), h.dest))) {
+                    Some((Some(next), _)) => format!("routed: the next hop {next:04x} was last heard on {name}, so only there"),
+                    _ => format!("routed: the destination was last heard on {name}, so only there"),
+                }
+            } else if retry {
+                "a resend of a routed packet: on every link, in case the first link failed".into()
+            } else if tcp_only {
+                "a file chunk to a recipient reached over the internet: internet links only, to keep the radio free".into()
+            } else if only == Only::Radio {
+                "radio links only (an announce from our cache, answering a key search heard on the radio)".into()
+            } else if only == Only::Backbone {
+                "internet links only".into()
+            } else if header.as_ref().is_some_and(|h| h.ptype == PacketType::PathRequest) {
+                "route search: on every link at once; the first reply decides the route".into()
+            } else if header.as_ref().is_some_and(|h| h.path.is_some()) {
+                "routed, but the next hop is not tied to one of our links: on every link".into()
+            } else if scan {
+                "scan: on our own radios".into()
+            } else {
+                "flood (no route needed): on every link".into()
+            };
+            f["why"] = if self.links.is_empty() { "no link is up: nothing was sent".into() } else { reason.into() };
+            crate::debug::push("tx", f);
+        }
         if let Some(t) = self.tele.as_mut()
             && !sent_to.is_empty()
         {
@@ -1538,12 +1608,20 @@ impl Node {
     fn apply(&mut self, actions: Vec<Action>) {
         for a in &actions {
             let ev = match a {
+                Action::Transmit { packet, delay_ms, id } if *delay_ms > 0 => Some(serde_json::json!({
+                    "action": "planned",
+                    "pid": format!("{id:016x}"),
+                    "ptype": Header::decode(packet).ok().map(|(h, _)| format!("{:?}", h.ptype)),
+                    "delay_ms": delay_ms,
+                    "why": format!("sent after {delay_ms} ms (a flood waits for a time slot, so that neighbours that already sent it can cancel ours)"),
+                })),
                 Action::Transmit { .. } => None,
                 Action::Deliver { ptype, dest, hops, payload } => {
-                    Some(serde_json::json!({"action": "deliver", "ptype": format!("{ptype:?}"), "dest": crate::debug::hex(&dest.0), "hops": hops, "size": payload.len()}))
+                    Some(serde_json::json!({"action": "deliver", "ptype": format!("{ptype:?}"), "dest": crate::debug::hex(&dest.0), "hops": hops, "size": payload.len(), "link": self.link_name(self.rx_link)}))
                 }
-                Action::Acked { msg_id } => Some(serde_json::json!({"action": "acked", "msg_id": format!("{msg_id:016x}")})),
-                Action::RouteLearned { dest, hops } => Some(serde_json::json!({"action": "route learned", "dest": crate::debug::hex(&dest.0), "hops": hops})),
+                // The ack event (node/traffic.rs) says more.
+                Action::Acked { .. } => None,
+                Action::RouteLearned { dest, hops } => Some(serde_json::json!({"action": "route learned", "dest": crate::debug::hex(&dest.0), "hops": hops, "link": self.link_name(self.rx_link), "reach": self.reach_of(dest)})),
                 Action::Cancel { id } => Some(serde_json::json!({"action": "flood cancelled (neighbours already sent it)", "pid": format!("{id:016x}")})),
                 other => {
                     let s = format!("{other:?}");
@@ -1574,19 +1652,37 @@ impl Node {
                     if let Ok((h, _)) = Header::decode(&packet)
                         && h.ptype == PacketType::PathRequest
                     {
+                        if self.rx_link.is_none() && crate::debug::enabled() {
+                            crate::debug::push("router", serde_json::json!({
+                                "action": "route search",
+                                "dest": crate::debug::hex(&h.dest.0),
+                                "pid": format!("{id:016x}"),
+                                "why": "no usable route: a path request goes out, and the DHT is asked where the node is",
+                                "reach": self.reach_of(&h.dest),
+                            }));
+                        }
                         self.dht_maybe_lookup(h.dest);
                     }
-                    let off_air = self.backbone_only(&packet) || self.passed_on_recently(&packet);
-                    let only = if off_air { Only::Backbone } else { Only::All };
+                    let bordercast = self.backbone_only(&packet);
+                    let quiet = !bordercast && self.passed_on_recently(&packet);
+                    let only = if bordercast || quiet { Only::Backbone } else { Only::All };
+                    let why = if bordercast {
+                        Some(traffic::WHY_BORDERCAST)
+                    } else if quiet {
+                        Some(traffic::WHY_PASSED_ON)
+                    } else {
+                        None
+                    };
                     if self.defer_beacon(&packet, id, only) {
                         // waits for the file transfer (see defer_beacon)
                     } else if delay_ms == 0 {
-                        self.send_links_only(&packet, only);
+                        self.send_links_why(&packet, only, why);
                     } else {
                         let t = Timer::Tx {
                             packet: packet.to_vec(),
                             id,
                             only,
+                            why,
                         };
                         self.schedule(Duration::from_millis(delay_ms as u64), t);
                     }
@@ -1605,6 +1701,7 @@ impl Node {
                     self.flush_mailbox(dest);
                 }
                 Action::Acked { msg_id } => {
+                    self.traffic_acked(msg_id);
                     self.confirm_chain(msg_id);
                     self.drop_own_copy(msg_id);
                     self.on_acked(msg_id)
@@ -1711,6 +1808,7 @@ impl Node {
             .send_direct(dest, &ct[..n], token(), now)
             .map_err(|_| "The queue is full, try again shortly")?;
         self.expect_proof(&dest, &ct[..n], msg_id);
+        self.traffic_send(dest, msg_id, &kind, n);
         if format != Format::Static
             && let Some(chain) = self.sessions.send_chain(&dest)
         {
@@ -2387,6 +2485,7 @@ impl Node {
             Some(Content::FileRequest(file_id, base, count, missing)) => self.on_file_request(Some(from), file_id, base, count, missing),
             Some(Content::Control(counter, frame)) => self.on_control(from, counter, frame),
             Some(Content::ControlReply(_, frame)) => {
+                self.traffic_remote_reply(from);
                 if !self.on_sensor_reply(from, frame) {
                     self.broadcast(&Event::RemoteReply { from, frame: text(frame) });
                 }
@@ -2530,7 +2629,7 @@ impl Node {
             self.beacon_deferred_since = None;
             return false;
         }
-        self.schedule(Duration::from_secs(10), Timer::Tx { packet: packet.to_vec(), id, only });
+        self.schedule(Duration::from_secs(10), Timer::Tx { packet: packet.to_vec(), id, only, why: Some("waited for a file transfer to finish") });
         true
     }
 
@@ -3792,6 +3891,7 @@ impl Node {
         self.backbone_upkeep();
         if crate::debug::enabled() {
             self.debug_snapshot();
+            crate::debug::flush();
         }
         // Telemetry exists on maarse-server and with --public-map.
         self.telemetry_upkeep();
@@ -4231,6 +4331,20 @@ impl Node {
                     .and_then(|n| self.router.send_channel_in(channel, region, &ct[..n]).ok());
                 match res {
                     Some(actions) => {
+                        // The Traffic view lines up a channel message by the client's request number and the packet ID.
+                        let pid = actions.iter().find_map(|a| match a {
+                            Action::Transmit { id, .. } => Some(format!("{id:016x}")),
+                            _ => None,
+                        });
+                        crate::debug::push("send", serde_json::json!({
+                            "what": "channel message",
+                            "channel": chname,
+                            "dest": crate::debug::hex(&channel.0),
+                            "pid": pid,
+                            "req": req,
+                            "size": msg.len(),
+                            "why": "a channel message is a flood: it goes out on every link at once, and repeaters pass it on",
+                        }));
                         self.send_client(id, &Event::Sent { req, msg_id: 0 });
                         self.hist_sent(id, crate::history::KIND_CHANNEL, channel, 0, &msg);
                         self.apply(actions.into_iter().collect());
@@ -4301,6 +4415,16 @@ impl Node {
                         | Command::ConfirmRadio
                         | Command::SetBlePin { .. }
                         | Command::GetBlePin
+                        | Command::SetBleName { .. }
+                        | Command::GetBleName
+                        | Command::SetName { .. }
+                        | Command::GetName
+                        | Command::SetRegions { .. }
+                        | Command::GetRegions
+                        | Command::SetSharing(_)
+                        | Command::GetSharing
+                        | Command::SetSite(_)
+                        | Command::GetSite
                         | Command::GetNeighbors
                         | Command::SetRole { .. }
                         | Command::OtaBegin { .. }
@@ -4313,7 +4437,7 @@ impl Node {
                         | Command::SweepRecStatus)
                 );
                 if !ok {
-                    return self.send_client(id, &err_ev(req, error_code::BAD_FRAME, "Only status, radio, neighbours, role, Bluetooth code, firmware, sensors and spectrum recordings can be controlled remotely"));
+                    return self.send_client(id, &err_ev(req, error_code::BAD_FRAME, "Only status, radio, neighbours, role, name, regions, position sharing, site, Bluetooth code and name, firmware, sensors and spectrum recordings can be controlled remotely"));
                 }
                 // The counter follows the clock, so it also increases after a restart,
                 // but always increases (firmware chunks can come several per second).
@@ -4321,7 +4445,10 @@ impl Node {
                 self.last_control = counter;
                 let plain = content::control(content::CONTROL, counter, &frame);
                 match self.send_sealed(dest, &plain, Pending::Control) {
-                    Ok(msg_id) => self.send_client(id, &Event::Sent { req, msg_id }),
+                    Ok(msg_id) => {
+                        self.traffic_remote(dest, msg_id, &frame);
+                        self.send_client(id, &Event::Sent { req, msg_id })
+                    }
                     Err(e) => self.send_client(id, &err_ev(req, error_code::UNKNOWN_DEST, e)),
                 }
             }
@@ -4356,9 +4483,9 @@ impl Node {
                 id,
                 &err_ev(0, error_code::BAD_FRAME, "maarse-host uses the computer's network; Wi-Fi settings are for ESP32 nodes."),
             ),
-            Command::SetBlePin { .. } | Command::GetBlePin => self.send_client(
+            Command::SetBlePin { .. } | Command::GetBlePin | Command::SetBleName { .. } | Command::GetBleName => self.send_client(
                 id,
-                &err_ev(0, error_code::BAD_FRAME, "maarse-host has no Bluetooth code. Set it on the radio node over USB or Bluetooth, or remotely as its administrator."),
+                &err_ev(0, error_code::BAD_FRAME, "maarse-host has no Bluetooth code or name. Set them on the radio node over USB or Bluetooth, or remotely as its administrator."),
             ),
             Command::SetRangeTest(_) | Command::GetRangeTest => self.send_client(
                 id,
@@ -4488,6 +4615,18 @@ impl Node {
             Ok(Command::SetRole { .. }) => {
                 reply(self, err_ev(0, error_code::BAD_FRAME, "maarse-host always has the repeater role"));
             }
+            Ok(
+                Command::SetBleName { .. }
+                | Command::GetBleName
+                | Command::SetName { .. }
+                | Command::GetName
+                | Command::SetRegions { .. }
+                | Command::GetRegions
+                | Command::SetSharing(_)
+                | Command::GetSharing
+                | Command::SetSite(_)
+                | Command::GetSite,
+            ) => reply(self, err_ev(0, error_code::BAD_FRAME, "maarse-host is a server: its name, regions, sharing and site are changed on the host itself (its settings page), not from afar")),
             _ => reply(self, err_ev(0, error_code::BAD_FRAME, "The command cannot be controlled remotely")),
         }
     }
@@ -4698,10 +4837,13 @@ impl Node {
     }
 
     fn dht_done(&mut self, target: Address, publish: bool, result: dht::Lookup) {
+        let asked = if publish { None } else { self.traffic.dht_asked.remove(&target) };
         crate::debug::push("dht", serde_json::json!({
-            "op": if publish { "publish done" } else { "lookup done" },
+            "op": if publish { "publish done" } else if result.record.is_some() { "lookup found" } else { "lookup found nothing" },
             "target": crate::debug::hex(&target.0),
             "found": result.record.as_ref().map(|r| r.ep.clone()),
+            "gateway": result.record.as_ref().map(|r| crate::debug::hex(&r.gw.0)),
+            "after_ms": asked.map(|t| t.elapsed().as_millis() as u64),
         }));
         if let Some(t) = self.tele.as_mut() {
             t.dht(if publish { "published" } else if result.record.is_some() { "lookup found" } else { "lookup not found" });
@@ -4810,17 +4952,22 @@ impl Node {
         {
             return;
         }
-        if self
-            .dht
-            .looked_up
-            .get(&dest)
-            .is_some_and(|t| t.elapsed() < DHT_LOOKUP_EVERY)
-        {
+        if let Some(t) = self.dht.looked_up.get(&dest).filter(|t| t.elapsed() < DHT_LOOKUP_EVERY) {
+            // Only for our own searches (a server passes on many).
+            if self.rx_link.is_some() {
+                return;
+            }
+            crate::debug::push("dht", serde_json::json!({
+                "op": "lookup not repeated",
+                "target": crate::debug::hex(&dest.0),
+                "why": format!("asked {} s ago; asked again after {} s at the earliest", t.elapsed().as_secs(), DHT_LOOKUP_EVERY.as_secs()),
+            }));
             return;
         }
         self.dht.looked_up.insert(dest, Instant::now());
         self.dht.lookups += 1;
         if let Some(rec) = self.dht.store.get(&dest).filter(|r| r.gw != self.addr) {
+            crate::debug::push("dht", serde_json::json!({"op": "lookup answered from our own store", "target": crate::debug::hex(&dest.0), "found": rec.ep}));
             // We store another gateway's record ourselves.
             let result = dht::Lookup {
                 record: Some(rec),
@@ -4829,8 +4976,11 @@ impl Node {
             return self.dht_done(dest, false, result);
         }
         if !self.dht_can_lookup() {
+            crate::debug::push("dht", serde_json::json!({"op": "lookup not possible", "target": crate::debug::hex(&dest.0), "why": "no DHT contacts (no internet link, or the backbone has not answered yet)"}));
             return;
         }
+        crate::debug::push("dht", serde_json::json!({"op": "lookup started", "target": crate::debug::hex(&dest.0), "why": "where is this node? asking the backbone's DHT"}));
+        self.traffic.dht_asked.insert(dest, Instant::now());
         self.dht_spawn(dest, true, None);
     }
 
@@ -5208,6 +5358,7 @@ pub(super) mod file_interop_tests {
             udp_broadcast: None,
             open_browser: false,
             require_key: false,
+            no_lan_announce: false,
             allow_legacy_web_token: false,
             public_map: false,
             map_url: None,
@@ -5219,6 +5370,9 @@ pub(super) mod file_interop_tests {
             wardriving_delay_min: 60,
             observe_to: None,
             observe_allow: Vec::new(),
+            observe_open: false,
+            observe_default: false,
+            no_observe: false,
             public_channels: Vec::new(),
             share_open_channels: false,
             max_file: 1024 * 1024,
@@ -6014,6 +6168,86 @@ mod next_hop_tests {
         u.hops = 0;
         n.send_links(&encode(&u, b"y").unwrap());
         assert_eq!((ra.try_iter().count(), rb.try_iter().count()), (1, 1));
+    }
+}
+
+#[cfg(test)]
+mod traffic_tests {
+    //! The Traffic view: each packet's `tx` event says which links it went on and why (node/traffic.rs).
+    use super::*;
+    use std::sync::mpsc::{Receiver, channel};
+
+    fn node() -> (Node, Receiver<Vec<u8>>, Receiver<Vec<u8>>) {
+        let dir = std::env::temp_dir().join(format!("maarse-traffic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut n = Node::new(&file_interop_tests::cfg(dir)).unwrap();
+        let (ta, ra) = channel();
+        let (tb, rb) = channel();
+        n.links.insert(1, ("serial COM9".into(), ta.into()));
+        n.links.insert(2, ("tcp out nj01.example:4242".into(), tb.into()));
+        (n, ra, rb)
+    }
+
+    fn tx_event(pkt: &[u8], nth: usize) -> serde_json::Value {
+        let pid = crate::debug::packet_fields(pkt)["pid"].clone();
+        crate::debug::all_events()
+            .into_iter()
+            .filter(|e| e["kind"] == "tx" && e["pid"] == pid)
+            .nth(nth)
+            .expect("a tx event for the packet")
+    }
+
+    #[test]
+    fn tx_events_say_which_links_and_why() {
+        let (mut n, _ra, _rb) = node();
+        // Path ID 0x2a2a was last heard on the internet link (2).
+        let mut h = Header::new(PacketType::Data, Address([0x51; 16])).with_path(heapless::Vec::from_slice(&[0x2a2a, 0x3333]).unwrap());
+        h.hops = 1;
+        n.learn_pid_link(&encode(&h, b"x").unwrap(), 2);
+        let mut out = Header::new(PacketType::Data, Address([0x52; 16])).with_path(heapless::Vec::from_slice(&[0x2a2a]).unwrap());
+        out.hops = 0;
+        let pkt = encode(&out, b"traffic test").unwrap();
+        n.send_links(&pkt);
+        let e = tx_event(&pkt, 0);
+        assert_eq!(e["links"], serde_json::json!(["tcp out nj01.example:4242"]));
+        assert!(e["why"].as_str().unwrap().starts_with("routed: the next hop 2a2a was last heard on tcp out nj01.example:4242"), "{e}");
+        assert_eq!(e["skipped"][0]["link"], "serial COM9");
+        assert_eq!(e["skipped"][0]["why"], "not the next hop's link");
+        assert_eq!(e["own"], true);
+        // The same packet again within 10 s: a resend, on every link.
+        n.send_links(&pkt);
+        let e = tx_event(&pkt, 1);
+        assert_eq!(e["links"].as_array().unwrap().len(), 2);
+        assert!(e["why"].as_str().unwrap().starts_with("a resend of a routed packet"), "{e}");
+        // A flood: every link.
+        let flood = encode(&Header::new(PacketType::Announce, Address([0x53; 16])), b"traffic flood").unwrap();
+        n.send_links(&flood);
+        let e = tx_event(&flood, 0);
+        assert_eq!(e["links"].as_array().unwrap().len(), 2);
+        assert_eq!(e["why"], "flood (no route needed): on every link");
+        // Kept off the radio: the radio link is left out with its reason.
+        let kept = encode(&Header::new(PacketType::Announce, Address([0x54; 16])), b"traffic kept").unwrap();
+        n.send_links_why(&kept, Only::Backbone, Some(traffic::WHY_BORDERCAST));
+        let e = tx_event(&kept, 0);
+        assert_eq!(e["links"], serde_json::json!(["tcp out nj01.example:4242"]));
+        assert_eq!(e["skipped"][0]["why"], "kept off the radio");
+        assert!(e["why"].as_str().unwrap().starts_with("bordercast"));
+    }
+
+    #[test]
+    fn reach_says_how_a_contact_is_reached() {
+        let (mut n, _ra, _rb) = node();
+        let far = Address([0x61; 16]);
+        assert!(n.reach_of(&far)["summary"].as_str().unwrap().starts_with("not heard yet"));
+        // Heard straight over the internet link: a host on the internet.
+        n.heard_via.insert(far, (2, true, 0));
+        let s = n.reach_of(&far)["summary"].as_str().unwrap().to_string();
+        assert!(s.starts_with("no route yet; last heard on tcp out nj01.example:4242 (internet, direct)"), "{s}");
+        assert_eq!(n.reach_of(&far)["path_kind"], "internet");
+        // One hop behind a host on the internet: a radio node behind that host.
+        n.heard_via.insert(far, (2, true, 1));
+        assert!(n.reach_of(&far)["summary"].as_str().unwrap().contains("(internet, 1 hop(s))"));
+        assert_eq!(n.reach_of(&far)["path_kind"], "radio");
     }
 }
 

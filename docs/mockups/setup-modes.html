@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Må:rse mockup: Simple and Advanced setup (proposal)</title>
+<style>
+:root {
+  --bg: #eef2f0; --panel: #fbfcfb; --raised: #ffffff; --ink: #14201b; --muted: #5d6d66; --line: #d8e0dc;
+  --accent: #1f6f5c; --accent-ink: #ffffff; --accent-soft: #dcece6; --signal: #b8730a; --signal-soft: #fbefd9;
+  --warn: #b4472a; --warn-soft: #f8e3dc; --ok: #2c7d4f; --mc: #5B4FC4; --mc-soft: #e7e4f8;
+  --shadow: 0 1px 2px rgba(20,32,27,.06), 0 4px 16px rgba(20,32,27,.06);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+[data-theme="dark"] {
+  --bg: #0f1513; --panel: #151d1a; --raised: #1b2521; --ink: #e3ebe7; --muted: #8fa199; --line: #26332e;
+  --accent: #5cc0a0; --accent-ink: #08130f; --accent-soft: #1d3a31; --signal: #f0b252; --signal-soft: #352a15;
+  --warn: #ec8e70; --warn-soft: #3a211a; --ok: #6fd29f; --mc: #B3A8FF; --mc-soft: #2a2748;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.25);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); }
+button { font: inherit; color: inherit; cursor: pointer; }
+.page { max-width: 1500px; margin: 0 auto; padding: 20px 20px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.lead { color: var(--muted); margin: 0 0 14px; max-width: 920px; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.bar .lab { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 4px; }
+.chip { border: 1px solid var(--line); background: var(--raised); border-radius: 999px; padding: 6px 14px; min-height: 36px; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.bar .sp { flex: 1; }
+.cols { display: grid; grid-template-columns: 420px 1fr; gap: 28px; align-items: start; margin-top: 18px; }
+@media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
+.cap { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 8px; }
+.rules { margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.rules .card h4 { margin-bottom: 6px; }
+.rules ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+
+/* frames */
+.phone { width: 390px; max-width: 100%; height: 800px; border-radius: 34px; border: 8px solid #222c28; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); position: relative; }
+.sbar { height: 28px; flex: none; display: flex; justify-content: space-between; padding: 6px 18px 0; font-size: 12px; color: var(--muted); }
+.pc { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); box-shadow: var(--shadow); height: 800px; display: flex; flex-direction: column; position: relative; }
+.pc .top { height: 44px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.pc .top b { color: var(--accent); }
+.pc .top .pill { margin-left: auto; font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 3px 10px; }
+.pc .body { flex: 1; display: flex; min-height: 0; }
+.rail { width: 64px; flex: none; border-right: 1px solid var(--line); background: var(--raised); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; }
+.rail div { width: 48px; padding: 6px 0; text-align: center; font-size: 11px; color: var(--muted); border-radius: 8px; }
+.rail div.on { background: var(--accent-soft); color: var(--accent); }
+.rail svg, .tabs svg { display: block; margin: 0 auto 2px; }
+.pcmain { flex: 1; min-width: 0; position: relative; display: flex; }
+.dim { position: absolute; inset: 0; background: rgba(10,16,13,.35); z-index: 2; }
+
+/* shared */
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--panel); min-width: 0; }
+.hd { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 16px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.hd h2 { font-size: 20px; margin: 0; flex: 1; }
+.hd .step { font-size: 12px; color: var(--muted); padding-right: 8px; }
+.iconbtn { width: 48px; height: 48px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--ink); }
+.iconbtn:hover { background: var(--accent-soft); }
+.dots { display: flex; gap: 6px; padding: 10px 16px 0; }
+.dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.dots i.on { background: var(--accent); }
+.scroll { flex: 1; overflow: auto; padding: 16px; }
+.ft { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; background: var(--panel); }
+.btn { min-height: 48px; padding: 0 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--raised); font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); flex: 1; }
+.btn.danger { border-color: var(--warn); color: var(--warn); }
+.btn.small { min-height: 40px; padding: 0 14px; }
+.btn[disabled] { opacity: .45; cursor: default; }
+.link { background: none; border: 0; color: var(--accent); min-height: 44px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+h3 { font-size: 22px; margin: 4px 0 6px; line-height: 1.25; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 14px; margin-bottom: 10px; background: var(--raised); border: 1.5px solid var(--line); border-radius: 14px; min-height: 64px; }
+.opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.opt .ic, .ic { flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.opt b { display: block; font-size: 16px; }
+.opt span.t { color: var(--muted); font-size: 14px; }
+label.f { display: block; font-weight: 600; margin: 14px 0 6px; }
+input.in { width: 100%; min-height: 48px; border: 1.5px solid var(--line); background: var(--raised); color: var(--ink); border-radius: 12px; padding: 0 14px; font: inherit; }
+input.in:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.hint { font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+.note { display: flex; gap: 10px; background: var(--bg); border-radius: 12px; padding: 12px; font-size: 14px; margin: 12px 0; }
+.note.ok { background: var(--accent-soft); }
+.note.wait { background: var(--signal-soft); }
+.note.bad { background: var(--warn-soft); }
+.note > svg { flex: none; margin-top: 1px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; }
+.seg button { min-height: 44px; border: 0; background: transparent; border-radius: 9px; font-weight: 600; font-size: 14px; padding: 4px; }
+.seg button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--shadow); color: var(--accent); }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.card h4 { margin: 0 0 4px; font-size: 16px; }
+.card.new { border-color: var(--accent); }
+.tabs { flex: none; display: flex; border-top: 1px solid var(--line); background: var(--raised); }
+.tabs div { flex: 1; text-align: center; font-size: 11px; color: var(--muted); padding: 8px 0 10px; min-height: 56px; }
+.tabs div.on { color: var(--accent); font-weight: 700; }
+.row2 { display: flex; gap: 10px; align-items: center; }
+.chk { list-style: none; margin: 8px 0; padding: 0; }
+.chk li { display: flex; gap: 12px; align-items: center; min-height: 52px; border-bottom: 1px solid var(--line); }
+.chk .st { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; border: 2px solid var(--line); background: var(--ok); border-color: var(--ok); color: var(--accent-ink); font-size: 14px; font-weight: 700; }
+.chk small { display: block; color: var(--muted); }
+.big { text-align: center; padding: 18px 8px 6px; }
+.big .badge { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.big .badge.bad { background: var(--warn-soft); color: var(--warn); }
+.pcwiz { margin: auto; width: min(860px, 94%); height: min(660px, 92%); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.25); display: flex; overflow: hidden; z-index: 3; }
+.steps { width: 230px; flex: none; background: var(--bg); border-right: 1px solid var(--line); padding: 20px 16px; }
+.steps h5 { margin: 0 0 16px; font-size: 15px; }
+.steps ol { list-style: none; margin: 0; padding: 0; }
+.steps li { display: flex; gap: 10px; align-items: center; min-height: 44px; color: var(--muted); }
+.steps li i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; flex: none; }
+.steps li.on { color: var(--ink); font-weight: 700; }
+.steps li.on i { border-color: var(--accent); color: var(--accent); }
+.steps li.done i { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.pcwiz .screen { background: var(--panel); }
+.pcwiz .scroll { padding: 24px 32px; }
+
+/* new in this mockup */
+.sw { flex: none; width: 52px; height: 32px; border-radius: 16px; background: var(--line); border: 0; position: relative; transition: background .15s; }
+.sw::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.sw[aria-checked="true"] { background: var(--accent); }
+.sw[aria-checked="true"]::after { left: 24px; }
+.rowset { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); min-height: 60px; }
+.rowset:last-child { border-bottom: 0; }
+.rowset .tx { flex: 1; min-width: 0; }
+.rowset .tx b { display: block; font-weight: 600; }
+.rowset .tx span { color: var(--muted); font-size: 13px; display: block; }
+.rowset .val { color: var(--muted); font-size: 14px; text-align: right; }
+.rowset .val.mono { font-family: var(--mono); font-size: 13px; }
+.badge-ch { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
+.tag-adv { display: inline-block; font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+.status { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 16px; background: var(--accent-soft); margin-bottom: 14px; }
+.status.bad { background: var(--signal-soft); }
+.status .badge { width: 52px; height: 52px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
+.status.bad .badge { background: var(--signal); color: #fff; }
+.status b { font-size: 17px; display: block; }
+.status span { color: var(--muted); font-size: 15px; }
+.modebar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.modebar .seg { flex: 1; max-width: 300px; }
+.advnote { background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+.what { display: grid; gap: 8px; margin: 12px 0; }
+.what div { display: flex; gap: 10px; align-items: flex-start; }
+.what svg { flex: none; margin-top: 2px; }
+.what .no svg { color: var(--muted); }
+.what .yes svg { color: var(--ok); }
+.sendbox { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.sendbox > div { background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+.sendbox b { display: block; font-size: 13px; margin-bottom: 4px; }
+.sendbox ul { margin: 0; padding-left: 16px; color: var(--muted); }
+.avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 26px; font-weight: 700; margin: 0 auto 8px; }
+
+/* design rules: grouped lists like Design.kt / MeParts.kt; settings sidebar like the client */
+.gt { font-size: 14px; font-weight: 600; color: var(--accent); padding: 14px 0 6px 28px; }
+.gt.mc { color: var(--mc); }
+.grp-card { margin: 0 16px; border-radius: 16px; background: var(--raised); overflow: hidden; }
+.grow { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 14px; border-bottom: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
+.grp-card > .grow:last-child, .grp-card > :last-child { border-bottom: 0; }
+.grow .tx { flex: 1; min-width: 0; } .grow .tx b { display: block; font-weight: 400; font-size: 17px; } .grow .tx span { display: block; font-size: 14.5px; color: var(--muted); }
+.grow .val { color: var(--accent); max-width: 150px; text-align: right; font-size: 15px; }
+.grow .val.mono { font-family: var(--mono); font-size: 13px; }
+.grow .ch { color: var(--muted); flex: none; }
+.grow .ic { width: 36px; height: 36px; border-radius: 10px; }
+.grow.mcrow .ic { background: var(--mc-soft); color: var(--mc); }
+.tagmc { font-size: 11px; font-weight: 700; color: var(--mc); background: var(--mc-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+.wait-chip { display: inline-block; font-size: 11px; font-weight: 700; color: var(--signal); background: var(--signal-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
+.profile { display: flex; gap: 14px; align-items: center; margin: 4px 16px; padding: 16px; border-radius: 18px; background: var(--raised); }
+.profile .av { width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: 22px; flex: none; }
+.profile b { display: block; font-size: 16px; } .profile span { font-size: 14.5px; color: var(--muted); }
+.avtop { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-weight: 700; font-size: 14px; margin-left: auto; box-shadow: 0 0 0 2px var(--accent-soft); }
+.hint2 { font-size: 14px; color: var(--muted); padding: 10px 28px; }
+.rail { width: 176px; align-items: stretch; padding: 10px 8px; gap: 3px; }
+.rail div { width: auto; display: flex; align-items: center; gap: 12px; padding: 9px 12px; font-size: 14px; text-align: left; border-radius: 10px; }
+.rail div svg { margin: 0; flex: none; }
+.rail div .k { margin-left: auto; font-size: 11px; opacity: 0; font-family: var(--mono); }
+.rail div:hover .k { opacity: .8; }
+.rail div.on { font-weight: 600; }
+.snav { width: 250px; flex: none; border-right: 1px solid var(--line); padding: 10px 10px; overflow: auto; background: var(--panel); }
+.snav h3.grp { margin: 14px 6px 2px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; }
+.snav h3.grp.mc { color: var(--mc); }
+.snav button.si { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; width: 100%; font-size: 14px; min-height: 36px; }
+.snav button.si svg { color: var(--muted); }
+.snav button.si:hover { background: var(--bg); }
+.snav button.si.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.snav button.si.active svg { color: var(--accent); }
+.cols2 { display: flex; flex: 1; min-height: 0; }
+.secure { max-width: 600px; padding: 4px 28px 28px; overflow: auto; flex: 1; }
+.secure h2 { font-size: 20px; margin: 14px 0 4px; letter-spacing: -.01em; }
+.secure h3 { font-size: 15px; margin: 18px 0 6px; }
+.secure h3.mc { color: var(--mc); }
+.form { display: grid; grid-template-columns: 200px 1fr; gap: 10px 12px; align-items: center; }
+.form label { font-size: 14px; color: var(--muted); }
+.form .ctl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.form .ctl .val { font-size: 14px; color: var(--ink); }
+.form .help { grid-column: 2; font-size: 12.5px; color: var(--muted); margin: -6px 0 0; }
+.pcpane-head { display: flex; align-items: center; gap: 10px; padding: 10px 28px 4px; }
+.pcpane-head h2 { margin: 0; font-size: 20px; flex: 1; }
+.btn.sm2 { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.chiprow { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 8px; }
+.chiprow .chip { flex: none; min-height: 34px; padding: 4px 12px; font-size: 14px; }
+
+.screen { position: relative; }
+.menu { position: absolute; top: 58px; right: 10px; z-index: 20; min-width: 230px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.28); padding: 6px; }
+.menu .mh { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 12px 4px; }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; border: 0; background: none; border-radius: 12px; padding: 6px 12px; text-align: left; }
+.menu button:hover { background: var(--accent-soft); }
+.menu button b { display: block; font-weight: 600; } .menu button small { display: block; color: var(--muted); font-size: 13px; }
+.menu .ck { width: 22px; flex: none; color: var(--accent); }
+.pcpane-head .iconbtn { margin-left: auto; }
+
+/* one editing pattern: tap a row, change it in a sheet (phone) or dialog (PC) */
+.grow[data-sheet] { cursor: pointer; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.4); z-index: 30; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--panel); border-radius: 28px 28px 0 0; padding: 10px 18px 20px; z-index: 31; box-shadow: 0 -8px 30px rgba(0,0,0,.25); }
+.sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 12px; }
+.sheet h3 { margin: 0 0 4px; } .sheetsub { margin: 0 0 12px; color: var(--muted); }
+.sheetnote { font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+.choice { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 2px solid transparent; background: var(--raised); margin-bottom: 8px; text-align: left; min-height: 64px; }
+.choice[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.choice .rd { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.choice[aria-checked="true"] .rd { border-color: var(--accent); background: radial-gradient(var(--accent) 0 45%, transparent 50%); }
+.choice b { display: block; font-weight: 600; } .choice span span { color: var(--muted); font-size: 14.5px; }
+.sheet .actions { display: flex; gap: 10px; margin-top: 14px; } .sheet .actions .btn { flex: 1; }
+.slider { width: 100%; accent-color: var(--accent); height: 32px; margin: 6px 0; }
+.pwr { text-align: center; font-size: 34px; font-weight: 600; font-family: var(--mono); margin: 4px 0 0; } .pwr small { font-size: 15px; color: var(--muted); font-weight: 400; }
+.preset-note { text-align: center; font-size: 14.5px; color: var(--muted); min-height: 44px; }
+.preset-note.red { color: var(--warn); font-weight: 600; }
+.pc .sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: 440px; border-radius: 24px; padding: 22px 24px 20px; }
+.pc .sheet .grab { display: none; }
+.secure .gt { padding-left: 12px; }
+
+/* the rest of the app */
+.tabs button { flex: 1; text-align: center; font-size: 12px; color: var(--muted); padding: 8px 0 10px; min-height: 60px; border: 0; background: none; }
+.tabs button.on { color: var(--accent); font-weight: 700; } .tabs button svg { display: block; margin: 0 auto 2px; }
+.avbtn { margin-left: auto; width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 16px; margin-right: 8px; }
+.pcrail .x, .rail.slim { width: 60px; } .rail.slim div { justify-content: center; padding: 10px 0; } .rail.slim div span { display: none; }
+.crow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px; padding: 10px 14px; background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
+.grp-card > .crow:last-child { border-bottom: 0; }
+.cav { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; } .cav.sq { border-radius: 14px; }
+.cr { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; } .cr small { color: var(--muted); font-size: 13px; }
+.bdg { font-style: normal; font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-ink); border-radius: 999px; min-width: 22px; height: 22px; display: grid; place-items: center; padding: 0 6px; } .bdg.mc { background: var(--mc); color: #fff; }
+.kind { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; margin-left: 8px; vertical-align: 1px; } .kind.mc { color: var(--mc); border-color: var(--mc); }
+.fab { position: absolute; right: 18px; bottom: 76px; width: 56px; height: 56px; border-radius: 18px; border: 0; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 6px 16px rgba(0,0,0,.3); z-index: 5; }
+.alertcard { display: flex; align-items: center; gap: 12px; margin: 4px 16px 8px; padding: 12px 14px; border-radius: 16px; background: var(--warn-soft); border: 1px solid var(--warn); }
+.alertcard .ico { color: var(--warn); } .alertcard .tx b { display: block; } .alertcard .tx span { font-size: 14px; color: var(--muted); }
+.ttl { flex: 1; min-width: 0; } .ttl h2 { margin: 0; flex: none; } .ttl small { color: var(--muted); font-size: 13px; display: block; }
+.convo { background: var(--bg); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.day { text-align: center; font-size: 13px; color: var(--muted); margin: 4px 0; }
+.msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 82%; } .msg.mine { align-self: flex-end; align-items: flex-end; }
+.bub2 { background: var(--raised); border-radius: 18px 18px 18px 6px; padding: 9px 13px; font-size: 16px; line-height: 1.35; } .msg.mine .bub2 { background: var(--accent-soft); border-radius: 18px 18px 6px 18px; }
+.bub2 small { display: block; text-align: right; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.route { font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin: 3px 0 0 6px; }
+.delivered { align-self: flex-end; font-size: 12px; color: var(--accent); margin-right: 6px; }
+.composer { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+.composer .field { flex: 1; min-height: 44px; border-radius: 22px; background: var(--raised); border: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px; color: var(--muted); }
+.composer .send { color: var(--accent); }
+.mapbox { position: relative; margin: 0 16px 6px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); flex: 1; min-height: 300px; }
+.mapbox svg { display: block; }
+.legend { position: absolute; left: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; background: color-mix(in srgb, var(--raised) 88%, transparent); border-radius: 12px; padding: 6px 10px; font-size: 12px; }
+.legend i { display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; } .lg.dot { border-radius: 50%; background: var(--accent); } .lg.sq { border-radius: 3px; background: var(--accent); } .lg.dia { transform: rotate(45deg) scale(.8); background: var(--accent); } .lg.sn { border-radius: 3px; background: #2a9aa6; }
+.mapcard { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 10px; background: var(--raised); border-radius: 16px; padding: 10px 12px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.mapcard.flat { position: static; box-shadow: none; border: 1px solid var(--line); flex-wrap: wrap; margin-bottom: 8px; }
+.mapcard .cav { width: 40px; height: 40px; } .mapcard .tx b { display: block; } .mapcard .tx span { font-size: 13px; color: var(--muted); }
+.meshhead { margin: 4px 16px 10px; padding: 14px 16px; border-radius: 16px; background: var(--accent-soft); } .meshhead.bad { background: var(--signal-soft); }
+.meshhead b { display: block; font-size: 17px; } .meshhead span { color: var(--muted); font-size: 15px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px 10px; } .tiles.pc4 { grid-template-columns: repeat(4, 1fr); padding: 0 0 10px; }
+.tile { background: var(--raised); border-radius: 16px; padding: 12px; } .tile small { color: var(--muted); font-size: 13px; display: block; } .tile b { font-size: 22px; display: block; } .tile span { color: var(--muted); font-size: 13px; }
+.meshcard { margin: 0 16px 6px; } .meter { height: 8px; border-radius: 4px; background: var(--line); margin-top: 8px; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--accent); }
+.tx span.rd { color: var(--warn); font-weight: 600; } .tx span.am { color: var(--signal); }
+.pcpane-head .btn { margin-left: auto; }
+.crow .tx { flex: 1; min-width: 0; } .crow .tx b { display: block; font-weight: 600; font-size: 17px; } .crow .tx > span { display: block; color: var(--muted); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chiprow { overflow-x: auto; flex-wrap: nowrap; } .chiprow .chip { flex: none; }
+
+.codeboxes { display: flex; gap: 8px; justify-content: center; margin: 10px 0; } .codeboxes i { width: 44px; height: 54px; border-radius: 12px; border: 2px solid var(--line); background: var(--raised); display: grid; place-items: center; font-style: normal; font-size: 24px; font-weight: 600; font-family: var(--mono); } .codeboxes i.f { border-color: var(--accent); }
+.bigcode { text-align: center; font-size: 44px; font-weight: 600; font-family: var(--mono); letter-spacing: 4px; margin: 10px 0; }
+.viewfinder { position: relative; height: 190px; border-radius: 18px; background: #222; margin: 8px 0; } .viewfinder i { position: absolute; width: 34px; height: 34px; border: 4px solid #fff; } .viewfinder i:nth-child(1) { left: 40px; top: 28px; border-right: 0; border-bottom: 0; } .viewfinder i:nth-child(2) { right: 40px; top: 28px; border-left: 0; border-bottom: 0; } .viewfinder i:nth-child(3) { left: 40px; bottom: 28px; border-right: 0; border-top: 0; } .viewfinder i:nth-child(4) { right: 40px; bottom: 28px; border-left: 0; border-top: 0; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Må:rse mockup: Simple and Advanced setup</h1>
+  <p class="lead">Proposal, nothing built. <b>Simple</b> is a guided first start plus a short Me page. <b>Advanced</b> is the same Me page with every setting, in the grouped lists and sub-pages of the app. It follows <code>docs/redesign-c-spec.md</code>: four places (Chats, Map, Nodes, Mesh), settings open from the avatar, sub-pages have a back arrow and no tab bar, MeshCore is its own violet group, amber means waiting and red means act. There is no host switch: settings that live in the radio can be changed from afar by an administrator, and only host settings need a PC or server.</p>
+
+  <div class="bar" id="barView"><span class="lab">Show</span></div>
+  <div class="bar" id="barScn"><span class="lab">Case</span></div>
+  <div class="bar" id="barLang"><span class="lab">Language</span></div>
+  <div class="bar"><span class="lab">Theme</span><button class="chip" id="theme" aria-pressed="false">Dark</button></div>
+
+  <div class="cols">
+    <div><p class="cap">Phone: Me opens from the avatar at the top right of Chats</p><div class="phone" id="phone"></div></div>
+    <div><p class="cap">PC: settings open from the avatar in the top bar</p><div class="pc" id="pc"></div></div>
+  </div>
+
+  <div class="rules">
+    <div class="card"><h4>Design rules followed</h4><ul>
+      <li>Phone: grouped lists (title in green, rounded group, 56 dp rows, chevrons), drill-down sub-pages with a back arrow and no tab bar.</li>
+      <li>PC: left rail with four places and Ctrl+1 to 4, settings sidebar with small uppercase group headings, and the same rows as the phone.</li>
+      <li>MeshCore: separate violet group and tag, never mixed in. The app stays green.</li>
+      <li>Amber only means "waiting", red only means "act". "Changed" uses the normal accent.</li>
+      <li>One description of each setting, drawn the same way on phone and PC: that is what keeps both sides level. One way to change a value: tap the row, change it in a sheet or dialog.</li></ul></div>
+    <div class="card"><h4>What can be changed from afar (checked in firmware)</h4><ul>
+      <li>Radio values (tried first, confirmed or they go back), name, regions, position sharing, antenna and owner, role, Bluetooth name and code, firmware update, sensor recipes.</li>
+      <li>Not from afar: Wi-Fi and the administrator list. Those are set at the radio over USB or Bluetooth.</li>
+      <li>Host settings (post office, MQTT, VPN, history) exist only where a host runs.</li></ul></div>
+    <div class="card"><h4>How Simple prevents mistakes</h4><ul>
+      <li>One question per step, one primary button; Next stays off until the step works.</li>
+      <li>Every problem has a button that fixes it.</li>
+      <li>Region, frequency and power come from the Denmark preset.</li>
+      <li>The last step reads everything back.</li></ul></div>
+  </div>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const svg = d => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I = {
+  ok: svg('<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.4"/>'),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>'),
+  warn: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>'),
+  radio: svg('<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11l8-7M9 15.5h.01M13 15.5h4"/>'),
+  user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'),
+  net: svg('<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M11 7.3L6 16.7M13 7.3l5 9.4M7.5 19h9"/>'),
+  chat: svg('<path d="M4 5h16v11H9l-5 4z"/>'),
+  more: svg('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
+  map: svg('<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'),
+  nodes: svg('<circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 8l3 8M16 8l-3 8"/>'),
+  mesh: svg('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+  car: svg('<path d="M5 16V11l2-5h10l2 5v5M3 16h18M7.5 19.5v-3.5M16.5 19.5v-3.5"/>'),
+  bell: svg('<path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/>'),
+  back: svg('<path d="M15 5l-7 7 7 7" stroke-width="2.2"/>'),
+  chev: svg('<path d="M9 5l7 7-7 7" stroke-width="2.2"/>').replace('width="22" height="22"', 'width="18" height="18"'),
+  tune: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
+  pin: svg('<path d="M12 21s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>'),
+  fw: svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>'),
+  globe: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
+  time: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  sci: svg('<path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3"/>'),
+  dns: svg('<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/>'),
+  lang: svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'),
+  batt: svg('<rect x="3" y="8" width="16" height="9" rx="2"/><path d="M21 11v3M7 11v3"/>'),
+};
+
+if (!I.tools) I.tools = I.sci;
+const S = { lang: 'en', role: 'portable', pwr: 14, sheet: null, menu: false, view: 'guide', step: 0, scn: 'ok', share: true, page: null, mc: false, dark: false, tab: 'radio' };
+const STEPS = ['Welcome', 'Your radio', 'Your name', 'Help the network', 'Messages', 'Ready'];
+const VIEWS = [['guide', 'First start'], ['chats', 'Chats'], ['map', 'Map'], ['nodes', 'Nodes'], ['mesh', 'Mesh'], ['home', 'Me: Simple'], ['adv', 'Me: Advanced'], ['devices', 'My devices']];
+const DEFSCN = { guide: 'ok', chats: 'list', map: 'all', nodes: 'list', mesh: 'ok', home: 'ok', adv: 'ok', devices: 'list' };
+const SCNS = {
+  guide: [['ok', 'Everything works'], ['btoff', 'Bluetooth is off'], ['none', 'No radio found']],
+  home: [['ok', 'All good'], ['problem', 'One thing needs you']],
+  adv: [['ok', 'Normal (my radio)'], ['warn', 'Dialog: power above the Denmark preset']],
+  chats: [['list', 'List'], ['alert', 'With an alert card'], ['chat', 'A conversation'], ['mcchat', 'A MeshCore conversation'], ['new', 'New chat']],
+  map: [['all', 'The map'], ['selected', 'A node selected']],
+  devices: [['list', 'List'], ['found', 'Phone: finds the PC'], ['qr', 'Scan the QR code'], ['code', 'Six-digit code'], ['remove', 'Remove a device']],
+  mesh: [['ok', 'Radio in use'], ['problem', 'No radio connected']],
+  nodes: [['list', 'Nodes: favourites and 100 repeaters'], ['sensors', 'Sensors'], ['pages', 'Pages'], ['contact', 'A repeater (opened from favourites)'], ['settings', 'Its settings'], ['wait', 'Its settings: waiting for the repeater']],
+};
+
+const sw = (on, id) => `<button class="sw" role="switch" aria-checked="${on}" data-sw="${id}" aria-label="${id}"></button>`;
+const note = (cls, ic, html) => `<div class="note ${cls}">${ic}<div>${html}</div></div>`;
+let isPhone = true;
+
+/* ---------- guide ---------- */
+function stepBody(i) {
+  if (i === 0) return `
+    <h3>Welcome to Må:rse</h3>
+    <p class="sub">Send messages to people nearby, without mobile network or internet. A small radio does the work. This takes about three minutes.</p>
+    <div class="what">
+      <div class="yes">${I.ok}<span><b>You can</b> write to people and groups within radio range, and further when others pass your message on.</span></div>
+      <div class="yes">${I.ok}<span><b>You can</b> keep going when the mobile network is down, also in the car.</span></div>
+      <div class="yes">${I.ok}<span><b>You can</b> reach people far away through the shared network on the internet.</span></div>
+      <div class="no">${I.x}<span><b>You cannot</b> make calls or send large photos. Messages are short on purpose.</span></div>
+      <div class="no">${I.x}<span><b>You cannot</b> reach someone nobody can relay to. Range depends on who else is around.</span></div>
+    </div>
+    ${note('', I.info, 'Nothing is shared with anyone until you have read the step "Help the network".')}`;
+  if (i === 1) {
+    if (S.scn === 'btoff') return `
+      <h3>Find your radio</h3><p class="sub">Switch the radio on and keep it close to this ${isPhone ? 'phone' : 'computer'}.</p>
+      ${note('wait', I.warn, '<b>Bluetooth is off.</b> Må:rse needs it to talk to the radio.')}
+      <button class="btn primary" style="width:100%">Turn on Bluetooth</button>`;
+    if (S.scn === 'none') return `
+      <h3>Find your radio</h3><p class="sub">Switch the radio on and keep it close.</p>
+      ${note('wait', I.warn, '<b>No radio found.</b> Check that it is on (the screen or a light should be lit) and charged.')}
+      <button class="btn primary" style="width:100%">Search again</button>
+      <p class="hint" style="text-align:center"><button class="link">I do not have a radio yet</button></p>`;
+    return `
+      <h3>Find your radio</h3><p class="sub">We found one nearby.</p>
+      <button class="opt" role="radio" aria-checked="true"><span class="ic">${I.radio}</span><span><b>Your Må:rse radio</b><span class="t">Found nearby · strong signal · battery 82 %</span></span></button>
+      <ul class="chk">
+        <li><span class="st">✓</span><span>Radio answers<small>Version 0.9.15 is the newest</small></span></li>
+        <li><span class="st">✓</span><span>Set for Denmark<small>Frequency, power and rules are set automatically</small></span></li>
+        <li><span class="st">✓</span><span>Role: Portable<small>You carry it. A fixed repeater is set up from Me › Advanced</small></span></li>
+      </ul>`;
+  }
+  if (i === 2) return `
+    <div class="avatar">A</div>
+    <h3 style="text-align:center">What should others call you?</h3>
+    <p class="sub" style="text-align:center">This is the name your friends see. You can change it any time.</p>
+    <label class="f" for="nm">Your name</label><input class="in" id="nm" value="Anna">
+    <p class="hint">Checked: no one nearby uses this name.</p>`;
+  if (i === 3) return `
+    <h3>Help the network grow</h3>
+    <p class="sub">Your radio hears other radios. Share simple statistics about that with the shared network, so everyone can see where coverage is good and where it is missing.</p>
+    <div class="rowset"><div class="tx"><b>Share anonymous statistics</b><span>Recommended. You can change it later under Me › Internet and sharing.</span></div>${sw(S.share, 'share')}</div>
+    <div class="sendbox">
+      <div><b>Sent</b><ul><li>When a packet was heard</li><li>Type and size</li><li>Signal strength</li><li>Which radios it passed</li></ul></div>
+      <div><b>Never sent</b><ul><li>Message text</li><li>Your contacts</li><li>Your own messages</li><li>Your position</li></ul></div>
+    </div>
+    <p class="hint">${S.share ? 'On, for this radio only. Radios share one by one.' : 'Off: nothing is sent. Må:rse works exactly the same.'}</p>`;
+  if (i === 4) return `
+    <h3>Messages</h3><p class="sub">How should Må:rse tell you about a message?</p>
+    <div class="rowset"><span class="ic">${I.bell}</span><div class="tx"><b>Notifications</b><span>Show new messages and play a sound</span></div>${sw(true, 'notif')}</div>
+    ${isPhone ? `<div class="rowset"><span class="ic">${I.car}</span><div class="tx"><b>In the car</b><span>Read messages aloud and reply with quick answers in Android Auto</span></div>${sw(true, 'car')}</div>` : '<p class="hint">Reading aloud in the car is set on the phone.</p>'}`;
+  return `
+    <div class="big"><div class="badge">${I.ok}</div><h3>Må:rse is ready</h3><p class="sub">Everything was set and checked by reading it back.</p></div>
+    <div class="card" style="padding:0">${[
+      ['Radio', 'Your Må:rse radio · set for Denmark'], ['Name', 'Anna'], ['Sharing', S.share ? 'Sharing anonymous statistics' : 'Not sharing'], ['Messages', isPhone ? 'Notifications on · car on' : 'Notifications on'],
+    ].map(r => `<div class="rowset" style="padding:12px 14px"><span class="tx"><span>${r[0]}</span><b>${r[1]}</b></span><button class="link">Change</button></div>`).join('')}</div>
+    <p class="hint">Details can be changed later under Me. Advanced settings are there too.</p>`;
+}
+const canNext = () => !(S.step === 1 && S.scn !== 'ok');
+const nextLabel = () => S.step === 0 ? 'Get started' : S.step === 5 ? 'Open Må:rse' : 'Next';
+const statusBar = '<div class="sbar"><span>9:41</span><span>●●●</span></div>';
+
+function guidePhone() {
+  isPhone = true;
+  const dots = STEPS.map((_, i) => `<i class="${i <= S.step ? 'on' : ''}"></i>`).join('');
+  return `${statusBar}<div class="screen">
+    <div class="hd">${S.step ? `<button class="iconbtn" data-act="prev" aria-label="Back">${I.back}</button>` : ''}<h2>${STEPS[S.step]}</h2><span class="step">${S.step + 1} of ${STEPS.length}</span></div>
+    <div class="dots">${dots}</div><div class="scroll">${stepBody(S.step)}</div>
+    <div class="ft"><button class="btn primary" data-act="next" ${canNext() ? '' : 'disabled'}>${nextLabel()}</button></div></div>`;
+}
+function guidePC() {
+  isPhone = false;
+  const st = STEPS.map((n, i) => `<li class="${i === S.step ? 'on' : i < S.step ? 'done' : ''}"><i>${i < S.step ? '✓' : i + 1}</i>${n}</li>`).join('');
+  return `${pcTop('Welcome', 'Not set up')}<div class="body">${pcRail(null)}<div class="pcmain"><div class="dim"></div>
+    <div class="pcwiz"><div class="steps"><h5>Set up Må:rse</h5><ol>${st}</ol></div>
+      <div class="screen"><div class="scroll">${stepBody(S.step)}</div>
+      <div class="ft">${S.step ? '<button class="btn" data-act="prev">Back</button>' : ''}<button class="btn primary" data-act="next" ${canNext() ? '' : 'disabled'}>${nextLabel()}</button></div></div></div></div></div>`;
+}
+const pcTop = (where, pill) => `<div class="top"><b>Må:rse</b><span>${where}</span><span class="pill" style="margin-left:auto">${pill}</span><div class="avtop" style="margin-left:0" title="Settings">A</div></div>`;
+const pcRail = (on, slim) => `<div class="rail ${slim ? 'slim' : ''}">${[['chat', 'Chats', 1, 'chats'], ['map', 'Map', 2, 'map'], ['nodes', 'Nodes', 3, 'nodes'], ['mesh', 'Mesh', 4, 'mesh']].map(([ic, t, k, v]) => `<div data-view="${v}" class="${on === t || on === v ? 'on' : ''}" title="${t} (Ctrl+${k})">${I[ic]}<span>${t}</span><span class="k">Ctrl+${k}</span></div>`).join('')}</div>`;
+
+/* ---------- settings data: one description, drawn twice (phone rows, PC form) ---------- */
+// item: {t:'val'|'sw'|'seg'|'act'|'note', l, s, v, mono, on, id, tag, wait, icon, mc}
+const val = (l, v, o = {}) => ({ t: 'val', l, v, ...o });
+const swi = (l, s, on, id, o = {}) => ({ t: 'sw', l, s, on, id, ...o });
+const sendbox = { t: 'html', h: `<div class="sendbox"><div><b>Sent</b><ul><li>Time, type, size</li><li>Signal strength</li><li>Radios passed</li></ul></div><div><b>Never sent</b><ul><li>Message text</li><li>Contacts</li><li>Own messages</li></ul></div></div>` };
+
+function pageData(p, rem) {
+  const remote = !!rem, waiting = !!(rem && rem.waiting);
+  if (p === 'radio') {
+    const pw = (what) => waiting ? [{ t: 'chip', h: `<span class="wait-chip">Waiting</span> Asked 1 min ago. The repeater has not answered yet.` }] : [];
+    const radio = {
+      title: 'Radio settings', items: [
+        val('Role', remote ? 'Repeater' : (S.role === 'portable' ? 'Portable' : 'Repeater'), { s: 'Portable is carried, Repeater stays fixed', sheet: 'role' }),
+        val('Region preset', 'Denmark', { s: 'Sets frequency and power below' }),
+        val('Frequency', '869.525 MHz', { mono: true }),
+        val('Spreading factor', 'SF 8', { mono: true }),
+        val('Bandwidth', '125 kHz', { mono: true }),
+        val('Transmit power', S.pwr + ' dBm', { mono: true, changed: S.pwr !== 14, sheet: 'power' }),
+        ...(remote ? [{ t: 'note', c: waiting ? 'wait' : '', ic: waiting ? I.time : I.info, h: waiting ? '<b>Waiting for the repeater.</b> Asked 1 min ago. Nothing changes until it answers.' : '<b>Radio changes are tried first.</b> The repeater uses the new values for a while. If you do not confirm in time, it goes back by itself, so a wrong value cannot cut you off.' }] : []),
+      ],
+    };
+    const place = { title: 'Name, place and sharing', items: [
+      val('Name', remote ? 'Skagen' : 'Anna'),
+      val('Position sharing', 'About 1 km'),
+      val('Antenna and owner', remote ? '12 m · 3 dBi · Hanne' : 'Not a fixed node', { s: 'Public. Shown on the map.' }),
+      swi('Share battery and uptime', 'Helps others see if a node is healthy.', true, 'bat'),
+      val('Regions', 'dk, nordjylland', { s: 'Channel messages with a region only travel where nodes have it.' }),
+    ] };
+    const sw_ = { title: 'Radio software', items: [val('Firmware', '0.9.15', { s: remote ? 'Update over the radio network' : 'Newest version. Update over USB, Bluetooth or Wi-Fi.' })] };
+    const ble = { title: 'Bluetooth', items: [val('Bluetooth name', remote ? 'Skagen-rep' : 'Heltec ab12'), val('Bluetooth code', 'Own code set', { s: 'The radio never shows it' })] };
+    const local = { title: 'Only at the radio', items: [
+      val('Wi-Fi', 'Not set', { s: 'For a fixed repeater with a link to nj01' }),
+      val('Administrators', '1 of 4', { s: 'Who may manage this radio from afar' }),
+      swi('Radio beeper', 'A radio with a buzzer beeps when a message arrives.', false, 'beep'),
+    ] };
+    const out = remote
+      ? [radio, place, ble, sw_, { title: 'Not possible from afar', items: [{ t: 'note', c: '', ic: I.info, h: 'Wi-Fi and administrators are changed at the radio itself, over USB or Bluetooth. Everything above can be changed from here.' }] }]
+      : [radio, place, ble, sw_, local];
+    return { title: remote ? 'Repeater Skagen' : 'My radio', sections: out };
+  }
+  if (p === 'net') return { title: 'Internet and sharing', sections: [
+    { title: 'Internet', items: [swi('Shared network link', 'Reach far away through nj01, the shared internet link', true, 'nj'), val('Also connect to', '2 hosts', { s: 'Friends\' hosts, your home PC' })] },
+    { title: 'Help the network', items: [swi('Share anonymous statistics', 'For this radio. Needs a link to the shared network.', S.share, 'share'), sendbox] },
+    { title: 'Post office', items: [val('Keep mail for others', 'Off', { s: 'Needs a PC or server that is switched on', wait: true }), val('Size', '200 MB'), val('My mailbox', 'None')] },
+  ] };
+  if (p === 'msg') return { title: 'Messages and sound', sections: [
+    { title: 'Notifications', items: [swi('Direct messages', 'Notify when someone writes to you', true, 'm1'), swi('Channel messages', 'Notify about new messages in your channels', true, 'm2'), val('Sounds', 'Soft')] },
+    { title: 'Replies', items: [val('Quick replies', '6 replies', { s: 'Short answers you can send with one tap' }), ...(isPhone ? [swi('In the car', 'Read aloud and reply in Android Auto', true, 'car2')] : [])] },
+    { title: 'History', items: [val('Keep history', '90 days', { s: 'Stored unencrypted on this device' })] },
+  ] };
+  if (p === 'mc') return { title: 'MeshCore', mc: true, sections: [
+    { title: 'MeshCore', mc: true, items: [val('MeshCore setup', 'Off', { s: 'Separate identity and radio network', mc: true, icon: I.net }), val('Sending settings', 'Set up first', { mc: true }), val('Repeater admin', '', { s: 'Status and settings of a repeater you can log in to', mc: true })] },
+  ] };
+  return { title: 'Tools', sections: [
+    { title: 'Tools', items: [val('Traffic and debugging', '', { s: 'Which way packets go, and why' }), val('Experimental', '', { s: 'Spectrum, GPS, signals, battery history' })] },
+    { title: 'Access', items: [val('Emergency access key', 'Not used', { s: 'Only for a host without an account, like a server, or if approving fails. Devices normally use the approval from your account.' }), val('Approved devices', '3 of 4', { s: 'Which devices your account approves, and when they last connected' })] },
+    { title: 'Home server', items: [val('Always-on host', 'Off', { s: 'Keep Må:rse running on a PC, Pi or server. Not needed for normal use.' })] },
+  ] };
+}
+
+/* ---------- renderers ---------- */
+function phoneRow(it, last) {
+  if (it.t === 'html') return it.h;
+  if (it.t === 'note') return `<div style="padding:8px 12px">${note(it.c, it.ic, it.h)}</div>`;
+  if (it.t === 'chip') return `<div class="hint2">${it.h}</div>`;
+  if (it.t === 'act') return `<button class="grow" style="color:var(--warn);font-weight:600">${it.l}</button>`;
+  const lead = it.icon ? `<span class="ic">${it.icon}</span>` : '';
+  const tag = it.changed ? '<span class="badge-ch">Changed</span>' : it.mc ? '<span class="tagmc">MeshCore</span>' : it.wait ? '<span class="wait-chip">Needs a PC or server</span>' : '';
+  if (it.t === 'sw') return `<div class="grow ${it.mc ? 'mcrow' : ''}">${lead}<div class="tx"><b>${it.l}</b>${it.s ? `<span>${it.s}</span>` : ''}</div>${sw(it.on, it.id)}</div>`;
+  return `<div class="grow ${it.mc ? 'mcrow' : ''}" ${it.sheet ? `data-sheet="${it.sheet}" role="button" tabindex="0"` : ''}>${lead}<div class="tx"><b>${it.l}${tag}</b>${it.s ? `<span>${it.s}</span>` : ''}</div>${it.v ? `<span class="val ${it.mono ? 'mono' : ''}">${it.v}</span>` : ''}<span class="ch">${I.chev}</span></div>`;
+}
+function phoneSections(secs) {
+  return secs.map(sec => `<div class="gt ${sec.mc ? 'mc' : ''}">${sec.title}</div><div class="grp-card">${sec.items.map(phoneRow).join('')}</div>`).join('');
+}
+function pcSections(secs) {
+  return secs.map(sec => `<div class="gt ${sec.mc ? 'mc' : ''}">${sec.title}</div><div class="grp-card" style="margin:0">${sec.items.map(phoneRow).join('')}</div>`).join('');
+}
+
+/* ---------- Me: Simple ---------- */
+function simpleSections() {
+  const bad = S.scn === 'problem';
+  return `
+  <div class="status ${bad ? 'bad' : ''}" style="margin:8px 16px 10px"><div class="badge">${bad ? I.warn : I.ok}</div>
+    <div><b>${bad ? 'One thing needs you' : 'All good'}</b><span>${bad ? 'Bluetooth is off, so Må:rse cannot reach your radio.' : 'Your radio is connected. 14 others nearby in the last hour.'}</span></div></div>
+  ${bad ? '<div style="padding:0 16px 8px"><button class="btn primary" style="width:100%">Turn on Bluetooth</button></div>' : ''}
+  <div class="gt">Må:rse</div><div class="grp-card">
+    <div class="grow"><span class="ic">${I.radio}</span><div class="tx"><b>Your radio</b><span>${bad ? 'Not connected' : 'Connected · battery 82 %'}</span></div><span class="ch">${I.chev}</span></div>
+    <div class="grow"><span class="ic">${I.user}</span><div class="tx"><b>Your name</b><span>Anna</span></div><span class="ch">${I.chev}</span></div>
+    <div class="grow"><span class="ic">${I.net}</span><div class="tx"><b>Help the network</b><span>Share anonymous statistics</span></div>${sw(S.share, 'share')}</div>
+  </div>
+  <div class="gt">My devices</div><div class="grp-card"><button class="grow" data-view="devices"><span class="ic">${I.radio}</span><div class="tx"><b>Phone, computer and radio</b><span>3 devices share your account</span></div><span class="ch">${I.chev}</span></button></div>
+  <div class="gt">Notifications</div><div class="grp-card"><div class="grow"><span class="ic">${I.bell}</span><div class="tx"><b>Notifications and sounds</b><span>Notifications on${isPhone ? ' · car on' : ''}</span></div><span class="ch">${I.chev}</span></div></div>
+  <div class="hint2" style="text-align:center">Need more control? Choose <b>Advanced</b> in the ⋮ menu at the top.</div>`;
+}
+const dotsBtn = () => `<button class="iconbtn" data-menu="1" aria-label="More options" aria-haspopup="menu" aria-expanded="${S.menu}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button>`;
+const menuHtml = () => !S.menu ? '' : `<div class="menu" role="menu"><div class="mh">Settings view</div>
+  <button role="menuitemradio" data-mode="simple" aria-checked="${S.view !== 'adv'}"><span class="ck">${S.view !== 'adv' ? I.ok : ''}</span><span><b>Simple</b><small>A few settings, guided</small></span></button>
+  <button role="menuitemradio" data-mode="adv" aria-checked="${S.view === 'adv'}"><span class="ck">${S.view === 'adv' ? I.ok : ''}</span><span><b>Advanced</b><small>Every setting</small></span></button></div>`;
+function sheetHtml(pc) {
+  if (!S.sheet) return '';
+  const nodes = S.view === 'nodes';
+  const ok = S.view === 'adv' ? (pc ? (S.page || 'radio') : S.page) === 'radio' : nodes && (pc || ['settings', 'wait'].includes(S.scn));
+  if (!ok) return '';
+  const save = nodes ? 'Try on the repeater' : 'Save';
+  const tail = nodes ? '<p class="sheetnote">The repeater uses the new value for a while. If you do not confirm in time, it goes back by itself.</p>' : '';
+  if (S.sheet === 'role') return `<div class="scrim" data-sheet=""></div><div class="sheet" role="dialog" aria-label="Role"><div class="grab"></div><h3>Role</h3><p class="sheetsub">What should this radio do for others?</p>
+    <button class="choice" role="radio" data-role="portable" aria-checked="${S.role === 'portable'}"><span class="rd"></span><span><b>Portable</b><span>You carry it. Passes messages on only when it has to.</span></span></button>
+    <button class="choice" role="radio" data-role="repeater" aria-checked="${S.role === 'repeater'}"><span class="rd"></span><span><b>Repeater</b><span>Fixed on a roof or mast. Passes messages on for everyone.</span></span></button>${tail}
+    <div class="actions"><button class="btn" data-sheet="">Cancel</button><button class="btn primary" data-sheet="">${save}</button></div></div>`;
+  const p = S.pwr;
+  return `<div class="scrim" data-sheet=""></div><div class="sheet" role="dialog" aria-label="Transmit power"><div class="grab"></div><h3>Transmit power</h3><p class="sheetsub">The Denmark preset sets 14 dBm.</p>
+    <div class="pwr"><span class="pv">${p}</span> <small>dBm</small></div>
+    <input class="slider" type="range" min="2" max="22" value="${p}" aria-label="Transmit power">
+    <div class="pn preset-note ${p > 14 ? 'red' : ''}">${p > 14 ? PWR_WARN : 'Within the Denmark preset.'}</div>${tail}
+    <div class="actions"><button class="btn" data-pw="14">Reset to default</button><button class="btn primary" data-sheet="">${save}</button></div></div>`;
+}
+const PWR_WARN = 'Above the Denmark preset. Other radios may hear you worse, and the rules for this band may not allow it.';
+const segMode = () => `<div style="padding:8px 16px"><div class="seg" style="max-width:320px"><button data-mode="simple" aria-pressed="${S.view !== 'adv'}">Simple</button><button data-mode="adv" aria-pressed="${S.view === 'adv'}">Advanced</button></div></div>`;
+const profile = adv => `<div class="profile"><div class="av">A</div><div><b>Anna</b><span>${adv ? 'Address ab12cd34… · 2 devices' : '2 devices'}</span></div></div>`;
+
+/* ---------- Me: Advanced ---------- */
+const GROUPS = [
+  ['Må:rse', false, [['radio', 'My radio', 'Role, frequency, place, Bluetooth, firmware', I.radio], ['net', 'Internet and sharing', 'Shared network, statistics, post office', I.net], ['msg', 'Messages and sound', 'Notifications, quick replies, history', I.bell]]],
+  ['MeshCore', true, [['mc', 'MeshCore', 'Separate identity and radio network', I.net]]],
+  ['Tools', false, [['tools', 'Tools', 'Traffic, experiments, home server', I.tools]]],
+];
+function advList() {
+  return profile(true) + GROUPS.map(([t, mc, rows]) => `<div class="gt ${mc ? 'mc' : ''}">${t}</div><div class="grp-card">${rows.map(([id, l, s, ic]) => `<button class="grow ${mc ? 'mcrow' : ''}" data-page="${id}"><span class="ic">${ic}</span><div class="tx"><b>${l}</b><span>${s}</span></div><span class="ch">${I.chev}</span></button>`).join('')}</div>`).join('') +
+    `<div class="gt">This phone</div><div class="grp-card"><div class="grow"><span class="ic">${I.lang}</span><div class="tx"><b>Language</b></div><span class="val">Automatic</span><span class="ch">${I.chev}</span></div><div class="grow"><div class="tx"><b>Keep running in the background</b><span>Messages arrive with the screen off.</span></div>${sw(true, 'bg')}</div><button class="grow" style="color:var(--warn);font-weight:600">Reset all settings to default</button></div>`;
+}
+
+function mePhone() {
+  isPhone = true;
+  const adv = S.view === 'adv';
+  if (adv && S.page) {
+    const d = pageData(S.page);
+    return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" data-page="" aria-label="Back">${I.back}</button><h2>${d.title}</h2>${dotsBtn()}</div><div class="scroll" style="padding:0 0 24px">${phoneSections(d.sections)}</div>${menuHtml()}</div>${sheetHtml(false)}`;
+  }
+  return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" aria-label="Back">${I.back}</button><h2>Me</h2>${dotsBtn()}</div><div class="scroll" style="padding:0 0 24px">${adv ? advList() : profile(false) + simpleSections()}</div>${menuHtml()}</div>${sheetHtml(false)}`;
+}
+function mePC() {
+  isPhone = false;
+  const adv = S.view === 'adv';
+  const page = S.page || 'radio';
+  const nav = `<div class="snav"><button class="si ${!adv ? 'active' : ''}" data-mode="simple">${I.ok.replace('width="22" height="22"', 'width="18" height="18"')}<span>Overview</span></button>
+    ${adv ? GROUPS.map(([t, mc, rows]) => `<h3 class="grp ${mc ? 'mc' : ''}">${t}</h3>${rows.map(([id, l, , ic]) => `<button class="si ${page === id ? 'active' : ''}" data-page="${id}">${ic.replace('width="22" height="22"', 'width="18" height="18"')}<span>${l}</span></button>`).join('')}`).join('') +
+      `<h3 class="grp">This computer</h3><button class="si">${I.lang.replace('width="22" height="22"', 'width="18" height="18"')}<span>Appearance and language</span></button><button class="si" style="color:var(--warn)"><span>Reset all settings</span></button>` : ''}</div>`;
+  let main;
+  if (adv) { const d = pageData(page); main = `<div class="secure"><h2>${d.title}</h2>${pcSections(d.sections)}</div>`; }
+  else main = `<div class="secure" style="padding-top:0"><div style="margin:0 -16px">${profile(false)}${simpleSections()}</div></div>`;
+  return `${pcTop('Settings', 'Connected')}<div class="body">${pcRail(null)}<div class="screen">
+    <div class="pcpane-head"><h2>Settings</h2>${dotsBtn()}</div>
+    <div class="cols2">${nav}${main}</div>${menuHtml()}</div></div>${sheetHtml(true)}`;
+}
+
+
+/* ---------- Nodes: repeaters opened from favourites / contacts ---------- */
+const star = f => `<svg width="20" height="20" viewBox="0 0 24 24" fill="${f ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/></svg>`;
+const REPS = [
+  ['Skagen', 'Repeater · 3 hops · heard 6 h ago · 91 %', true, ''],
+  ['Hirtshals Havn', 'Repeater · 4 hops · heard 12 min ago · 77 %', true, ''],
+  ['Aalborg Tårn', 'Repeater · 2 hops · heard 3 min ago · 88 %', true, ''],
+];
+const ATTN = [
+  ['Lemvig Mast', 'Not heard for 2 days · battery 9 %', false, 'bad'],
+  ['Rømø', 'Waiting for a change you sent', false, 'wait'],
+  ['Fanø', 'Battery 14 %', false, 'bad'],
+];
+const dot = k => k === 'bad' ? '<span style="width:9px;height:9px;border-radius:50%;background:var(--warn);flex:none"></span>' : k === 'wait' ? '<span style="width:9px;height:9px;border-radius:50%;background:var(--signal);flex:none"></span>' : '';
+const nrow = (r, sel) => `<button class="grow" data-scn="contact" style="${sel ? 'background:var(--accent-soft)' : ''}"><span class="ic" style="border-radius:10px">${I.radio}</span><div class="tx"><b>${r[0]}</b><span>${r[1]}</span></div>${dot(r[3])}<span style="color:${r[2] ? 'var(--accent)' : 'var(--muted)'}">${star(r[2])}</span></button>`;
+const chipRow = items => `<div class="chiprow">${items.map(([l, on]) => `<button class="chip" aria-pressed="${!!on}">${l}</button>`).join('')}</div>`;
+const nodeFilters = chipRow([['All'], ['People'], ['Repeaters', 1], ['Favourites'], ['Needs attention (3)']]);
+const nodeSegF = () => `<div style="padding:8px 16px"><div class="seg"><button data-scn="list" aria-pressed="${!['sensors', 'pages'].includes(S.scn)}">Nodes</button><button data-scn="sensors" aria-pressed="${S.scn === 'sensors'}">Sensors</button><button data-scn="pages" aria-pressed="${S.scn === 'pages'}">Pages</button></div></div>`;
+const nodeSearch = `<div style="padding:0 16px 8px"><input class="in" placeholder="Search 100 repeaters, names and tags"></div>`;
+function nodeList(sel) {
+  return `<div class="gt">Favourites</div><div class="grp-card">${REPS.map(r => nrow(r, sel && r[0] === 'Skagen')).join('')}</div>
+    <div class="gt">Needs attention <span style="color:var(--muted);font-weight:400">· 3 of 100</span></div><div class="grp-card">${ATTN.map(r => nrow(r)).join('')}</div>
+    <div class="gt">All my repeaters</div><div class="grp-card"><button class="grow"><span class="ic">${I.net}</span><div class="tx"><b>Show all 100</b><span>Sorted by region · filter with the chips above</span></div><span class="ch">${I.chev}</span></button></div>
+    <div class="hint2">You can change many at once: choose Select, tick the repeaters and change one setting for all of them. Each repeater gets its own status.</div>`;
+}
+const nodeTabs = () => mainTabs('nodes');
+function repStatus() {
+  const w = S.scn === 'wait';
+  return `<div class="gt">Status</div><div class="grp-card">
+    <div class="grow"><div class="tx"><b>Battery</b></div><span class="val">91 %</span></div>
+    <div class="grow"><div class="tx"><b>Signal</b><span>Heard over 3 hops</span></div><span class="val">Fair</span></div>
+    <div class="grow"><div class="tx"><b>Last heard</b></div><span class="val">${w ? 'Asked 1 min ago' : '6 h ago'}</span></div></div>`;
+}
+function repHead(phone) {
+  return `<div class="profile"><div class="av" style="border-radius:16px">${I.radio}</div><div style="flex:1"><b>Skagen</b><span>Repeater · 3 hops · heard 6 h ago</span></div><button class="iconbtn" style="color:var(--accent)" aria-label="Favourite">${star(true)}</button></div>
+    <div style="display:flex;gap:10px;padding:8px 16px"><button class="btn primary" style="flex:1">Message</button><button class="btn" style="flex:1">Share</button></div>`;
+}
+function repAdmin() {
+  return `<div class="gt">Administer</div><div class="grp-card">
+    <div class="hint2" style="padding:12px 14px 4px">You are an administrator of this repeater. Changes are sent over the radio network.</div>
+    <button class="grow" data-scn="settings"><span class="ic">${I.tune}</span><div class="tx"><b>Radio and role</b><span>Frequency, power, role</span></div><span class="ch">${I.chev}</span></button>
+    <button class="grow" data-scn="settings"><span class="ic">${I.pin}</span><div class="tx"><b>Name and place</b><span>Name, position, antenna, regions</span></div><span class="ch">${I.chev}</span></button>
+    <button class="grow" data-scn="settings"><span class="ic">${I.radio}</span><div class="tx"><b>Bluetooth</b><span>Name and code</span></div><span class="ch">${I.chev}</span></button>
+    <button class="grow"><span class="ic">${I.fw}</span><div class="tx"><b>Firmware</b><span>Update over the radio network</span></div><span class="val">0.9.15</span><span class="ch">${I.chev}</span></button></div>`;
+}
+const REMOTE = () => ({ remote: true, waiting: S.scn === 'wait' });
+function nodesPhone() {
+  isPhone = true;
+  if (S.scn === 'settings' || S.scn === 'wait') {
+    const d = pageData('radio', REMOTE());
+    return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" data-scn="contact" aria-label="Back">${I.back}</button><h2>${d.title}</h2></div><div class="scroll" style="padding:0 0 24px">${phoneSections(d.sections)}</div></div>${sheetHtml(false)}`;
+  }
+  if (S.scn === 'contact') return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" data-scn="list" aria-label="Back">${I.back}</button><h2>Skagen</h2></div><div class="scroll" style="padding:0 0 24px">${repHead()}${repStatus()}${repAdmin()}</div></div>`;
+  if (S.scn === 'sensors' || S.scn === 'pages') return `${statusBar}<div class="screen"><div class="hd"><h2>Nodes</h2>${avTop}</div>${nodeSegF()}<div class="scroll" style="padding:0 0 24px">${S.scn === 'sensors' ? sensorsBody() : pagesBody()}</div></div>${nodeTabs()}`;
+  return `${statusBar}<div class="screen"><div class="hd"><h2>Nodes</h2>${avTop}</div>${nodeSegF()}${nodeSearch}${nodeFilters}<div class="scroll" style="padding:0 0 24px">${nodeList()}</div></div>${nodeTabs()}`;
+}
+function nodesPC() {
+  isPhone = false;
+  const d = pageData('radio', REMOTE());
+  return `${pcTop('Nodes', 'Connected')}<div class="body">${pcRail('nodes', true)}
+    <div class="screen" style="max-width:360px;border-right:1px solid var(--line)"><div class="pcpane-head"><h2>Nodes</h2></div>${nodeSegF()}${nodeSearch}${nodeFilters}<div class="scroll" style="padding:0 0 24px">${nodeList(true)}</div></div>
+    <div class="screen"><div class="secure" style="max-width:660px"><div style="margin:0 -16px">${repHead()}</div>
+      <p class="hint" style="margin:0 0 4px">You are an administrator of this repeater. Changes are sent over the radio network.</p>
+      <div class="gt" style="padding-left:12px">Status</div><div class="grp-card" style="margin:0"><div class="grow"><div class="tx"><b>Battery</b></div><span class="val">91 %</span></div><div class="grow"><div class="tx"><b>Last heard</b></div><span class="val">${S.scn === 'wait' ? 'Asked 1 min ago' : '6 h ago'}</span></div></div>
+      ${pcSections(d.sections)}</div></div></div>${sheetHtml(true)}`;
+}
+
+
+/* ---------- the whole app: Chats, Map, Mesh, and more under Nodes ---------- */
+Object.assign(I, {
+  clip: svg('<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.5 3.5 0 015 5l-8.5 8.5a2 2 0 01-3-3L14 7"/>'),
+  send: svg('<path d="M4 12l16-8-6 16-3-7z"/>'),
+  mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14" stroke-width="2.4"/>'),
+  qr: svg('<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h3v3M20 14v6M14 20h3"/>'),
+  link: svg('<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1-1"/>'),
+  sensor: svg('<path d="M12 3v12M9 15a3 3 0 106 0 3 3 0 00-6 0"/>'),
+  page: svg('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+  alert: svg('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/>'),
+});
+const mainTabs = on => `<div class="tabs">${[['chats', 'Chats', I.chat], ['map', 'Map', I.map], ['nodes', 'Nodes', I.nodes], ['mesh', 'Mesh', I.mesh]].map(([k, t, ic]) => `<button data-view="${k}" class="${on === k ? 'on' : ''}">${ic}${t}</button>`).join('')}</div>`;
+const AV = ['#3B6EA8', '#6B5B95', '#B5651D', '#2E7D8C', '#9C4A6E', '#2F7D5B'];
+const avTop = `<button class="avbtn" data-view="home" aria-label="Me and settings">A</button>`;
+const chipsRow = (list, on) => `<div class="chiprow">${list.map(l => `<button class="chip" aria-pressed="${l === on}">${l}</button>`).join('')}</div>`;
+const crow = o => `<button class="crow" data-scn="${o.go || 'chat'}"><span class="cav ${o.sq ? 'sq' : ''}" style="background:${o.c}">${o.av}</span><span class="tx"><b>${o.t}${o.kind ? `<span class="kind ${o.mc ? 'mc' : ''}">${o.kind}</span>` : ''}</b><span>${o.p}</span></span><span class="cr"><small>${o.time}</small>${o.badge ? `<i class="bdg ${o.mc ? 'mc' : ''}">${o.badge}</i>` : ''}</span></button>`;
+const CH = [
+  { av: '#', c: 'var(--accent)', t: '#public', p: 'Peter: Anyone near Skagen with a radio?', time: '12:41', badge: 3 },
+  { av: '#', c: 'var(--accent)', t: '#nordjylland@dk', p: 'Hanne: The Hirtshals repeater is back', time: '11:05' },
+];
+const DM = [
+  { av: 'H', c: AV[1], t: 'Hanne', p: '✓✓ See you at 5?', time: '12:30' },
+  { av: '?', c: AV[3], t: 'Unnamed · 4230', p: 'Hi, is this the Skagen repeater?', time: 'Yesterday', badge: 1 },
+  { av: 'P', c: AV[0], t: 'Peter', p: 'Thanks, got it', time: 'Mon' },
+];
+const MC = [
+  { av: '#', c: 'var(--mc)', t: 'Public', kind: 'Channel', mc: true, go: 'mcchat', p: 'Kasper: Good morning from Odense', time: '07:55', badge: 2 },
+  { av: 'R', c: 'var(--mc)', t: 'Hilltop', kind: 'Repeater', mc: true, go: 'mcchat', p: 'Last heard 4 hops away', time: 'Tue', sq: true },
+];
+const chatList = alert => `${alert ? `<div class="alertcard"><span class="ico">${I.alert}</span><div class="tx"><b>Storm warning, North Jutland</b><span>Verified alert · from today 18:00</span></div><button class="btn small">Open</button></div>` : ''}
+  <div class="gt">Channels</div><div class="grp-card">${CH.map(crow).join('')}</div>
+  <div class="gt">Direct</div><div class="grp-card">${DM.map(crow).join('')}</div>
+  <div class="gt mc">MeshCore</div><div class="grp-card">${MC.map(crow).join('')}</div>`;
+const bubble = (mine, text, time, extra) => `<div class="msg ${mine ? 'mine' : ''}"><div class="bub2">${text}<small>${time}${mine && extra ? ' · ' + extra : ''}</small></div>${!mine && extra ? `<div class="route">${extra}</div>` : ''}</div>`;
+function convoBody(mc) {
+  if (mc) return `<div class="day">Today</div>
+    ${bubble(false, '<b>Kasper</b><br>Good morning from Odense', '07:55', 'Heard by 4 repeaters · best SNR 9 dB')}
+    ${bubble(false, '<b>Mette</b><br>Anyone on the bridge?', '07:58', 'Heard by 2 repeaters · best SNR 4 dB')}`;
+  return `<div class="day">Today</div>
+    ${bubble(false, 'Are you home soon?', '12:28', '2 hops · Skagen › Hirtshals')}
+    ${bubble(true, 'Yes, leaving now', '12:29', '')}
+    ${bubble(true, 'See you at 5?', '12:30', '')}<div class="delivered">Delivered</div>`;
+}
+const composer = `<div class="composer"><button class="iconbtn" aria-label="Attach">${I.clip}</button><div class="field">Message</div><button class="iconbtn send" aria-label="Voice message">${I.mic}</button></div>`;
+const newChat = () => `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="New chat"><div class="grab"></div><h3>New chat</h3><p class="sheetsub">Choose how to start.</p>
+  <button class="choice"><span class="ic">${I.net}</span><span><b>Join or create a channel</b><span>A group, open to many or private</span></span></button>
+  <button class="choice"><span class="ic">${I.qr}</span><span><b>Add by QR code</b><span>Scan a friend's code</span></span></button>
+  <button class="choice"><span class="ic">${I.link}</span><span><b>Add from a link</b><span>A link someone sent you</span></span></button>
+  <p class="hint" style="text-align:center"><button class="link">Type an address instead</button></p></div>`;
+function chatsPhone() {
+  isPhone = true;
+  if (S.scn === 'chat' || S.scn === 'mcchat') {
+    const mc = S.scn === 'mcchat';
+    return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" data-scn="list" aria-label="Back">${I.back}</button><div class="ttl"><h2>${mc ? 'Public' : 'Hanne'}${mc ? '<span class="kind mc">MeshCore</span>' : ''}</h2><small>${mc ? 'Channel · heard by many repeaters' : 'Reachable · 2 hops'}</small></div></div>
+      <div class="scroll convo">${convoBody(mc)}</div>${composer}</div>`;
+  }
+  return `${statusBar}<div class="screen"><div class="hd"><h2>Chats</h2>${avTop}</div>${chipsRow(['All', 'Unread', 'People', 'Channels', 'MeshCore'], 'All')}
+    <div class="scroll" style="padding:0 0 90px">${chatList(S.scn === 'alert')}</div><button class="fab" data-scn="new" aria-label="New chat">${I.plus}</button></div>${mainTabs('chats')}${S.scn === 'new' ? newChat() : ''}`;
+}
+function chatsPC() {
+  isPhone = false;
+  const mc = S.scn === 'mcchat';
+  return `${pcTop('Chats', 'Connected')}<div class="body">${pcRail('chats', true)}
+    <div class="screen" style="max-width:340px;border-right:1px solid var(--line)"><div class="pcpane-head"><h2>Chats</h2><button class="btn small" data-scn="new">New chat</button></div>${chipsRow(['All', 'Unread', 'People', 'Channels', 'MeshCore'], 'All')}<div class="scroll" style="padding:0 0 20px">${chatList(S.scn === 'alert')}</div></div>
+    <div class="screen"><div class="hd"><div class="ttl"><h2>${mc ? 'Public' : 'Hanne'}${mc ? '<span class="kind mc">MeshCore</span>' : ''}</h2><small>${mc ? 'Channel · heard by many repeaters' : 'Reachable · 2 hops'}</small></div></div><div class="scroll convo">${convoBody(mc)}</div>${composer}</div></div>${S.scn === 'new' ? newChat() : ''}`;
+}
+
+/* Map */
+function mapSvg(sel) {
+  const rep = (x, y, c = 'var(--accent)', ring) => `<rect x="${x - 7}" y="${y - 7}" width="14" height="14" rx="4" fill="${c}" ${ring ? `stroke="${ring}" stroke-width="3"` : ''}/>`;
+  return `<svg viewBox="0 0 300 380" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Offline map of Denmark">
+    <defs><pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="var(--line)" stroke-width="1"/></pattern></defs>
+    <rect width="300" height="380" fill="url(#g)"/>
+    <g fill="var(--accent-soft)" stroke="var(--line)" stroke-width="2" stroke-linejoin="round">
+      <polygon points="105,25 140,14 168,38 160,74 176,104 166,142 150,172 142,204 122,230 98,226 88,192 82,150 94,108 98,70"/>
+      <polygon points="158,246 192,240 204,264 172,276"/><polygon points="222,222 262,210 272,252 240,280 220,258"/><circle cx="268" cy="318" r="14"/></g>
+    ${rep(138, 24, 'var(--accent)', sel === 'skagen' ? 'var(--ink)' : '')}${rep(122, 46)}${rep(132, 102)}${rep(98, 104, 'var(--accent)', 'var(--warn)')}
+    <rect x="112" y="135" width="14" height="14" rx="4" fill="var(--mc)"/>
+    <circle cx="170" cy="152" r="6" fill="${AV[0]}"/><circle cx="150" cy="96" r="6" fill="${AV[1]}"/><circle cx="196" cy="256" r="6" fill="${AV[2]}"/>
+    <rect x="116" y="182" width="12" height="12" rx="3" fill="#2a9aa6"/><rect x="236" y="240" width="12" height="12" rx="3" fill="#2a9aa6" stroke="var(--warn)" stroke-width="3"/>
+    <path d="M210 100l7 7-7 7-7-7z" fill="var(--accent)"/>
+  </svg>`;
+}
+const mapCard = () => `<div class="mapcard"><span class="cav sq" style="background:var(--accent)">${I.radio}</span><div class="tx"><b>Skagen</b><span>Repeater · 3 hops · signal fair</span></div><button class="btn small">Message</button><button class="btn primary small">Open</button></div>`;
+function mapPhone() {
+  isPhone = true;
+  return `${statusBar}<div class="screen"><div class="hd"><h2>Map</h2>${avTop}</div>${chipsRow(['All', 'People', 'Repeaters', 'Sensors'], 'All')}
+    <div class="mapbox">${mapSvg(S.scn === 'selected' ? 'skagen' : '')}<div class="legend"><span><i class="lg dot"></i>Person</span><span><i class="lg sq"></i>Repeater</span><span><i class="lg dia"></i>Room</span><span><i class="lg sn"></i>Sensor</span></div>${S.scn === 'selected' ? mapCard() : ''}</div>
+    <p class="hint2" style="margin:0;padding:8px 18px">12 nodes have no position and are not drawn.</p></div>${mainTabs('map')}`;
+}
+function mapPC() {
+  isPhone = false;
+  return `${pcTop('Map', 'Connected')}<div class="body">${pcRail('map', true)}<div class="screen"><div class="pcpane-head"><h2>Map</h2></div>${chipsRow(['All', 'People', 'Repeaters', 'Sensors'], 'All')}
+    <div class="mapbox" style="margin:0 16px 16px;flex:1">${mapSvg('skagen')}<div class="legend"><span><i class="lg dot"></i>Person</span><span><i class="lg sq"></i>Repeater</span><span><i class="lg dia"></i>Room</span><span><i class="lg sn"></i>Sensor</span></div></div></div>
+    <div class="screen" style="max-width:300px;border-left:1px solid var(--line)"><div class="pcpane-head"><h2>Skagen</h2></div><div style="padding:0 16px">${mapCard().replace('class="mapcard"', 'class="mapcard flat"')}<div class="gt" style="padding-left:12px">Status</div><div class="grp-card" style="margin:0"><div class="grow"><div class="tx"><b>Battery</b></div><span class="val">91 %</span></div><div class="grow"><div class="tx"><b>Last heard</b></div><span class="val">6 h ago</span></div></div><p class="hint2" style="padding-left:12px">12 nodes have no position and are not drawn.</p></div></div></div>`;
+}
+
+/* Mesh */
+function meshBody(pc) {
+  const bad = S.scn === 'problem';
+  return `<div class="meshhead ${bad ? 'bad' : ''}"><b>${bad ? 'No radio is connected' : 'Online, and your radio is in use'}</b><span>${bad ? 'Messages go over the internet only.' : 'Messages travel by radio and the internet.'}</span>${bad ? '<button class="btn primary small" style="margin-top:8px">Turn on radio</button>' : ''}</div>
+  <div class="tiles ${pc ? 'pc4' : ''}">
+    <div class="tile"><small>Post office</small><b>Off</b><span>Needs a PC or server</span></div>
+    <div class="tile"><small>Shared network</small><b>Linked</b><span>2 links</span></div>
+    <div class="tile"><small>Carrying</small><b>3</b><span>messages for others</span></div>
+    <div class="tile"><small>Radio</small><b>${bad ? 'Off' : '14'}</b><span>${bad ? 'not connected' : 'others nearby'}</span></div></div>
+  <div class="card meshcard"><b>Airtime</b><span class="hint">3 % used of the 10 % limit</span><div class="meter"><i style="width:30%"></i></div></div>
+  <div class="gt">Shared network</div><div class="grp-card"><div class="grow"><div class="tx"><b>nj01</b><span>The shared internet link</span></div><span class="val">Connected</span></div></div>
+  <div class="gt mc">MeshCore</div><div class="grp-card"><div class="grow mcrow"><span class="ic">${I.net}</span><div class="tx"><b>MeshCore radio connected</b><span>38 nodes heard · 5 repeaters</span></div></div><div style="display:flex;gap:10px;padding:0 14px 12px"><button class="btn small">Advert</button><button class="btn small">Scan now</button></div></div>
+  <div style="display:flex;gap:10px;padding:10px 16px"><button class="btn small">Announce now</button><button class="btn small">Sync now</button></div>
+  <div class="gt">Details</div><div class="grp-card">${['Neighbours and routes', 'Alerts', 'All numbers', 'Log'].map(x => `<button class="grow"><div class="tx"><b>${x}</b></div><span class="ch">${I.chev}</span></button>`).join('')}</div>`;
+}
+function meshPhone() { isPhone = true; return `${statusBar}<div class="screen"><div class="hd"><h2>Mesh</h2>${avTop}</div><div class="scroll" style="padding:0 0 24px">${meshBody(false)}</div></div>${mainTabs('mesh')}`; }
+function meshPC() { isPhone = false; return `${pcTop('Mesh', 'Connected')}<div class="body">${pcRail('mesh', true)}<div class="screen"><div class="pcpane-head"><h2>Mesh</h2></div><div class="scroll" style="padding:0 20px 24px"><div style="max-width:700px">${meshBody(true)}</div></div></div></div>`; }
+
+/* Nodes: sensors and pages */
+function sensorsBody() {
+  const r = (ic, c, t, sub, cls) => `<div class="grow"><span class="ic" style="background:${c};color:#fff">${ic}</span><div class="tx"><b>${t}</b><span class="${cls || ''}">${sub}</span></div><span class="ch">${I.chev}</span></div>`;
+  return `<div class="gt">Sensors</div><div class="grp-card">${r(I.sensor, '#2a9aa6', 'Garden', '12.4 °C · updated 2 min ago')}${r(I.sensor, 'var(--warn)', 'Freezer', '−17 °C · alarm above −15 °C', 'rd')}${r(I.sensor, 'var(--signal)', 'Hut door', 'Quiet for 3 h', 'am')}</div><div class="hint2">An alarm also shows as a card at the top of Chats and on the Map.</div>`;
+}
+function pagesBody() {
+  const r = (t, sub) => `<div class="grow"><span class="ic">${I.page}</span><div class="tx"><b>${t}</b><span>${sub}</span></div><span class="ch">${I.chev}</span></div>`;
+  return `<div style="padding:0 16px 8px"><input class="in" placeholder="Open a page address"></div><div class="gt">Favourites</div><div class="grp-card">${r('Skagen weather', 'Updated 20 min ago')}${r("Hanne's page", 'maarse://ab12…')}</div>`;
+}
+
+
+/* ---------- My devices: link phone, computer and radio ---------- */
+const qrSvg = `<svg viewBox="0 0 21 21" width="150" height="150" role="img" aria-label="QR code" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/>${(() => { let o = ''; const f = (x, y) => { o += `<rect x="${x}" y="${y}" width="7" height="7" fill="#111"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#111"/>`; }; f(0, 0); f(14, 0); f(0, 14); let k = 7; for (let y = 0; y < 21; y++) for (let x = 0; x < 21; x++) { if ((x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12)) continue; k = (k * 1103515245 + 12345) & 0x7fffffff; if (k % 5 < 2) o += `<rect x="${x}" y="${y}" width="1" height="1" fill="#111"/>`; } return o; })()}</svg>`;
+const DEVS = [
+  [I.phone || I.radio, 'Anna\'s phone', 'This phone', 'This device'],
+  [I.computer || I.radio, 'Dennis\' PC', 'Connected over home Wi-Fi', 'Connected'],
+  [I.radio, 'Your Må:rse radio', 'Bluetooth · battery 82 %', 'Connected'],
+];
+function devRows(pc) {
+  return `<div class="gt">Your devices · 3 of 4</div><div class="grp-card">${DEVS.map(([ic, n, sub, v], i) => `<div class="grow"><span class="ic">${ic}</span><div class="tx"><b>${n}</b><span>${sub}</span></div>${i === 1 ? `<button class="link" data-scn="remove" style="min-height:44px">Remove</button>` : `<span class="val">${v}</span>`}</div>`).join('')}</div>
+  <div style="padding:10px 16px"><button class="btn primary" data-scn="${pc ? 'qr' : 'found'}" style="width:100%">Add a device</button></div>
+  <div class="hint2">Each device is approved by your account, so none of them needs a password. Up to 4. Computers and phones must be on the same network, or on your VPN. The radio follows the device it is paired with.</div>
+  <div class="gt">If you lose everything</div><div class="grp-card"><button class="grow"><div class="tx"><b>Recovery words</b><span>Six words that bring your account back on a new device</span></div><span class="ch">${I.chev}</span></button></div>`;
+}
+const codeBoxes = (v, fill) => `<div class="codeboxes">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${fill ? 'f' : ''}">${fill ? v[i] : ''}</i>`).join('')}</div>`;
+const devSheet = pc => {
+  if (S.scn === 'remove') return `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="Remove Dennis' PC"><div class="grab"></div><h3>Remove Dennis' PC?</h3><p class="sheetsub">Your account stops approving it, so it is shut out at once. Your messages stay on your other devices. You can add it again later.</p><div class="actions"><button class="btn" data-scn="list">Cancel</button><button class="btn danger" data-scn="list">Remove</button></div></div>`;
+  if (pc && S.scn === 'qr') return `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="Add a phone"><div class="grab"></div><h3>Add a phone</h3><p class="sheetsub">Open Må:rse on the phone, choose Add a device, and scan this code.</p><div style="text-align:center;margin:6px 0">${qrSvg}</div><p class="sheetnote" style="text-align:center">Your account approves the new device. Works on this network or your VPN. Valid for 2 minutes, one use.</p><div class="actions"><button class="btn" data-scn="list">Cancel</button><button class="btn" data-scn="code">Show a code instead</button></div></div>`;
+  if (pc && S.scn === 'code') return `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="Pairing code"><div class="grab"></div><h3>Anna's phone wants to connect</h3><p class="sheetsub">Type this code on the phone. If you do not know this phone, choose Cancel.</p><div class="bigcode">482 913</div><p class="sheetnote" style="text-align:center">Valid for 2 minutes, one use.</p><div class="actions"><button class="btn" data-scn="list">Cancel</button></div></div>`;
+  if (!pc && S.scn === 'found') return `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="Add a device"><div class="grab"></div><h3>Add a device</h3><p class="sheetsub">Looking on this network…</p>
+    <button class="choice" data-scn="code"><span class="ic">${I.computer || I.radio}</span><span><b>Dennis' PC</b><span>Found on this network</span></span></button>
+    <button class="choice" data-scn="qr"><span class="ic">${I.qr}</span><span><b>Scan a code</b><span>Use the QR code shown on the computer</span></span></button>
+    <p class="hint" style="text-align:center"><button class="link">Not here? Type the address</button></p></div>`;
+  if (!pc && S.scn === 'qr') return `<div class="scrim" data-scn="list"></div><div class="sheet camera" role="dialog" aria-label="Scan"><div class="grab"></div><h3>Scan the code</h3><div class="viewfinder"><i></i><i></i><i></i><i></i></div><p class="sheetnote" style="text-align:center">Hold the camera towards the code on the computer.</p><div class="actions"><button class="btn" data-scn="found">Back</button><button class="btn" data-scn="code">Use a code instead</button></div></div>`;
+  if (!pc && S.scn === 'code') return `<div class="scrim" data-scn="list"></div><div class="sheet" role="dialog" aria-label="Enter the code"><div class="grab"></div><h3>Enter the code</h3><p class="sheetsub">It is shown on Dennis' PC.</p>${codeBoxes('482913', true)}<div class="actions"><button class="btn" data-scn="found">Back</button><button class="btn primary" data-scn="list">Connect</button></div></div>`;
+  return '';
+};
+function devicesPhone() { isPhone = true; return `${statusBar}<div class="screen"><div class="hd"><button class="iconbtn" data-view="home" aria-label="Back">${I.back}</button><h2>My devices</h2></div><div class="scroll" style="padding:0 0 24px">${devRows(false)}</div></div>${devSheet(false)}`; }
+function devicesPC() { isPhone = false; return `${pcTop('Settings', 'Connected')}<div class="body">${pcRail(null)}<div class="pcmain" style="overflow:auto"><div class="secure" style="padding-top:12px"><h2 style="margin:0 0 4px">My devices</h2>${devRows(true)}</div></div></div>${devSheet(true)}`; }
+
+/* ---------- render ---------- */
+function render() {
+  renderCore();
+  if (S.lang === 'da') { daTranslate($('#phone')); daTranslate($('#pc')); }
+  const bl = $('#barLang'); bl.querySelectorAll('.chip').forEach(c => c.remove());
+  [['en', 'English'], ['da', 'Dansk']].forEach(([k, l]) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = l; b.setAttribute('aria-pressed', S.lang === k); b.onclick = () => { S.lang = k; render(); }; bl.append(b); });
+}
+function renderCore() {
+  const g = S.view === 'guide';
+  const PHV = { guide: guidePhone, chats: chatsPhone, map: mapPhone, nodes: nodesPhone, mesh: meshPhone, devices: devicesPhone }, PCV = { guide: guidePC, chats: chatsPC, map: mapPC, nodes: nodesPC, mesh: meshPC, devices: devicesPC };
+  $('#phone').innerHTML = (PHV[S.view] || mePhone)();
+  $('#pc').innerHTML = (PCV[S.view] || mePC)();
+  const bv = $('#barView'); bv.querySelectorAll('.chip').forEach(c => c.remove());
+  VIEWS.forEach(([k, l]) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = l; b.setAttribute('aria-pressed', S.view === k); b.onclick = () => { S.menu = false; S.sheet = null; S.view = k; S.scn = DEFSCN[k]; S.page = null; render(); }; bv.append(b); });
+  const bs = $('#barScn'); bs.querySelectorAll('.chip').forEach(c => c.remove());
+  SCNS[S.view].forEach(([k, l]) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = l; b.setAttribute('aria-pressed', S.scn === k); b.onclick = () => { S.scn = k; S.sheet = null; S.pwr = 14; if (S.view === 'adv' && k === 'warn') { S.page = 'radio'; S.sheet = 'power'; S.pwr = 20; } render(); }; bs.append(b); });
+  if (g) { const b = document.createElement('button'); b.className = 'chip'; b.textContent = 'Next step: ' + STEPS[(S.step + 1) % STEPS.length]; b.onclick = () => { S.step = (S.step + 1) % STEPS.length; render(); }; bs.append(b); }
+}
+
+/* ---------- Danish view: a test of longer words ---------- */
+const DA = {
+'Welcome':'Velkommen','Your radio':'Din radio','Your name':'Dit navn','Help the network':'Hjælp nettet','Messages':'Beskeder','Ready':'Klar',
+'Welcome to Må:rse':'Velkommen til Må:rse','Set up Må:rse':'Opsæt Må:rse',
+'Send messages to people nearby, without mobile network or internet. A small radio does the work. This takes about three minutes.':'Send beskeder til folk i nærheden, uden mobilnet og internet. En lille radio klarer arbejdet. Det tager omkring tre minutter.',
+'You can':'Du kan','write to people and groups within radio range, and further when others pass your message on.':'skrive til folk og grupper inden for radiorækkevidde, og længere når andre sender din besked videre.',
+'keep going when the mobile network is down, also in the car.':'blive ved, når mobilnettet er nede, også i bilen.',
+'reach people far away through the shared network on the internet.':'nå folk langt væk gennem det fælles net på internettet.',
+'You cannot':'Du kan ikke','make calls or send large photos. Messages are short on purpose.':'ringe eller sende store billeder. Beskeder er korte med vilje.',
+'reach someone nobody can relay to. Range depends on who else is around.':'nå en, ingen kan sende videre til. Rækkevidden afhænger af, hvem der ellers er i nærheden.',
+'Nothing is shared with anyone until you have read the step "Help the network".':'Intet deles med nogen, før du har læst trinnet "Hjælp nettet".',
+'Find your radio':'Find din radio','Switch the radio on and keep it close to this phone.':'Tænd radioen, og hold den tæt på telefonen.','Switch the radio on and keep it close to this computer.':'Tænd radioen, og hold den tæt på computeren.','Switch the radio on and keep it close.':'Tænd radioen, og hold den tæt på.',
+'Bluetooth is off.':'Bluetooth er slået fra.','Må:rse needs it to talk to the radio.':'Må:rse skal bruge det for at tale med radioen.','Turn on Bluetooth':'Slå Bluetooth til',
+'No radio found.':'Ingen radio fundet.','Check that it is on (the screen or a light should be lit) and charged.':'Tjek, at den er tændt (skærmen eller en lampe skal lyse) og opladet.','Search again':'Søg igen','I do not have a radio yet':'Jeg har ikke en radio endnu',
+'We found one nearby.':'Vi fandt en i nærheden.','Your Må:rse radio':'Din Må:rse-radio','Found nearby · strong signal · battery 82 %':'Fundet i nærheden · stærkt signal · batteri 82 %',
+'Radio answers':'Radioen svarer','Version 0.9.15 is the newest':'Version 0.9.15 er den nyeste','Set for Denmark':'Indstillet til Danmark','Frequency, power and rules are set automatically':'Frekvens, effekt og regler er sat automatisk',
+'Role: Portable':'Rolle: Bærbar','You carry it. A fixed repeater is set up from Me › Advanced':'Du bærer den. En fast repeater sættes op under Mig › Avanceret',
+'What should others call you?':'Hvad skal andre kalde dig?','This is the name your friends see. You can change it any time.':'Det er navnet, dine venner ser. Du kan ændre det når som helst.','Checked: no one nearby uses this name.':'Tjekket: ingen i nærheden bruger dette navn.',
+'Help the network grow':'Hjælp nettet med at vokse','Your radio hears other radios. Share simple statistics about that with the shared network, so everyone can see where coverage is good and where it is missing.':'Din radio hører andre radioer. Del enkel statistik om det med det fælles net, så alle kan se, hvor dækningen er god, og hvor den mangler.',
+'Share anonymous statistics':'Del anonym statistik','Recommended. You can change it later under Me › Internet and sharing.':'Anbefalet. Du kan ændre det senere under Mig › Internet og deling.',
+'Sent':'Sendes','Never sent':'Sendes aldrig','When a packet was heard':'Hvornår en pakke blev hørt','Type and size':'Type og størrelse','Signal strength':'Signalstyrke','Which radios it passed':'Hvilke radioer den kom forbi','Message text':'Beskedtekst','Your contacts':'Dine kontakter','Your own messages':'Dine egne beskeder','Your position':'Din position',
+'On, for this radio only. Radios share one by one.':'Til, kun for denne radio. Radioer deler hver for sig.','Off: nothing is sent. Må:rse works exactly the same.':'Fra: intet sendes. Må:rse virker nøjagtig det samme.',
+'How should Må:rse tell you about a message?':'Hvordan skal Må:rse fortælle dig om en besked?','Notifications':'Notifikationer','Show new messages and play a sound':'Vis nye beskeder og afspil en lyd','In the car':'I bilen','Read messages aloud and reply with quick answers in Android Auto':'Læs beskeder højt og svar med hurtige svar i Android Auto','Reading aloud in the car is set on the phone.':'Oplæsning i bilen indstilles på telefonen.',
+'Må:rse is ready':'Må:rse er klar','Everything was set and checked by reading it back.':'Alt er indstillet og tjekket ved at læse det tilbage.','Radio':'Radio','Name':'Navn','Sharing':'Deling','Your Må:rse radio · set for Denmark':'Din Må:rse-radio · indstillet til Danmark','Sharing anonymous statistics':'Deler anonym statistik','Not sharing':'Deler ikke','Notifications on · car on':'Notifikationer til · bil til','Notifications on':'Notifikationer til','Change':'Ændr',
+'Details can be changed later under Me. Advanced settings are there too.':'Detaljer kan ændres senere under Mig. Avancerede indstillinger findes også dér.',
+'Get started':'Kom i gang','Next':'Næste','Open Må:rse':'Åbn Må:rse','Back':'Tilbage','Not set up':'Ikke opsat','Connected':'Forbundet','Settings':'Indstillinger','Map':'Kort','Nodes':'Noder',
+'Me':'Mig','Address ab12cd34… · 2 devices':'Adresse ab12cd34… · 2 enheder','2 devices':'2 enheder',
+'All good':'Alt er i orden','Your radio is connected. 14 others nearby in the last hour.':'Din radio er forbundet. 14 andre i nærheden den sidste time.','One thing needs you':'Én ting kræver dig','Bluetooth is off, so Må:rse cannot reach your radio.':'Bluetooth er slået fra, så Må:rse kan ikke nå din radio.',
+'Connected · battery 82 %':'Forbundet · batteri 82 %','Not connected':'Ikke forbundet','Notifications and sounds':'Notifikationer og lyde',
+'Need more control? Choose':'Vil du have mere kontrol? Vælg','Advanced':'Avanceret','in the ⋮ menu at the top.':'i ⋮-menuen øverst.',
+'Settings view':'Visning af indstillinger','Simple':'Enkel','A few settings, guided':'Få indstillinger, med vejledning','Every setting':'Alle indstillinger',
+'This phone':'Denne telefon','Tools':'Værktøjer','My radio':'Min radio','Role, frequency, place, Bluetooth, firmware':'Rolle, frekvens, sted, Bluetooth, firmware','Internet and sharing':'Internet og deling','Shared network, statistics, post office':'Det fælles net, statistik, postkontor','Messages and sound':'Beskeder og lyd','Notifications, quick replies, history':'Notifikationer, hurtige svar, historik','Separate identity and radio network':'Egen identitet og eget radionet','Traffic, experiments, home server':'Trafik, forsøg, hjemmeserver',
+'Language':'Sprog','Automatic':'Automatisk','Keep running in the background':'Bliv ved med at køre i baggrunden','Messages arrive with the screen off.':'Beskeder kommer frem, også med slukket skærm.','Reset all settings to default':'Nulstil alle indstillinger','Reset all settings':'Nulstil alle indstillinger',
+'Overview':'Overblik','This computer':'Denne computer','Appearance and language':'Udseende og sprog',
+'Radio settings':'Radioindstillinger','Role':'Rolle','Portable is carried, Repeater stays fixed':'Bærbar bæres, Repeater står fast','Portable':'Bærbar','Region preset':'Områdeforudindstilling','Denmark':'Danmark','Sets frequency and power below':'Sætter frekvens og effekt herunder','Frequency':'Frekvens','Spreading factor':'Spredningsfaktor','Bandwidth':'Båndbredde','Transmit power':'Sendeeffekt','Changed':'Ændret',
+'Name, place and sharing':'Navn, sted og deling','Position sharing':'Positionsdeling','About 1 km':'Cirka 1 km','Antenna and owner':'Antenne og ejer','Not a fixed node':'Ikke en fast node','Public. Shown on the map.':'Offentligt. Vises på kortet.','Share battery and uptime':'Del batteri og driftstid','Helps others see if a node is healthy.':'Hjælper andre med at se, om en node har det godt.','Regions':'Regioner','Channel messages with a region only travel where nodes have it.':'Kanalbeskeder med en region rejser kun, hvor noder har den.',
+'Bluetooth name':'Bluetooth-navn','Bluetooth code':'Bluetooth-kode','Own code set':'Egen kode er sat','The radio never shows it':'Radioen viser den aldrig','Radio software':'Radiosoftware','Newest version. Update over USB, Bluetooth or Wi-Fi.':'Nyeste version. Opdater over USB, Bluetooth eller Wi-Fi.',
+'Only at the radio':'Kun ved radioen','Not set':'Ikke sat','For a fixed repeater with a link to nj01':'Til en fast repeater med forbindelse til nj01','Administrators':'Administratorer','1 of 4':'1 af 4','Who may manage this radio from afar':'Hvem der må styre denne radio på afstand','Radio beeper':'Radiobip','A radio with a buzzer beeps when a message arrives.':'En radio med bipper bipper, når en besked kommer.',
+'What should this radio do for others?':'Hvad skal radioen gøre for andre?','You carry it. Passes messages on only when it has to.':'Du bærer den. Sender kun beskeder videre, når det er nødvendigt.','Fixed on a roof or mast. Passes messages on for everyone.':'Fast på et tag eller en mast. Sender beskeder videre for alle.','Cancel':'Annuller','Save':'Gem',
+'The Denmark preset sets 14 dBm.':'Danmark-forudindstillingen er 14 dBm.','Within the Denmark preset.':'Inden for Danmark-forudindstillingen.','Above the Denmark preset. Other radios may hear you worse, and the rules for this band may not allow it.':'Over Danmark-forudindstillingen. Andre radioer kan høre dig dårligere, og reglerne for båndet tillader det måske ikke.','Reset to default':'Nulstil til standard','Try on the repeater':'Prøv på repeateren','The repeater uses the new value for a while. If you do not confirm in time, it goes back by itself.':'Repeateren bruger den nye værdi et stykke tid. Hvis du ikke bekræfter i tide, går den tilbage af sig selv.',
+'Waiting for the repeater.':'Venter på repeateren.','Asked 1 min ago. Nothing changes until it answers.':'Spurgt for 1 min siden. Intet ændres, før den svarer.','Radio changes are tried first.':'Radioændringer prøves først.','The repeater uses the new values for a while. If you do not confirm in time, it goes back by itself, so a wrong value cannot cut you off.':'Repeateren bruger de nye værdier et stykke tid. Bekræfter du ikke i tide, går den tilbage af sig selv, så en forkert værdi ikke kan afskære dig.','Not possible from afar':'Ikke muligt på afstand','Wi-Fi and administrators are changed at the radio itself, over USB or Bluetooth. Everything above can be changed from here.':'Wi-Fi og administratorer ændres ved selve radioen, over USB eller Bluetooth. Alt ovenfor kan ændres herfra.',
+'Needs a PC or server':'Kræver en pc eller server','Update over the radio network':'Opdater over radionettet',
+'Internet':'Internet','Shared network link':'Link til det fælles net','Reach far away through nj01, the shared internet link':'Nå langt væk gennem nj01, det fælles internetlink','Also connect to':'Forbind også til','2 hosts':'2 værter',"Friends' hosts, your home PC":'Venners værter, din hjemme-pc','For this radio. Needs a link to the shared network.':'For denne radio. Kræver forbindelse til det fælles net.',
+'Post office':'Postkontor','Keep mail for others':'Opbevar post til andre','Off':'Fra','Needs a PC or server that is switched on':'Kræver en pc eller server, der er tændt','Size':'Størrelse','My mailbox':'Min postkasse','None':'Ingen',
+'Direct messages':'Direkte beskeder','Notify when someone writes to you':'Giv besked, når nogen skriver til dig','Channel messages':'Kanalbeskeder','Notify about new messages in your channels':'Giv besked om nye beskeder i dine kanaler','Sounds':'Lyde','Soft':'Blød','Replies':'Svar','Quick replies':'Hurtige svar','6 replies':'6 svar','Short answers you can send with one tap':'Korte svar, du kan sende med ét tryk','Read aloud and reply in Android Auto':'Læs højt og svar i Android Auto','History':'Historik','Keep history':'Gem historik','90 days':'90 dage','Stored unencrypted on this device':'Gemt ukrypteret på denne enhed',
+'MeshCore setup':'MeshCore-opsætning','Set up first':'Sæt op først','Repeater admin':'Repeater-administration','Status and settings of a repeater you can log in to':'Status og indstillinger for en repeater, du kan logge ind på',
+'Traffic and debugging':'Trafik og fejlsøgning','Which way packets go, and why':'Hvilken vej pakker går, og hvorfor','Experimental':'Eksperimenter','Spectrum, GPS, signals, battery history':'Spektrum, GPS, signaler, batterihistorik','Home server':'Hjemmeserver','Always-on host':'Altid-tændt vært','Keep Må:rse running on a PC, Pi or server. Not needed for normal use.':'Lad Må:rse køre på en pc, Pi eller server. Ikke nødvendigt til normal brug.',
+'Sensors':'Sensorer','Pages':'Sider','All':'Alle','People':'Personer','Repeaters':'Repeatere','Favourites':'Favoritter','Needs attention (3)':'Kræver opmærksomhed (3)','Needs attention':'Kræver opmærksomhed','· 3 of 100':'· 3 af 100','All my repeaters':'Alle mine repeatere','Show all 100':'Vis alle 100','Sorted by region · filter with the chips above':'Sorteret efter region · filtrer med knapperne ovenfor',
+'You can change many at once: choose Select, tick the repeaters and change one setting for all of them. Each repeater gets its own status.':'Du kan ændre mange på én gang: vælg Markér, sæt flueben ved repeaterne, og ændr én indstilling for dem alle. Hver repeater får sin egen status.',
+'Repeater · 3 hops · heard 6 h ago · 91 %':'Repeater · 3 hop · hørt for 6 t siden · 91 %','Repeater · 4 hops · heard 12 min ago · 77 %':'Repeater · 4 hop · hørt for 12 min siden · 77 %','Repeater · 2 hops · heard 3 min ago · 88 %':'Repeater · 2 hop · hørt for 3 min siden · 88 %','Not heard for 2 days · battery 9 %':'Ikke hørt i 2 dage · batteri 9 %','Waiting for a change you sent':'Venter på en ændring, du sendte','Battery 14 %':'Batteri 14 %',
+'Message':'Skriv','Share':'Del','Repeater · 3 hops · heard 6 h ago':'Repeater · 3 hop · hørt for 6 t siden','Status':'Status','Battery':'Batteri','Signal':'Signal','Heard over 3 hops':'Hørt over 3 hop','Fair':'Middel','Last heard':'Sidst hørt','6 h ago':'6 t siden','Asked 1 min ago':'Spurgt for 1 min siden','Administer':'Administrér',
+'You are an administrator of this repeater. Changes are sent over the radio network.':'Du er administrator af denne repeater. Ændringer sendes over radionettet.','Radio and role':'Radio og rolle','Frequency, power, role':'Frekvens, effekt, rolle','Name and place':'Navn og sted','Name, position, antenna, regions':'Navn, position, antenne, regioner','Name and code':'Navn og kode',
+'Time, type, size':'Tid, type, størrelse','Radios passed':'Radioer den kom forbi','Contacts':'Kontakter','Own messages':'Egne beskeder','Sending settings':'Afsendelsesindstillinger','My devices':'Mine enheder','Phone, computer and radio':'Telefon, computer og radio','3 devices share your account':'3 enheder deler din konto',"Anna's phone":'Annas telefon','This phone':'Denne telefon','This device':'Denne enhed',"Dennis' PC":'Dennis\' pc','Connected over home Wi-Fi':'Forbundet over hjemmenet','Bluetooth · battery 82 %':'Bluetooth · batteri 82 %','Remove':'Fjern','Add a device':'Tilføj en enhed','Your devices · 3 of 4':'Dine enheder · 3 af 4',
+'Devices of yours share one name and your messages. Up to 4. Computers and phones must be on the same network, or on your VPN.':'Dine enheder deler ét navn og dine beskeder. Op til 4. Computere og telefoner skal være på samme netværk eller på dit VPN.','If you lose everything':'Hvis du mister det hele','Recovery words':'Gendannelsesord','Six words that bring your account back on a new device':'Seks ord, der får din konto tilbage på en ny enhed',
+"Remove Dennis' PC?":'Fjern Dennis\' pc?',"It stops following your account at once and its access key no longer works. Your messages stay on your other devices. You can add it again later.":'Den holder straks op med at følge din konto, og dens adgangsnøgle virker ikke mere. Dine beskeder bliver på dine andre enheder. Du kan tilføje den igen senere.',
+'Add a phone':'Tilføj en telefon','Open Må:rse on the phone, choose Add a device, and scan this code.':'Åbn Må:rse på telefonen, vælg Tilføj en enhed, og scan denne kode.','Works on this network or your VPN. Valid for 2 minutes, one use.':'Virker på dette netværk eller dit VPN. Gælder i 2 minutter, kun én gang.','Show a code instead':'Vis en kode i stedet',
+"Anna's phone wants to connect":'Annas telefon vil forbindes','Type this code on the phone. If you do not know this phone, choose Cancel.':'Skriv denne kode på telefonen. Kender du ikke telefonen, så vælg Annuller.','Valid for 2 minutes, one use.':'Gælder i 2 minutter, kun én gang.',
+'Looking on this network…':'Leder på dette netværk…','Found on this network':'Fundet på dette netværk','Scan a code':'Scan en kode','Use the QR code shown on the computer':'Brug QR-koden, der vises på computeren','Not here? Type the address':'Ikke her? Skriv adressen',
+'Scan the code':'Scan koden','Hold the camera towards the code on the computer.':'Hold kameraet hen mod koden på computeren.','Use a code instead':'Brug en kode i stedet','Enter the code':'Indtast koden','It is shown on Dennis\' PC.':'Den vises på Dennis\' pc.','Connect':'Forbind',
+'Each device is approved by your account, so none of them needs a password. Up to 4. Computers and phones must be on the same network, or on your VPN. The radio follows the device it is paired with.':'Hver enhed godkendes af din konto, så ingen af dem behøver en adgangskode. Op til 4. Computere og telefoner skal være på samme netværk eller på dit VPN. Radioen følger den enhed, den er koblet til.',
+'Your account stops approving it, so it is shut out at once. Your messages stay on your other devices. You can add it again later.':'Din konto holder op med at godkende den, så den er lukket ude med det samme. Dine beskeder bliver på dine andre enheder. Du kan tilføje den igen senere.',
+'Your account approves the new device. Works on this network or your VPN. Valid for 2 minutes, one use.':'Din konto godkender den nye enhed. Virker på dette netværk eller dit VPN. Gælder i 2 minutter, kun én gang.',
+'Access':'Adgang','Emergency access key':'Nødadgangsnøgle','Not used':'Ikke i brug','Only for a host without an account, like a server, or if approving fails. Devices normally use the approval from your account.':'Kun til en host uden konto, som en server, eller hvis godkendelsen fejler. Enheder bruger normalt godkendelsen fra din konto.','Approved devices':'Godkendte enheder','3 of 4':'3 af 4','Which devices your account approves, and when they last connected':'Hvilke enheder din konto godkender, og hvornår de sidst var forbundet',
+'Search 100 repeaters, names and tags':'Søg blandt 100 repeatere, navne og mærker','Waiting':'Venter','Search settings':'Søg i indstillinger',
+};
+const T = str => S.lang === 'da' ? (DA[str] ?? str) : str;
+function daTranslate(root) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const todo = [];
+  while (w.nextNode()) todo.push(w.currentNode);
+  for (const n of todo) {
+    const t = n.nodeValue.trim(); if (!t) continue;
+    let r = DA[t];
+    const m = t.match(/^(\d+) of (\d+)$/); if (m) r = n.parentElement.classList.contains('step') ? `Trin ${m[1]} af ${m[2]}` : `${m[1]} af ${m[2]}`;
+    if (r !== undefined) n.nodeValue = n.nodeValue.replace(t, r);
+  }
+  root.querySelectorAll('[placeholder]').forEach(e => { const r = DA[e.getAttribute('placeholder')]; if (r) e.setAttribute('placeholder', r); });
+  root.querySelectorAll('[aria-label]').forEach(e => { const r = DA[e.getAttribute('aria-label')]; if (r) e.setAttribute('aria-label', r); });
+}
+document.addEventListener('input', e => {
+  if (!e.target.matches('.slider')) return;
+  S.pwr = +e.target.value;
+  document.querySelectorAll('.slider').forEach(x => { x.value = S.pwr; });
+  document.querySelectorAll('.pv').forEach(x => { x.textContent = S.pwr; });
+  document.querySelectorAll('.pn').forEach(x => { x.className = 'pn preset-note' + (S.pwr > 14 ? ' red' : ''); x.textContent = T(S.pwr > 14 ? PWR_WARN : 'Within the Denmark preset.'); });
+});
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-menu]')) { S.menu = !S.menu; render(); return; }
+  if (S.menu && !e.target.closest('.menu')) { S.menu = false; render(); return; }
+  const vv = e.target.closest('[data-view]');
+  if (vv) { S.menu = false; S.sheet = null; S.view = vv.dataset.view; S.scn = DEFSCN[S.view]; S.page = null; render(); return; }
+  const t = e.target.closest('[data-act],[data-sw],[data-mode],[data-page],[data-scn],[data-sheet],[data-role],[data-pw]'); if (!t) return;
+  if (t.dataset.act === 'next') { if (S.step === STEPS.length - 1) { S.view = 'chats'; S.scn = 'list'; } else S.step++; }
+  else if (t.dataset.act === 'prev') S.step--;
+  else if (t.dataset.sw === 'share') S.share = !S.share;
+  else if (t.dataset.sw) { t.setAttribute('aria-checked', t.getAttribute('aria-checked') !== 'true'); return; }
+  else if (t.dataset.mode) { S.view = t.dataset.mode === 'adv' ? 'adv' : 'home'; S.scn = 'ok'; S.page = null; S.menu = false; }
+  else if (t.dataset.role) S.role = t.dataset.role;
+  else if (t.dataset.pw) S.pwr = +t.dataset.pw;
+  else if (t.dataset.sheet !== undefined) S.sheet = t.dataset.sheet || null;
+  else if (t.dataset.scn) { S.scn = t.dataset.scn; S.sheet = null; }
+  else if (t.dataset.page !== undefined) S.page = t.dataset.page || null;
+  render();
+});
+$('#theme').onclick = e => { S.dark = !S.dark; document.documentElement.dataset.theme = S.dark ? 'dark' : ''; e.target.setAttribute('aria-pressed', S.dark); };
+render();
+</script>
+</body>
+</html>

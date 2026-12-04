@@ -73,6 +73,8 @@ object Node : LinkListener {
     val admins = MutableStateFlow<List<String>?>(null)
     /** Whether the connected radio has its own Bluetooth code (false: the factory code); null until it has answered. */
     val blePin = MutableStateFlow<Boolean?>(null)
+    /** The Bluetooth name chosen on the connected radio ("" = the factory name); null until the radio has answered. */
+    val bleName = MutableStateFlow<String?>(null)
     /** Set while a radio over Bluetooth still has the factory code: call it with the code the person chooses. */
     val codeNeeded = MutableStateFlow<((Int) -> Unit)?>(null)
     val sharing = MutableStateFlow<Ev.Sharing?>(null)
@@ -120,6 +122,7 @@ object Node : LinkListener {
         app = ctx.applicationContext
         db = Db(app)
         prefs = Prefs(app)
+        Traffic.load(app)
         History.init(app)
         main.post { WarSync.due(app) }
         OfflineMap.init(app)
@@ -201,7 +204,7 @@ object Node : LinkListener {
         board.value = null
         me.value = null
         admins.value = null
-        blePin.value = null
+        blePin.value = null; bleName.value = null
         if (prefs.mode == Mode.BLE) codeNeeded.value = null
     }
 
@@ -293,7 +296,7 @@ object Node : LinkListener {
         if (prefs.mode == Mode.BLE) link.send(Cmd.getRadio())
         if (prefs.mode == Mode.BLE) link.send(Cmd.otaStatus())
         // A radio says whether it still has the factory Bluetooth code.
-        if (prefs.mode == Mode.BLE) link.send(Cmd.getBlePin())
+        if (prefs.mode == Mode.BLE) { link.send(Cmd.getBlePin()); link.send(Cmd.getBleName()) }
         person.value = null
         if (prefs.mode != Mode.BLE) link.send(Cmd.getPerson())
         // The radio bridge may have stopped (e.g. app process restarted): bring it back.
@@ -315,7 +318,7 @@ object Node : LinkListener {
         board.value = null
         me.value = null
         admins.value = null
-        blePin.value = null
+        blePin.value = null; bleName.value = null
         if (prefs.mode == Mode.BLE) codeNeeded.value = null
         note("Connection closed: $why")
         conn.value = Conn(prefs.mode, if (prefs.running) Conn.State.CONNECTING else Conn.State.OFF, why)
@@ -1038,8 +1041,11 @@ object Node : LinkListener {
             .put("list", proof.copyOfRange(257, proof.size).hex()).toString())
     }
 
-    private fun remoteOrigin(): okhttp3.HttpUrl? {
-        val address = prefs.remoteAddr.trim()
+    private fun remoteOrigin(): okhttp3.HttpUrl? = originOf(prefs.remoteAddr)
+
+    /** The origin of a host address as a person typed it or Pairing found it (host:port, ws://, wss://, http://). */
+    fun originOf(typed: String): okhttp3.HttpUrl? {
+        val address = typed.trim()
         val url = when {
             address.startsWith("wss://", ignoreCase = true) -> "https://" + address.substring(6)
             address.startsWith("ws://", ignoreCase = true) -> "http://" + address.substring(5)
@@ -1057,6 +1063,22 @@ object Node : LinkListener {
         Mode.PHONE -> HostFiles.accessKey(app)?.let { "http://127.0.0.1:${HostFiles.PORT}" to it }
         Mode.REMOTE -> remoteOrigin()?.let { it.toString().trimEnd('/') to prefs.remoteKey.trim() }
         else -> null
+    }
+
+    /**
+     * A call to the host's HTTP API (the phone's own node, or the computer it follows). Runs on a worker thread;
+     * [done] gets the status code (-1 for no answer) and the body.
+     */
+    fun hostCall(method: String, path: String, done: (Int, String) -> Unit) {
+        val (base, key) = hostBase() ?: return done(-1, "No host to ask")
+        Thread {
+            try {
+                val body = if (method == "POST") okhttp3.RequestBody.create(null, ByteArray(0)) else null
+                val req = okhttp3.Request.Builder().url(base + path).method(method, body)
+                    .apply { if (key.isNotEmpty()) header("Authorization", "Bearer $key") }.build()
+                http.newCall(req).execute().use { r -> done(r.code, r.body?.string().orEmpty()) }
+            } catch (e: Exception) { done(-1, e.message ?: "No answer") }
+        }.start()
     }
 
     private fun remoteRequest(path: String): okhttp3.Request.Builder {
@@ -1234,6 +1256,7 @@ object Node : LinkListener {
                 if (ev.prec > 0 && previous?.prec != ev.prec) updatePosition()
             }
             is Ev.Site -> site.value = ev
+            is Ev.BleName -> { bleName.value = ev.name; if (conn.value.mode == Mode.BLE && ev.name.isNotEmpty()) prefs.bleName = ev.name }
             is Ev.Wifi -> wifi.value = ev
             is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio) }
             is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev) }

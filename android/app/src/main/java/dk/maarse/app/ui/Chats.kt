@@ -586,6 +586,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
 @Composable
 private fun MessageMenu(m: Msg, onRoute: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
+    val traffic by dk.maarse.app.Traffic.shown.collectAsState()
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (m.mine) "Your message" else "Message") },
@@ -594,6 +595,8 @@ private fun MessageMenu(m: Msg, onRoute: () -> Unit, onDone: () -> Unit) {
                 if (m.file == null) TextButton(onClick = {
                     ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Message", m.text)); onDone()
                 }) { Text("Copy text") }
+                // Traffic shown (Settings > Traffic and debugging): the journey of your own message.
+                if (traffic && m.mine) TextButton(onClick = { dk.maarse.app.Traffic.open(m); onDone(); onRoute() }) { Text("Show the route") }
                 if (Node.cancellable(m)) TextButton(onClick = { Node.cancel(m); onDone() }) {
                     Text(if (m.mine) "Stop sending" else "Stop receiving", color = MaterialTheme.colorScheme.error)
                 }

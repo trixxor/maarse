@@ -182,6 +182,11 @@ pub trait Settings {
     fn load_ble_pin(&mut self) -> Option<u32> {
         None
     }
+    /// The Bluetooth name the person chose (empty removes it: the factory name).
+    fn save_ble_name(&mut self, _name: &[u8]) {}
+    fn load_ble_name(&mut self) -> heapless::Vec<u8, { maarse_core::blepair::MAX_NAME }> {
+        heapless::Vec::new()
+    }
     /// The phones paired with the code.
     fn save_ble_bonds(&mut self, _bonds: &maarse_core::blepair::Bonds) {}
     fn load_ble_bonds(&mut self) -> maarse_core::blepair::Bonds {
@@ -1650,6 +1655,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         | Command::ConfirmRadio
                         | Command::SetBlePin { .. }
                         | Command::GetBlePin
+                        | Command::SetBleName { .. }
+                        | Command::GetBleName
+                        | Command::SetName { .. }
+                        | Command::GetName
+                        | Command::SetRegions { .. }
+                        | Command::GetRegions
+                        | Command::SetSharing(_)
+                        | Command::GetSharing
+                        | Command::SetSite(_)
+                        | Command::GetSite
                         | Command::GetNeighbors
                         | Command::SetRole { .. }
                         | Command::OtaBegin { .. }
@@ -1716,6 +1731,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 Err(e) => err(0, error_code::BAD_FRAME, e),
             },
             Command::GetBlePin => emit(&Event::BlePin { own: crate::bus::ble_pin_is_own() }),
+            Command::SetBleName { name } => match self.set_ble_name(&name) {
+                Ok(n) => emit(&Event::BleName { name: n }),
+                Err(e) => err(0, error_code::BAD_FRAME, e),
+            },
+            Command::GetBleName => emit(&Event::BleName { name: self.ble_name_text() }),
             Command::SetModemKey { passphrase } => {
                 if !WIFI || !crate::bus::WIFI_SUPPORTED.load(Relaxed) {
                     return err(0, error_code::BAD_FRAME, "This board has no Wi-Fi");
@@ -1829,6 +1849,22 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         crate::bus::BLE_PIN_CHANGED.signal(());
         log("Bluetooth code saved; other phones must pair again");
         Ok(())
+    }
+
+    /// A new Bluetooth name: saved and advertised at once. Empty = the factory name.
+    fn set_ble_name(&mut self, name: &[u8]) -> Result<maarse_core::companion::Text, &'static str> {
+        let clean = maarse_core::blepair::clean_name(name).ok_or("A Bluetooth name uses letters, digits and common symbols only, up to 20 characters")?;
+        self.settings.save_ble_name(&clean);
+        crate::bus::set_ble_name(&clean);
+        crate::bus::BLE_NAME_CHANGED.signal(());
+        log("Bluetooth name saved");
+        Ok(text(&clean))
+    }
+
+    fn ble_name_text(&self) -> maarse_core::companion::Text {
+        let mut buf = [0u8; maarse_core::blepair::MAX_NAME];
+        let n = crate::bus::ble_name(&mut buf);
+        text(&buf[..n])
     }
 
     /// A phone paired with the code: remembered across restarts.
@@ -2083,6 +2119,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let command = Command::decode(frame);
         let updates_node = matches!(&command,
             Ok(Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio | Command::SetRole { .. } | Command::SetBlePin { .. } | Command::OtaBegin { .. }
+                | Command::SetBleName { .. } | Command::SetName { .. } | Command::SetRegions { .. } | Command::SetSharing(_) | Command::SetSite(_)
                 | Command::OtaChunk { .. } | Command::OtaEnd { .. }))
             || matches!(&command, Ok(Command::Sensor { op, .. })
                 if matches!(*op, maarse_core::sensor::op::WRITE_RECIPE | maarse_core::sensor::op::ADD_OWNER | maarse_core::sensor::op::REMOVE_OWNER));
@@ -2134,6 +2171,55 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 Err(e) => reply(self, deny(e)),
             },
             Ok(Command::GetBlePin) => reply(self, Event::BlePin { own: crate::bus::ble_pin_is_own() }),
+            Ok(Command::SetBleName { name }) => match self.set_ble_name(&name) {
+                Ok(n) => reply(self, Event::BleName { name: n }),
+                Err(e) => reply(self, deny(e)),
+            },
+            Ok(Command::GetBleName) => {
+                let n = self.ble_name_text();
+                reply(self, Event::BleName { name: n })
+            }
+            // The node's own name, regions, sharing and site: everything but the radio can be managed from afar.
+            Ok(Command::SetName { name }) => {
+                self.ext.name = appdata::clean_name(&name).unwrap_or_default();
+                self.settings.save_name(&self.ext.name);
+                let n = text(&self.ext.name);
+                reply(self, Event::Name { name: n });
+            }
+            Ok(Command::GetName) => {
+                let n = text(&self.ext.name);
+                reply(self, Event::Name { name: n });
+            }
+            Ok(Command::SetRegions { strict, names }) => {
+                let names = RegionNames::from_slice(&names[..names.len().min(120)]).unwrap_or_default();
+                self.apply_regions(strict, names);
+                self.settings.save_regions(strict, &self.region_names);
+                let ev = self.regions_event();
+                reply(self, ev);
+            }
+            Ok(Command::GetRegions) => {
+                let ev = self.regions_event();
+                reply(self, ev);
+            }
+            Ok(Command::SetSharing(s)) => {
+                self.ext.sharing = s;
+                self.settings.save_sharing(&s);
+                reply(self, Event::Sharing(s));
+            }
+            Ok(Command::GetSharing) => {
+                let s = self.ext.sharing;
+                reply(self, Event::Sharing(s));
+            }
+            Ok(Command::SetSite(site)) => {
+                self.ext.site = site;
+                self.settings.save_site(&self.ext.site);
+                let ev = Event::Site(appdata::Site { tx_dbm: self.radio.tx_power_dbm, ..self.ext.site.clone() });
+                reply(self, ev);
+            }
+            Ok(Command::GetSite) => {
+                let ev = Event::Site(appdata::Site { tx_dbm: self.radio.tx_power_dbm, ..self.ext.site.clone() });
+                reply(self, ev);
+            }
             Ok(Command::SetRole { role }) => match self.set_role(role) {
                 Ok(_) => {
                     let items = self.stats();

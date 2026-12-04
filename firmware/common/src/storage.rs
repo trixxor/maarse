@@ -112,6 +112,10 @@ const BLE_PIN_MAGIC: &[u8; 4] = b"BPN1";
 const BLE_PIN_OFF: usize = 0x560;
 const BLE_BONDS_MAGIC: &[u8; 4] = b"BBD1";
 const BLE_BONDS_OFF: usize = 0x568;
+/// The Bluetooth name: magic, length, name. In the free space between the site and the control counters.
+const BLE_NAME_MAGIC: &[u8; 4] = b"BNM1";
+const BLE_NAME_OFF: usize = 0x4C0;
+const _: () = assert!(SITE_OFF + SITE_LEN <= BLE_NAME_OFF && BLE_NAME_OFF + 5 + maarse_core::blepair::MAX_NAME <= CONTROL_OFF);
 const MAIL_KEYS_MAGIC: &[u8; 4] = b"MBX1";
 const MAIL_KEYS_OFF: usize = 0x620;
 const USED: usize = (MAIL_KEYS_OFF + 4 + MAIL_KEYS_LEN).div_ceil(4) * 4;
@@ -680,6 +684,26 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
         let buf = self.read_page();
         let b = &buf[BLE_PIN_OFF..BLE_PIN_OFF + 8];
         (&b[..4] == BLE_PIN_MAGIC).then(|| u32::from_le_bytes([b[4], b[5], b[6], b[7]])).filter(|p| is_own_pin(*p))
+    }
+    fn save_ble_name(&mut self, name: &[u8]) {
+        let mut buf = self.read_page();
+        let b = &mut buf[BLE_NAME_OFF..BLE_NAME_OFF + 5 + maarse_core::blepair::MAX_NAME];
+        b.fill(0xFF);
+        if !name.is_empty() {
+            b[..4].copy_from_slice(BLE_NAME_MAGIC);
+            b[4] = name.len() as u8;
+            b[5..5 + name.len()].copy_from_slice(name);
+        }
+        self.write_page(&buf);
+    }
+    fn load_ble_name(&mut self) -> heapless::Vec<u8, { maarse_core::blepair::MAX_NAME }> {
+        let buf = self.read_page();
+        let b = &buf[BLE_NAME_OFF..BLE_NAME_OFF + 5 + maarse_core::blepair::MAX_NAME];
+        if &b[..4] != BLE_NAME_MAGIC {
+            return heapless::Vec::new();
+        }
+        let n = (b[4] as usize).min(maarse_core::blepair::MAX_NAME);
+        maarse_core::blepair::clean_name(&b[5..5 + n]).unwrap_or_default()
     }
     fn save_ble_bonds(&mut self, bonds: &Bonds) {
         let mut buf = self.read_page();
@@ -1310,11 +1334,27 @@ mod tests {
             s.save_regions(true, b"north,south");
             s.save_name(b"Mast");
             s.save_ble_pin(Some(481516));
+            s.save_ble_name(b"FullTurtle-Tag");
             assert!(s.save_control_limits(&[(Address([3; 16]), 41)]));
             assert!(s.save_mail_keys(&[7; MAIL_KEYS_LEN]));
             s.read_page()
         });
         (flash.restart(), page)
+    }
+
+    #[test]
+    fn the_bluetooth_name_survives_a_restart_and_can_be_removed() {
+        let (flash, _) = boot(BENCH, Cut::new(), |s| {
+            s.load_or_create_identity(&mut Counting(0));
+            s.save_role(2);
+            s.save_ble_name(b"FullTurtle-Tag");
+        });
+        let (flash, (name, role)) = boot(BENCH, flash.restart(), |s| (s.load_ble_name(), s.load_role()));
+        assert_eq!(name.as_slice(), b"FullTurtle-Tag");
+        assert_eq!(role, 2, "the name does not disturb its neighbours");
+        let (flash, _) = boot(BENCH, flash, |s| s.save_ble_name(b""));
+        let (_, name) = boot(BENCH, flash.restart(), |s| s.load_ble_name());
+        assert!(name.is_empty(), "an empty name gives back the factory name");
     }
 
     type Write = fn(&mut FlashSettings<Cut>);

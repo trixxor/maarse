@@ -16,8 +16,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub const PREFIX: &[u8] = b"\xffOB";
 pub const CHANNEL_PREFIX: &[u8] = b"\xffOC";
 pub const FLUSH: Duration = Duration::from_millis(250);
-const CONTEXT: &[u8] = b"OBS1";
-const HEADER: usize = CONTEXT.len() + 8 + 4 + 8;
+const CONTEXT: &[u8] = b"OBS2";
+/// context 4, session 8, sequence 4, time 8, flags 1 (bit 0: the reporter is a fixed node, a repeater).
+const HEADER: usize = CONTEXT.len() + 8 + 4 + 8 + 1;
 /// Fixed part of a row: packet id 8, age 2, type 1, hops 1, flags 1, SNR 1.
 /// The path (repeater ids, 2 bytes each) follows; its length is in the high
 /// four bits of the flags byte.
@@ -33,6 +34,23 @@ const KEEP_OBSERVATIONS: usize = 4096;
 const KEEP_MESSAGES: usize = 200;
 const MAX_DAY_PACKETS: usize = 500_000;
 const DAY_MS: u64 = 86_400_000;
+/// Rows accepted per minute from one reporter that is not on the allowed list.
+const UNLISTED_ROWS_PER_MINUTE: u32 = 2400;
+
+/// The collector that hosts share anonymous statistics with unless the person turns it off (nj01).
+pub const DEFAULT_COLLECTOR: &str = "nj01.dk.eu.maarse.dk:4242@2261e9e8cb9b2ba4165b08d4f878b3aa4d05c275493119b1e75f9d9b7c6ae4fa06d2375e7eb1c1a5c5bb64b5bbc4def1ac34cd079af96e1f20dd49d6d45d3909";
+
+/// How far the address of the observer is trusted and shown.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trust {
+    /// This host's own observations, or a reporter on the allowed list: shown as is.
+    Verified,
+    /// A reporter that is not on the list but says it is a fixed node (a repeater): shown as is, marked unverified.
+    Fixed,
+    /// Any other reporter, usually a phone or a laptop that moves: its address is replaced by a hash that changes
+    /// every day, so it cannot be followed from one day to the next.
+    Unlisted,
+}
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static GROUP_SALT: LazyLock<[u8; 32]> = LazyLock::new(|| {
@@ -275,15 +293,27 @@ pub struct Observers {
     pub target: Option<Target>,
     allowed: HashMap<Address, PublicIdentity>,
     pending: VecDeque<Sample>,
+    /// `--observe-open`: also take reports from nodes that are not on the allowed list (marked unverified).
+    open: bool,
+    /// This host is a fixed node (a repeater); said in every report so the collector may show its address.
+    fixed: bool,
+    /// Report only what the radio heard (no own sends, no internet traffic): what the default sharing sends.
+    radio_only: bool,
+    /// Rows taken from each unlisted reporter in the current minute: (minute, rows).
+    budget: HashMap<Address, (u64, u32)>,
     session: u64,
     sequence: u32,
     seen: HashMap<(Address, u64), (u32, u64)>,
 }
 
 impl Observers {
-    pub fn new(target: Option<Target>, allowed: &[PublicIdentity]) -> Self {
+    pub fn new(target: Option<Target>, allowed: &[PublicIdentity], open: bool, fixed: bool, radio_only: bool) -> Self {
         Self {
             target,
+            open,
+            fixed,
+            radio_only,
+            budget: HashMap::new(),
             allowed: allowed.iter().map(|key| (key.address(), *key)).collect(),
             pending: VecDeque::new(),
             session: OsRng.next_u64(),
@@ -293,7 +323,7 @@ impl Observers {
     }
 
     pub fn collecting(&self) -> bool {
-        !self.allowed.is_empty()
+        !self.allowed.is_empty() || self.open
     }
     pub fn enabled(&self) -> bool {
         self.target.is_some() || self.collecting()
@@ -301,9 +331,9 @@ impl Observers {
 
     pub fn record(&mut self, observer: Address, sample: Sample, publish_locally: bool) {
         if publish_locally {
-            publish(observer, sample);
+            publish(observer, sample, Trust::Verified);
         }
-        if self.target.is_some() {
+        if self.target.is_some() && !(self.radio_only && (sample.tx || sample.transport == 2)) {
             if self.pending.len() >= BATCH * 2 {
                 self.pending.pop_front();
             }
@@ -316,7 +346,7 @@ impl Observers {
         if let Some(addr) = subject {
             crate::public_history::announce(&crate::debug::hex(&addr.0));
         }
-        publish(observer, sample);
+        publish(observer, sample, Trust::Verified);
     }
 
     pub fn report(&mut self, me: &Identity) -> Option<Vec<u8>> {
@@ -333,6 +363,7 @@ impl Observers {
         body.extend_from_slice(&self.session.to_le_bytes());
         body.extend_from_slice(&self.sequence.to_le_bytes());
         body.extend_from_slice(&time.to_le_bytes());
+        body.push(self.fixed as u8);
         while let Some(sample) = self.pending.front() {
             if body.len() - HEADER + sample.row_len() > ROOM {
                 break;
@@ -366,7 +397,8 @@ impl Observers {
         Some(report)
     }
 
-    pub fn receive(&mut self, me: &Identity, report: &[u8]) {
+    /// `known`: the identities this host has seen announced, for reporters that are not on the allowed list.
+    pub fn receive(&mut self, me: &Identity, report: &[u8], known: &HashMap<Address, PublicIdentity>) {
         if !self.collecting() || report.len() > MAX_PACKET {
             return;
         }
@@ -377,12 +409,12 @@ impl Observers {
         let Ok((observer, len)) = seal::open_direct(
             me,
             encrypted,
-            |id| self.allowed.get(id).copied(),
+            |id| self.allowed.get(id).copied().or_else(|| if self.open { known.get(id).copied() } else { None }),
             &mut plain,
         ) else {
             return;
         };
-        let Some((session, seq, time, samples)) = decode(&plain[..len]) else {
+        let Some((session, seq, time, fixed, samples)) = decode(&plain[..len]) else {
             return;
         };
         let now = now_ms();
@@ -398,19 +430,37 @@ impl Observers {
             return;
         }
         self.seen.insert(key, (seq, now));
+        let listed = self.allowed.contains_key(&observer);
+        let mut samples = samples;
+        if !listed {
+            // A reporter we do not vouch for gets a budget, so it cannot flood the feed.
+            let minute = now / 60_000;
+            let slot = self.budget.entry(observer).or_insert((minute, 0));
+            if slot.0 != minute {
+                *slot = (minute, 0);
+            }
+            let room = UNLISTED_ROWS_PER_MINUTE.saturating_sub(slot.1) as usize;
+            samples.truncate(room);
+            slot.1 += samples.len() as u32;
+            if self.budget.len() > 1024 {
+                self.budget.retain(|_, (m, _)| *m == minute);
+            }
+        }
+        let trust = if listed { Trust::Verified } else if fixed { Trust::Fixed } else { Trust::Unlisted };
         for sample in samples {
-            publish(observer, sample);
+            publish(observer, sample, trust);
         }
     }
 }
 
-fn decode(plain: &[u8]) -> Option<(u64, u32, u64, Vec<Sample>)> {
+fn decode(plain: &[u8]) -> Option<(u64, u32, u64, bool, Vec<Sample>)> {
     if !plain.starts_with(CONTEXT) || plain.len() < HEADER + ROW || plain.len() > HEADER + ROOM {
         return None;
     }
     let session = u64::from_le_bytes(plain[4..12].try_into().ok()?);
     let seq = u32::from_le_bytes(plain[12..16].try_into().ok()?);
     let time = u64::from_le_bytes(plain[16..24].try_into().ok()?);
+    let fixed = plain[24] & 1 != 0;
     let mut rest = &plain[HEADER..];
     let mut samples = Vec::new();
     while !rest.is_empty() {
@@ -447,7 +497,7 @@ fn decode(plain: &[u8]) -> Option<(u64, u32, u64, Vec<Sample>)> {
             path_len: path_len as u8,
         });
     }
-    Some((session, seq, time, samples))
+    Some((session, seq, time, fixed, samples))
 }
 
 struct Feed {
@@ -494,6 +544,8 @@ struct Observation {
     pid: u64,
     id: u64,
     observer: String,
+    /// False when the reporter is not on this collector's allowed list: its numbers are its own word.
+    verified: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     subject: Option<String>,
     time: u64,
@@ -531,7 +583,20 @@ fn group_id(pid: u64) -> String {
     crate::debug::hex(&digest[..12])
 }
 
-fn publish(observer: Address, sample: Sample) {
+/// The address shown for an observer: as is when trusted, else a hash that changes every UTC day.
+fn observer_label(observer: Address, trust: Trust, day: u64) -> String {
+    if trust != Trust::Unlisted {
+        return crate::debug::hex(&observer.0);
+    }
+    let digest = Sha256::new()
+        .chain_update(b"maarse/observer-day/v1")
+        .chain_update(day.to_le_bytes())
+        .chain_update(observer.0)
+        .finalize();
+    crate::debug::hex(&digest[..16])
+}
+
+fn publish(observer: Address, sample: Sample, trust: Trust) {
     let mut feed = FEED.lock().unwrap_or_else(|err| err.into_inner());
     if sample.transport != 2 && !sample.tx {
         let day = now_ms() / DAY_MS;
@@ -556,7 +621,8 @@ fn publish(observer: Address, sample: Sample) {
     feed.observations.push_back(Observation {
         pid: sample.pid,
         id,
-        observer: crate::debug::hex(&observer.0),
+        observer: observer_label(observer, trust, now_ms() / DAY_MS),
+        verified: trust == Trust::Verified,
         subject: sample.subject.map(|address| crate::debug::hex(&address.0)),
         time: sample.time,
         kind: format!("{:?}", sample.kind),
@@ -657,8 +723,77 @@ pub fn public_feed() -> String {
 mod tests {
     use super::*;
 
+    /// The feed is one global: tests that publish into it run one after another, each starting empty.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    fn clear_feed() {
+        let mut feed = FEED.lock().unwrap_or_else(|e| e.into_inner());
+        feed.observations.clear();
+    }
+
+    fn radio_sample() -> Sample {
+        Sample { pid: 77, time: now_ms(), kind: PacketType::Hello, hops: 0, transport: 0, tx: false, snr: Some(3), subject: None, path: [0; MAX_PATH], path_len: 0 }
+    }
+
+    #[test]
+    fn open_collecting_takes_known_reporters_and_hides_portable_addresses() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        clear_feed();
+        let collector = Identity::generate(&mut OsRng);
+        let phone = Identity::generate(&mut OsRng);
+        let stranger = Identity::generate(&mut OsRng);
+        let target = Target { link: "tcp out localhost:4242".into(), identity: collector.public() };
+        let mut portable = Observers::new(Some(target.clone()), &[], false, false, true);
+        let mut sink = Observers::new(None, &[], true, false, false);
+        assert!(sink.collecting(), "open collecting counts as collecting");
+        // The collector has seen the phone announced, but not the stranger.
+        let known: HashMap<Address, PublicIdentity> = [(phone.address(), phone.public())].into_iter().collect();
+        // Radio only: an own send and internet traffic are not reported.
+        let mut own_send = radio_sample();
+        own_send.tx = true;
+        own_send.snr = None;
+        let mut internet = radio_sample();
+        internet.transport = 2;
+        internet.snr = None;
+        portable.record(phone.address(), own_send, false);
+        portable.record(phone.address(), internet, false);
+        assert!(portable.report(&phone).is_none(), "nothing but radio reception is reported");
+        portable.record(phone.address(), radio_sample(), false);
+        let report = portable.report(&phone).unwrap();
+        // A reporter nobody has seen announced is refused.
+        sink.receive(&collector, &report, &HashMap::new());
+        assert!(FEED.lock().unwrap().observations.is_empty(), "an unknown reporter is refused");
+        let _ = stranger;
+        sink.receive(&collector, &report, &known);
+        {
+            let feed = FEED.lock().unwrap();
+            assert_eq!(feed.observations.len(), 1);
+            let seen = &feed.observations[0];
+            assert!(!seen.verified, "not on the list: marked unverified");
+            assert_ne!(seen.observer, crate::debug::hex(&phone.address().0), "a portable address is not shown as it is");
+            assert_eq!(seen.observer.len(), 32);
+        }
+        // The hash changes from day to day and is the same within a day.
+        let day = now_ms() / DAY_MS;
+        let a = observer_label(phone.address(), Trust::Unlisted, day);
+        assert_eq!(a, observer_label(phone.address(), Trust::Unlisted, day));
+        assert_ne!(a, observer_label(phone.address(), Trust::Unlisted, day + 1));
+        // A fixed node keeps its address (the map needs it to place the ring), a listed reporter too.
+        assert_eq!(observer_label(phone.address(), Trust::Fixed, day), crate::debug::hex(&phone.address().0));
+        assert_eq!(observer_label(phone.address(), Trust::Verified, day), crate::debug::hex(&phone.address().0));
+        // The fixed flag travels in the report.
+        let mut repeater = Observers::new(Some(target), &[], false, true, true);
+        repeater.record(phone.address(), radio_sample(), false);
+        let report = repeater.report(&phone).unwrap();
+        let mut plain = [0; MAX_PACKET];
+        let (_, len) = seal::open_direct(&collector, report.strip_prefix(PREFIX).unwrap(), |id| (*id == phone.address()).then(|| phone.public()), &mut plain).unwrap();
+        assert!(decode(&plain[..len]).unwrap().3, "the report says it comes from a fixed node");
+        clear_feed();
+    }
+
     #[test]
     fn accepts_only_authorized_fresh_reports_once() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        clear_feed();
         let collector = Identity::generate(&mut OsRng);
         let approved = Identity::generate(&mut OsRng);
         let other = Identity::generate(&mut OsRng);
@@ -666,9 +801,9 @@ mod tests {
             link: "tcp out localhost:4242".into(),
             identity: collector.public(),
         };
-        let mut source = Observers::new(Some(target.clone()), &[]);
-        let mut unauthorised = Observers::new(Some(target), &[]);
-        let mut sink = Observers::new(None, &[approved.public()]);
+        let mut source = Observers::new(Some(target.clone()), &[], false, false, false);
+        let mut unauthorised = Observers::new(Some(target), &[], false, false, false);
+        let mut sink = Observers::new(None, &[approved.public()], false, false, false);
         let sample = Sample {
             pid: 12,
             time: now_ms(),
@@ -687,14 +822,14 @@ mod tests {
         };
         source.record(approved.address(), sample, false);
         unauthorised.record(other.address(), sample, false);
-        sink.receive(&collector, &unauthorised.report(&other).unwrap());
+        sink.receive(&collector, &unauthorised.report(&other).unwrap(), &HashMap::new());
         let report = source.report(&approved).unwrap();
         let mut tampered = report.clone();
         *tampered.last_mut().unwrap() ^= 1;
-        sink.receive(&collector, &tampered);
+        sink.receive(&collector, &tampered, &HashMap::new());
         assert!(sink.seen.is_empty());
-        sink.receive(&collector, &report);
-        sink.receive(&collector, &report);
+        sink.receive(&collector, &report, &HashMap::new());
+        sink.receive(&collector, &report, &HashMap::new());
         let feed = FEED.lock().unwrap();
         assert_eq!(feed.observations.len(), 1);
         assert_eq!(feed.observations[0].snr, Some(7));
@@ -709,7 +844,7 @@ mod tests {
             link: "tcp out localhost:4242".into(),
             identity: collector.public(),
         };
-        let mut source = Observers::new(Some(target), &[]);
+        let mut source = Observers::new(Some(target), &[], false, false, false);
         let time = now_ms();
         let make = |pid: u64, len: usize| {
             let mut path = [0u16; MAX_PATH];
@@ -743,7 +878,7 @@ mod tests {
                 &mut plain,
             )
             .unwrap();
-            let (_, _, _, samples) = decode(&plain[..len]).unwrap();
+            let (_, _, _, _, samples) = decode(&plain[..len]).unwrap();
             for sample in &samples {
                 assert_eq!(sample.path().len(), (sample.pid % 13) as usize);
                 assert!(sample.path().iter().enumerate().all(|(i, id)| *id == 0x1000 + i as u16));

@@ -58,6 +58,7 @@ impl Drop for ConnectionSlot {
 pub fn spawn(addr: SocketAddr, token: String, data_dir: PathBuf, tx: Sender<In>) -> io::Result<()> {
     let listener = crate::settings::bind(addr)?;
     let token = Arc::new(token);
+    crate::clients::init(&data_dir);
     let data_dir = Arc::new(data_dir);
     let active = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
@@ -411,6 +412,8 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
         }
         ("GET", "/icon.svg") => send(&mut stream, "200 OK", "image/svg+xml", "", ICON_SVG.as_bytes()),
         ("GET", "/api/debug/snapshot") => send(&mut stream, "200 OK", jsn, "", crate::debug::snapshot().as_bytes()),
+        ("GET", "/api/debug/log") => send(&mut stream, "200 OK", "application/x-ndjson", "Content-Disposition: attachment; filename=\"maarse-traffic.jsonl\"
+", &crate::debug::journal_bytes()),
         ("GET", "/api/telemetry") => send(&mut stream, "200 OK", jsn, "", crate::debug::telemetry().as_bytes()),
         ("GET", "/api/debug/events") => {
             let since = query.split('&').find_map(|kv| kv.strip_prefix("since=")).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -670,6 +673,21 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
     if method == "OPTIONS" {
         return reply(&mut stream, "204 No Content", "text/plain", "");
     }
+    // A new device has no key yet: it proves itself with the pairing code (clients.rs).
+    if method == "POST" && path == "/api/clients/enroll" {
+        let body = match request_body(&mut stream, &mut req, head_end, 1024, HTTP_TIMEOUT) {
+            Ok(body) => body,
+            Err(error) => return reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", error),
+        };
+        let v: serde_json::Value = serde_json::from_slice(body).unwrap_or(serde_json::Value::Null);
+        let code = v.get("code").and_then(|c| c.as_str()).unwrap_or("");
+        let name = v.get("name").and_then(|c| c.as_str()).unwrap_or("");
+        return match crate::clients::enroll(code, name) {
+            Ok((id, key)) => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &format!("{{\"id\":\"{id}\",\"key\":\"{key}\"}}")),
+            Err(crate::clients::EnrollError::BadCode) => reply(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", "The code is wrong or has run out"),
+            Err(crate::clients::EnrollError::Full) => reply(&mut stream, "409 Conflict", "text/plain; charset=utf-8", "This computer already has as many devices as it allows"),
+        };
+    }
     if !ok {
         return reply(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", "Access key missing or wrong");
     }
@@ -736,6 +754,33 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
             match std::fs::write(data_dir.join(crate::node::RESTORE_FILE), body) {
                 Ok(()) => reply(&mut stream, "200 OK", "text/plain; charset=utf-8", "ok"),
                 Err(e) => reply(&mut stream, "500 Internal Server Error", "text/plain; charset=utf-8", &e.to_string()),
+            }
+        }
+        // The Traffic view (debug.rs): events since a number, the tables, and the whole journal to save.
+        ("GET", "/api/debug/events") => {
+            let since = query.split('&').find_map(|kv| kv.strip_prefix("since=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::debug::events_json(since))
+        }
+        ("GET", "/api/debug/snapshot") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::debug::snapshot()),
+        ("GET", "/api/debug/log") => send(
+            &mut stream,
+            "200 OK",
+            "application/x-ndjson",
+            "Content-Disposition: attachment; filename=\"maarse-traffic.jsonl\"\r\n",
+            &crate::debug::journal_bytes(),
+        ),
+        // Approved devices (clients.rs): the list, a pairing code for a new one, removing one.
+        ("GET", "/api/clients") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::clients::list_json()),
+        ("POST", "/api/clients/pair") => {
+            let (code, expires) = crate::clients::new_code();
+            reply(&mut stream, "200 OK", "application/json; charset=utf-8", &format!("{{\"code\":\"{code}\",\"expires\":{expires}}}"))
+        }
+        ("POST", "/api/clients/remove") => {
+            let id = query.split('&').find_map(|kv| kv.strip_prefix("id=")).unwrap_or("");
+            if crate::clients::remove(id) {
+                reply(&mut stream, "200 OK", "text/plain; charset=utf-8", "ok")
+            } else {
+                reply(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "No such device")
             }
         }
         ("GET", "/api/devices") => {
@@ -841,6 +886,10 @@ fn legacy_token(query: &str) -> Option<&str> {
 
 fn allowed(given: Option<&str>, host: Option<&str>, origin: Option<&str>, local: Option<IpAddr>, token: &str) -> bool {
     if !token.is_empty() && given.is_some_and(|given| ct_eq(given.as_bytes(), token.as_bytes())) {
+        return true;
+    }
+    // A device approved by pairing has its own key (see clients.rs).
+    if given.is_some_and(crate::clients::verify) {
         return true;
     }
     let Some(local) = local else { return false };

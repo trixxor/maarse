@@ -5,8 +5,17 @@
 //! decoded header, the router's decisions, DHT requests and lookups, post
 //! office activity, log lines) into a ring buffer, and every 2 s a snapshot
 //! of its tables (links, routes, neighbours, contacts, DHT, mailboxes,
-//! trunks, counters). The web server hands both out as JSON
-//! (`/api/debug/events?since=N`, `/api/debug/snapshot`); the page polls them.
+//! trunks, counters, what the router waits for). The web server hands both
+//! out as JSON (`/api/debug/events?since=N`, `/api/debug/snapshot`); the
+//! page polls them.
+//!
+//! Every host records all the time (the phone, the PC service and the
+//! server alike). Showing it is a choice in the clients ("Show traffic"):
+//! with it off, the events are still kept, only not shown. Besides the ring
+//! the events go to a journal on disk (`traffic.jsonl`, one JSON object per
+//! line, see [`set_journal`]), two files of at most [`JOURNAL_MAX`] bytes, so
+//! a person can save it and hand it on. Neither holds message text or keys:
+//! only headers, addresses, names, links and the reasons for decisions.
 
 use maarse_core::packet::{Header, PacketType};
 use serde_json::{Value, json};
@@ -25,8 +34,76 @@ struct Ring {
 static RING: Mutex<Ring> = Mutex::new(Ring { next: 1, events: VecDeque::new() });
 static SNAPSHOT: Mutex<String> = Mutex::new(String::new());
 static TELEMETRY: Mutex<String> = Mutex::new(String::new());
-/// Collecting at all (maarse-server only; the ordinary host keeps nothing).
-static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Collecting at all. On from the start on every host; tests may turn it off.
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Largest size of one journal file before it is rotated (two are kept).
+pub const JOURNAL_MAX: u64 = 8 * 1024 * 1024;
+const JOURNAL_FILE: &str = "traffic.jsonl";
+const JOURNAL_OLD: &str = "traffic.1.jsonl";
+
+struct Journal {
+    dir: std::path::PathBuf,
+    out: std::io::BufWriter<std::fs::File>,
+    size: u64,
+}
+
+static JOURNAL: Mutex<Option<Journal>> = Mutex::new(None);
+
+/// Writes the events to `traffic.jsonl` in `dir` from now on (appending;
+/// the file from the last run is kept until it is rotated).
+pub fn set_journal(dir: &std::path::Path) {
+    let path = dir.join(JOURNAL_FILE);
+    let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) else {
+        eprintln!("Warning: cannot write the traffic journal {}", path.display());
+        return;
+    };
+    let size = file.metadata().map_or(0, |m| m.len());
+    *JOURNAL.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Journal { dir: dir.to_path_buf(), out: std::io::BufWriter::new(file), size });
+}
+
+fn journal_line(line: &str) {
+    use std::io::Write;
+    let mut j = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(journal) = j.as_mut() else { return };
+    if journal.size + line.len() as u64 + 1 > JOURNAL_MAX {
+        let _ = journal.out.flush();
+        let dir = journal.dir.clone();
+        let _ = std::fs::rename(dir.join(JOURNAL_FILE), dir.join(JOURNAL_OLD));
+        match std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(dir.join(JOURNAL_FILE)) {
+            Ok(file) => {
+                journal.out = std::io::BufWriter::new(file);
+                journal.size = 0;
+            }
+            Err(_) => {
+                *j = None;
+                return;
+            }
+        }
+    }
+    if writeln!(journal.out, "{line}").is_ok() {
+        journal.size += line.len() as u64 + 1;
+    }
+}
+
+/// Writes what is buffered to disk (the node calls it every 2 s).
+pub fn flush() {
+    use std::io::Write;
+    if let Some(j) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = j.out.flush();
+    }
+}
+
+/// The whole journal (older file first), for "Save log".
+pub fn journal_bytes() -> Vec<u8> {
+    flush();
+    let dir = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|j| j.dir.clone());
+    let Some(dir) = dir else { return Vec::new() };
+    let mut out = std::fs::read(dir.join(JOURNAL_OLD)).unwrap_or_default();
+    out.extend(std::fs::read(dir.join(JOURNAL_FILE)).unwrap_or_default());
+    out
+}
 
 pub fn enable() {
     ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -133,18 +210,29 @@ pub fn push(kind: &str, mut fields: Value) {
     if let Some(o) = fields.as_object_mut() {
         o.insert("seq".into(), seq.into());
     }
-    r.events.push_back((seq, fields.to_string()));
+    let line = fields.to_string();
+    journal_line(&line);
+    r.events.push_back((seq, line));
     while r.events.len() > KEEP {
         r.events.pop_front();
     }
 }
 
-/// Events after `since`, at most 1500 per call.
+/// Events after `since`, at most 1500 per call. `next` is the number of the
+/// last event handed out, or of the newest event when there is nothing new;
+/// it is lower than `since` when the host has restarted.
 pub fn events_json(since: u64) -> String {
     let r = RING.lock().unwrap_or_else(|e| e.into_inner());
     let items: Vec<&str> = r.events.iter().filter(|(s, _)| *s > since).take(1500).map(|(_, j)| j.as_str()).collect();
-    let next = r.events.iter().filter(|(s, _)| *s > since).take(1500).last().map_or(since.max(r.next - 1), |(s, _)| *s);
+    let next = r.events.iter().filter(|(s, _)| *s > since).take(1500).last().map_or(r.next - 1, |(s, _)| *s);
     format!("{{\"next\":{next},\"events\":[{}]}}", items.join(","))
+}
+
+/// Every event in the ring, parsed (tests).
+#[cfg(test)]
+pub fn all_events() -> Vec<Value> {
+    let r = RING.lock().unwrap_or_else(|e| e.into_inner());
+    r.events.iter().filter_map(|(_, s)| serde_json::from_str(s).ok()).collect()
 }
 
 pub fn set_snapshot(s: String) {

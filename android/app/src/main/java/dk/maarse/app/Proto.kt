@@ -91,6 +91,9 @@ object Cmd {
     /** A new Bluetooth code for the node (6 digits, not the factory code 123456). The code is never sent back. */
     fun setBlePin(pin: Int) = frame(0x46) { u32(pin.toLong()) }
     fun getBlePin() = frame(0x47)
+    /** The Bluetooth name phones see when they scan (printable ASCII, at most 20 characters; empty = the factory name). */
+    fun setBleName(name: String) = frame(0x49) { text(name) }
+    fun getBleName() = frame(0x4a)
     fun setTime() = frame(0x0f) { u32(System.currentTimeMillis() / 1000) }
     fun setRole(r: Int) = frame(0x10) { u8(r) }
     fun setRegions(strict: Boolean, names: String) = frame(0x11) { u8(if (strict) 1 else 0); text(names) }
@@ -198,6 +201,7 @@ sealed class Ev {
     data class Admins(val list: List<String>) : Ev()
     /** `own`: the node has its own Bluetooth code, not the factory code. */
     data class BlePin(val own: Boolean) : Ev()
+    data class BleName(val name: String) : Ev()
     /**
      * Whether a scan went out ([sent] false: one went moments ago, or there is no radio) and, when known, the settings
      * of the radio that sent it. Older firmware does not reply.
@@ -292,6 +296,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0x92 -> Ev.Radio(RadioCfg(r.u32(1), r.u32(5), r.u8(9), r.u8(10), r.s8(11), r.u16(12), r.u16(14), r.u8(16)))
         0x93 -> Ev.RemoteReply(r.addr(1), if (f.size > 17) decodeEvent(f.copyOfRange(17, f.size)) else null)
         0xc1 -> Ev.BlePin(r.u8(1) != 0)
+        0xc4 -> Ev.BleName(r.txt(1))
         0xc2 -> Ev.ScanAnswer(r.addr(1), r.u8(17), r.s8(18), r.s16(19), r.s8(21).takeIf { it != -128 }, f.size > 22 && r.u8(22) != 0)
         0xc3 -> Ev.ScanStarted(r.u8(1) != 0, if (f.size < 18) null else
             RadioCfg(r.u32(2), r.u32(6), r.u8(10), r.u8(11), r.s8(12), r.u16(13), r.u16(15), r.u8(17)))

@@ -26,6 +26,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -230,6 +232,81 @@ private fun Member() {
         confirmButton = { TextButton(onClick = { Node.personSetup(PersonOp.LEAVE); leaving = false }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
     )
+}
+
+/**
+ * Phones and computers that follow this host (clients.rs on the host). Each has its own key, so removing one shuts
+ * out only that one. Same section and words as the PC web client's Account and devices.
+ */
+@Composable
+fun FollowersSection() {
+    if (Node.hostBase() == null) return
+    var list by remember { mutableStateOf<List<Triple<String, String, Long>>?>(null) }
+    var max by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pairing by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var removing by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun load() = Node.hostCall("GET", "/api/clients") { code, body ->
+        main.post {
+            if (code == 200) {
+                val j = org.json.JSONObject(body)
+                max = j.optInt("max")
+                val a = j.getJSONArray("clients")
+                list = (0 until a.length()).map { a.getJSONObject(it) }.map { Triple(it.getString("id"), it.getString("name"), it.getLong("last_seen")) }
+                error = null
+            } else { error = "Could not read the list"; list = list ?: emptyList() }
+        }
+    }
+    LaunchedEffect(tick) { load() }
+    // While a code is showing: look every few seconds, so the list updates when a device has used it.
+    LaunchedEffect(pairing) {
+        while (pairing != null) {
+            kotlinx.coroutines.delay(3000)
+            load()
+            if (pairing != null && System.currentTimeMillis() / 1000 > pairing!!.second) pairing = null
+        }
+    }
+    GroupTitle("Phones and computers that follow this host")
+    Group {
+        val l = list
+        when {
+            l == null -> GroupRow("Fetching…", last = true) {}
+            l.isEmpty() -> GroupRow("No device has been linked yet", last = true) {}
+            else -> l.forEachIndexed { i, c -> GroupRow(c.second, "Last used ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(c.third * 1000))}", last = i == l.lastIndex) { removing = c } }
+        }
+    }
+    error?.let { Hint(it) }
+    val p = pairing
+    if (p != null) Card2(Modifier.padding(top = 8.dp)) {
+        Text("On the new device choose Link to a computer and type this code:", style = MaterialTheme.typography.bodyMedium)
+        Text(p.first.take(3) + " " + p.first.drop(3), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        Text("Valid for two minutes, one use. If you do not know the device that asks, do nothing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { pairing = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+    } else Button(
+        onClick = {
+            Node.hostCall("POST", "/api/clients/pair") { code, body ->
+                main.post {
+                    if (code == 200) { val j = org.json.JSONObject(body); pairing = j.getString("code") to j.getLong("expires") }
+                    else error = "The host did not give a code"
+                }
+            }
+        },
+        enabled = (list?.size ?: 0) < max, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 8.dp),
+    ) { Text("Add a device") }
+    removing?.let { c ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${c.second}?") },
+            text = { Text("It is shut out at once. Your messages stay on your other devices. You can link it again later.") },
+            confirmButton = { TextButton(onClick = {
+                Node.hostCall("POST", "/api/clients/remove?id=" + java.net.URLEncoder.encode(c.first, "UTF-8")) { _, _ -> main.post { tick++ } }
+                removing = null
+            }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

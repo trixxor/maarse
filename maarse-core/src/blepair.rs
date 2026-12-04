@@ -87,6 +87,20 @@ pub struct Bond {
 
 /// Phones remembered; a new one replaces the oldest.
 pub const MAX_BONDS: usize = 4;
+/// The longest Bluetooth name a person can give a node (it must fit the advertisement with the flags).
+pub const MAX_NAME: usize = 20;
+
+/// A Bluetooth name as the node will store it: printable ASCII only, no space at either end, at most
+/// [`MAX_NAME`] characters. Empty means "use the factory name". `None` if the name is not acceptable.
+pub fn clean_name(name: &[u8]) -> Option<heapless::Vec<u8, MAX_NAME>> {
+    let start = name.iter().position(|&b| b != b' ').unwrap_or(name.len());
+    let end = name.iter().rposition(|&b| b != b' ').map_or(start, |e| e + 1);
+    let name = &name[start..end];
+    if name.len() > MAX_NAME || !name.iter().all(|b| (0x20..=0x7e).contains(b)) {
+        return None;
+    }
+    heapless::Vec::from_slice(name).ok()
+}
 const BOND_LEN: usize = 44;
 /// The stored form: count (4) and [`MAX_BONDS`] records.
 pub const BONDS_LEN: usize = 4 + MAX_BONDS * BOND_LEN;
@@ -163,6 +177,16 @@ impl Bonds {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bluetooth_name_is_short_printable_ascii() {
+        assert_eq!(super::clean_name(b"  FullTurtle-Tag ").unwrap().as_slice(), b"FullTurtle-Tag");
+        assert_eq!(super::clean_name(b"   ").unwrap().len(), 0);
+        assert!(super::clean_name(&[b'a'; 21]).is_none());
+        assert!(super::clean_name(&[b'a'; 20]).is_some());
+        assert!(super::clean_name("Bil\u{e5}".as_bytes()).is_none());
+        assert!(super::clean_name(b"tab\there").is_none());
+    }
+
     use super::*;
 
     #[test]

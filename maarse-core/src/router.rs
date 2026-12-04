@@ -420,6 +420,21 @@ pub enum Action {
     ScanAnswer { from: Address, role: Role, snr_db: i8, up_snr_db: Option<i8>, moving: bool },
 }
 
+/// One thing the router waits for (see [`Router::waiting`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waiting {
+    /// A message we sent waits for its acknowledgement. `held`: a paced
+    /// message that waits for room before it is sent at all. `expired`: a
+    /// carried message whose time is over.
+    Ack { msg_id: u64, ptype: PacketType, dest: Address, sent_ms: u64, tries: u8, held: bool, expired: bool },
+    /// A route search (path request) waits for a reply. `sent` is false while
+    /// it waits for the path request quota; `carried` is the message that
+    /// rides along in the request.
+    Route { target: Address, tries: u8, retry_at_ms: u64, sent: bool, carried: Option<u64> },
+    /// A message waits for a route to its destination.
+    NoRoute { msg_id: u64, ptype: PacketType, dest: Address },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendError {
     TooLarge,
@@ -965,6 +980,33 @@ impl<const R: usize, const D: usize> Router<R, D> {
 
     pub fn routes(&self) -> &RouteTable<R> {
         &self.routes
+    }
+
+    /// What the router is waiting for right now, for a person to see (the
+    /// host's Traffic view). Read only; nothing changes.
+    pub fn waiting(&self) -> impl Iterator<Item = Waiting> + '_ {
+        let acks = self.awaiting.iter().map(|a| Waiting::Ack {
+            msg_id: a.msg_id,
+            ptype: a.ptype,
+            dest: a.dest,
+            sent_ms: a.sent_ms,
+            tries: if a.tries == EXPIRED { 0 } else { a.tries },
+            held: a.pace == Pace::HELD,
+            expired: a.tries == EXPIRED,
+        });
+        let routes = self.pending.iter().map(|p| Waiting::Route {
+            target: p.target,
+            tries: p.tries,
+            retry_at_ms: p.retry_at_ms,
+            sent: p.sent,
+            carried: p.carries.then_some(p.carried).flatten(),
+        });
+        let queued = self.queue.iter().map(|q| Waiting::NoRoute {
+            msg_id: packet_id(q.ptype, &q.dest, &q.payload),
+            ptype: q.ptype,
+            dest: q.dest,
+        });
+        acks.chain(routes).chain(queued)
     }
 
     pub fn subscribe(&mut self, channel: Address) -> Result<(), SendError> {

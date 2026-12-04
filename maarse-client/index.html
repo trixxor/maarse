@@ -1120,6 +1120,33 @@
   button.sc { cursor: pointer; }
   .xp-tabs { display: flex; gap: 6px; margin: 8px 0; }
   .xp-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  /* Traffic and debugging */
+  .tr-switch { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 4px 0 6px; }
+  .tr-tools { flex-wrap: wrap; gap: 6px; }
+  .tr-tools input[type=search] { flex: 1; min-width: 180px; }
+  .tr-list, .tr-steps { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .tr-row, .tr-step { border-left: 3px solid var(--line); padding: 3px 8px; border-radius: 4px; background: var(--card, transparent); }
+  .tr-step { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+  .tr-step .tr-why { flex-basis: 100%; }
+  .tr-row.open { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .tr-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; cursor: pointer; }
+  .tr-time { font-family: ui-monospace, monospace; color: var(--muted); font-size: 12px; min-width: 88px; }
+  .tr-kind { font-weight: 600; min-width: 92px; }
+  .tr-text { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+  .tr-link { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; }
+  .tr-why { color: var(--muted); font-size: 12px; margin: 1px 0 0 96px; overflow-wrap: anywhere; }
+  .tr-json { font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  .tr-journey { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+  .tr-journey .row { align-items: center; gap: 8px; }
+  .tr-explain { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; margin: 6px 0; }
+  .tr-row.k-rx, .tr-step.k-rx { border-left-color: #3b82f6; }
+  .tr-row.k-tx, .tr-step.k-tx { border-left-color: #f59e0b; }
+  .tr-row.k-send, .tr-step.k-send, .tr-row.k-ack, .tr-step.k-ack { border-left-color: #10b981; }
+  .tr-row.k-dht, .tr-step.k-dht { border-left-color: #8b5cf6; }
+  .tr-row.k-router, .tr-step.k-router, .tr-row.k-outcome, .tr-step.k-outcome { border-left-color: #64748b; }
+  .tr-row.k-remote, .tr-step.k-remote { border-left-color: #ec4899; }
+  button.tr-route { margin-left: 6px; padding: 0 6px; font-size: 11px; }
+  @media (max-width: 640px) { .tr-why { margin-left: 0; } .tr-kind { min-width: 0; } }
   .xp-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
   .xp-bar input[type=range] { flex: 1 1 220px; min-width: 0; accent-color: var(--accent); }
   .xp-bar progress { width: 220px; accent-color: var(--accent); }
@@ -1237,6 +1264,20 @@
 .wz-chk li.run .wz-st, .wz-chk li.ask .wz-st { border-top-color: transparent; }
 .wz-dlg ol.words { columns: 3; padding-left: 28px; }
 @media (max-width: 700px) { .wz-first { width: 100%; height: 100%; border-radius: 0; } .wz-two { flex-wrap: wrap; } }
+  /* Settings: Simple shows a few things, Advanced everything (the menu at the top of Settings). */
+  .snav.simple .adv { display: none; }
+  .sview-menu { position: absolute; z-index: 40; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.2); min-width: 240px; }
+  .sview-menu .mh { font-size: 12px; font-weight: 700; color: var(--accent); padding: 8px 10px 4px; text-transform: uppercase; letter-spacing: .06em; }
+  .sview-menu button { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; min-height: 48px; padding: 8px 10px; border: 0; background: none; border-radius: 10px; color: var(--ink); }
+  .sview-menu button:hover { background: var(--raised); }
+  .sview-menu small { display: block; color: var(--muted); font-size: 13px; }
+  .sview-menu .ck { width: 18px; flex: none; color: var(--accent); font-weight: 700; }
+  .wz-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 14px; border-radius: 16px; background: var(--raised); margin: 10px 0; }
+  .wz-row small { display: block; color: var(--muted); font-size: 14px; }
+  .wz-sw { width: 52px; height: 32px; border-radius: 16px; border: 0; background: var(--line); position: relative; flex: none; }
+  .wz-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .wz-sw[aria-checked="true"] { background: var(--accent); } .wz-sw[aria-checked="true"]::after { transform: translateX(20px); }
+  .wz-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px; } .wz-two ul { margin: 4px 0 0; padding-left: 18px; }
 </style>
 </head>
 <body data-tab="chats" class="side-open">
@@ -1350,7 +1391,7 @@
 
     <!-- Settings -->
     <div class="pane" id="pane-settings" hidden>
-      <div class="pane-head"><h2>Settings</h2></div>
+      <div class="pane-head"><h2>Settings</h2><button id="btn-sview" class="ghost icon" style="margin-left:auto" aria-haspopup="menu" aria-expanded="false" title="More options" aria-label="More options"><svg class="i" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div>
       <div class="me-card">
         <span class="av big" id="me-av">?</span>
         <div class="me-t"><b id="me-name">Not connected</b><div class="me" id="me">–</div></div>
@@ -1360,26 +1401,28 @@
         <button class="si" id="btn-overview" data-view="overview"><svg class="i"><use href="#i-gear"/></svg><span>Overview</span></button>
         <h3 class="grp">Me</h3>
         <button class="si" id="btn-account" data-view="account" disabled title="One account for your phone, PC and more (maarse-host)"><svg class="i"><use href="#i-key"/></svg><span>Account and devices</span><span class="badge mc" id="account-meshcore-unread" aria-label="Unread MeshCore messages" hidden></span></button>
-        <button class="si" id="btn-myqr" data-view="myqr" disabled><svg class="i"><use href="#i-qr"/></svg><span>Contact card and QR code</span></button>
+        <button class="si adv" id="btn-myqr" data-view="myqr" disabled><svg class="i"><use href="#i-qr"/></svg><span>Contact card and QR code</span></button>
         <button class="si" id="btn-profile" data-view="profile" disabled><svg class="i"><use href="#i-pin"/></svg><span>Name, position and sharing</span></button>
-        <button class="si" id="btn-backup" data-view="backup"><svg class="i"><use href="#i-key"/></svg><span>Backup and recovery<small id="bk-sub">Recovery phrase and encrypted backup</small></span></button>
+        <button class="si adv" id="btn-backup" data-view="backup"><svg class="i"><use href="#i-key"/></svg><span>Backup and recovery<small id="bk-sub">Recovery phrase and encrypted backup</small></span></button>
         <h3 class="grp">Må:rse</h3>
         <button class="si" id="btn-connect" data-view="connect"><svg class="i"><use href="#i-host"/></svg><span>How this computer connects</span></button>
-        <button class="si" id="btn-settings" data-view="connections" disabled title="Internet link, VPN and MQTT on maarse-host"><svg class="i"><use href="#i-globe"/></svg><span>Internet link and post office</span></button>
+        <button class="si adv" id="btn-settings" data-view="connections" disabled title="Internet link, VPN and MQTT on maarse-host"><svg class="i"><use href="#i-globe"/></svg><span>Internet and sharing</span></button>
         <button class="si" id="btn-setup" disabled title="A guided setup of a radio: repeater, Wi-Fi, name and place"><svg class="i"><use href="#i-radio"/></svg><span>Set up a radio</span></button>
-        <button class="si" id="btn-radio" data-view="radio" disabled><svg class="i"><use href="#i-radio"/></svg><span>Radios, role and regions</span></button>
-        <button class="si" id="btn-firmware" data-view="firmware" disabled><svg class="i"><use href="#i-chip"/></svg><span>Firmware</span></button>
-        <button class="si" id="btn-range" data-view="range" disabled title="Field measurement of range, loss and power use"><svg class="i"><use href="#i-range"/></svg><span>Range test</span></button>
-        <button class="si" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
-        <button class="si" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
-        <h3 class="grp mc">MeshCore</h3>
-        <button class="si" id="btn-meshcore" data-view="meshcore-setup" disabled><svg class="i"><use href="#i-globe"/></svg><span>MeshCore setup</span></button>
+        <button class="si adv" id="btn-radio" data-view="radio" disabled><svg class="i"><use href="#i-radio"/></svg><span>Radios, role and regions</span></button>
+        <button class="si adv" id="btn-firmware" data-view="firmware" disabled><svg class="i"><use href="#i-chip"/></svg><span>Firmware</span></button>
+        <button class="si adv" id="btn-range" data-view="range" disabled title="Field measurement of range, loss and power use"><svg class="i"><use href="#i-range"/></svg><span>Range test</span></button>
+        <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
+        <button class="si adv" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
+        <h3 class="grp mc adv">MeshCore</h3>
+        <button class="si adv" id="btn-meshcore" data-view="meshcore-setup" disabled><svg class="i"><use href="#i-globe"/></svg><span>MeshCore setup</span></button>
         <h3 class="grp">This computer</h3>
         <button class="si" id="btn-notifs" data-view="notifs"><svg class="i"><use href="#i-bell"/></svg><span>Notifications and sounds</span></button>
-        <button class="si" id="btn-computer" data-view="computer" disabled title="Storage, file mailbox and web access of maarse-host"><svg class="i"><use href="#i-host"/></svg><span>Storage and web access</span></button>
-        <button class="si" id="btn-service" data-view="service" disabled title="Status, live log, restart and stop of maarse-host"><svg class="i"><use href="#i-status"/></svg><span>Service and log</span></button>
+        <button class="si adv" id="btn-computer" data-view="computer" disabled title="Storage, file mailbox and web access of maarse-host"><svg class="i"><use href="#i-host"/></svg><span>Storage and web access</span></button>
+        <button class="si adv" id="btn-service" data-view="service" disabled title="Status, live log, restart and stop of maarse-host"><svg class="i"><use href="#i-status"/></svg><span>Service and log</span></button>
+        <button class="si adv" id="btn-batch" data-view="batch" disabled title="One setting on up to 10 repeaters, one at a time"><svg class="i"><use href="#i-status"/></svg><span>Change several repeaters</span></button>
+        <button class="si adv" id="btn-traffic" data-view="traffic" disabled title="Every packet in and out, with the reason for each choice"><svg class="i"><use href="#i-status"/></svg><span>Traffic and debugging<small>Which way packets go, and why</small></span></button>
         <button class="si" id="btn-appearance" data-view="appearance"><svg class="i"><use href="#i-sun"/></svg><span>Appearance and language</span></button>
-        <button class="si" id="btn-keys" data-view="shortcuts"><svg class="i"><use href="#i-log"/></svg><span>Keyboard shortcuts</span></button>
+        <button class="si adv" id="btn-keys" data-view="shortcuts"><svg class="i"><use href="#i-log"/></svg><span>Keyboard shortcuts</span></button>
       </div>
       <p class="hint" id="host-hint">Connect to a maarse-host to change the greyed items.</p>
     </div>
@@ -1514,6 +1557,9 @@ const Cmd = {
   // A new Bluetooth code for the node (6 digits, not the factory code 123456). The code is never sent back.
   setBlePin: pin => frame(0x46, u32(pin)),
   getBlePin: () => frame(0x47),
+  // The name phones see when they scan for the radio (printable ASCII, up to 20 characters; empty = the factory name).
+  setBleName: name => frame(0x49, enc.encode(name)),
+  getBleName: () => frame(0x4a),
   // As setRadio, and through `remote` the change is only a trial for `minutes`: the node saves it when confirmRadio
   // arrives, else it goes back to what it had. (An old node saves at once.)
   setRadioTrial: (c, minutes) => frame(0x0a, u32(c.freq), u32(c.bw), [c.sf, c.cr, c.power & 0xff], u16(c.duty), u16(c.preamble), [c.announce & 0xff, minutes]),
@@ -1623,6 +1669,7 @@ function decodeEvent(f) {
     case 0xc0: return { type: "dhtLine", req: f[1] | f[2] << 8, level: f[3], last: !!f[4], text: dec.decode(f.slice(5)) };
     case 0xb9: return { type: "sweepRecState", state: f[1], elapsedS: f[2] | f[3] << 8, durationS: f[4] | f[5] << 8, sweeps: f[6] | f[7] << 8, bytes: f[8] | f[9] << 8 };
     case 0xc1: return { type: "blePin", own: !!f[1] };
+    case 0xc4: return { type: "bleName", name: txt(1) };
     case 0x93: return { type: "remoteReply", from: a(1), inner: decodeEvent(f.slice(17)) };
     case 0x94: { const l = []; for (let o = 1; o + 16 <= f.length; o += 16) l.push(a(o)); return { type: "admins", list: l }; }
     case 0x95: return { type: "regions", strict: !!f[1], names: txt(2) };
@@ -1860,7 +1907,7 @@ const state = {
   traces: [], neighbors: [], neighborsNext: [], sharing: null, nodeInfo: new Map(), traceReq: new Map(),
   stats: null, radio: null, statsTimer: null,
   target: null,          // null = this node, otherwise the address of a remote node
-  remoteStats: [], remoteRadio: null, remoteNeighbors: null, statusMode: "short", admins: [], regions: null,
+  remoteStats: [], remoteRadio: null, remoteNeighbors: null, remoteAsked: {}, statusMode: "short", admins: [], regions: null,
   nextReq: 1,
 };
 
@@ -1929,9 +1976,33 @@ function announcedName(addr) { const n = state.nodeInfo.get(addr)?.name; return 
 // A node without a name is shown as "Unnamed · 4230" (the first four characters of its address), never as a bare hex code.
 // What a remote node answered when it would not do what we asked, in words a person can act on. The node's own
 // "not an administrator" answer says which address it did not know: this device's.
-function remoteWaiting(box) {
+// Nothing is asked of a remote node by itself (every byte costs airtime): the person presses a button. `what` is
+// "status", "radio" or "neighbors"; `state.remoteAsked[what]` is when we asked, until the node answers.
+// When we asked the node for `what`, or 0 if we have not or gave up waiting (three minutes: a node out of reach never answers).
+const askedAt = what => { const t = state.remoteAsked[what]; return t && Date.now() - t < 180000 ? t : 0; };
+function remoteAsk(what) {
+  if (!transport || !state.target) return;
+  const req = state.nextReq++ & 0xffff;
+  state.remoteAsked[what] = Date.now(); state.remoteNote = null;
+  if (what === "status") { state.remoteStats = []; transport.send(Cmd.remote(req, state.target, state.statusMode === "full" ? Cmd.getStats() : Cmd.getStatsKeys(SHORT_STATS))); }
+  else if (what === "radio") { state.remoteRadio = null; transport.send(Cmd.remote(req, state.target, Cmd.getRadio())); }
+  else if (what === "settings") {
+    state.remoteInfo = null;
+    for (const c of [Cmd.getName(), Cmd.getRegions(), Cmd.getSharing(), Cmd.getSite(), Cmd.getBleName()]) transport.send(Cmd.remote(state.nextReq++ & 0xffff, state.target, c));
+  }
+  else if (what === "neighbors") { state.remoteNeighbors = null; transport.send(Cmd.remote(req, state.target, Cmd.getNeighbors())); }
+  renderChat();
+}
+function remoteWaiting(box, what) {
   const note = state.remoteNote && state.remoteNote.from === state.target ? state.remoteNote.text : "";
-  if (!note) { box.append("Waiting for a reply… (you must be an administrator of the node)"); return; }
+  if (!note) {
+    const at = askedAt(what);
+    if (at) { box.append(el("p", { className: "warn", textContent: t("Asked at {0}. Waiting for the node to answer; over LoRa this can take a while…", new Date(at).toLocaleTimeString()) })); return; }
+    const b = el("button", { className: "primary", textContent: what === "radio" ? "Ask for the radio settings" : "Ask for status" });
+    b.onclick = () => remoteAsk(what);
+    box.append(el("p", { className: "muted", textContent: "Nothing asked yet. You must be an administrator of the node." }), b);
+    return;
+  }
   if (/not an administrator/i.test(note)) {
     box.append(el("p", { textContent: "This device is not on the node's administrator list, so the node will not take orders from it." }),
       el("p", { className: "muted", textContent: "Add this address under Administrators at the node itself (over USB or Bluetooth), or ask someone who is already an administrator to do it. A device is known by its own address, not by the account's." }),
@@ -2238,6 +2309,8 @@ function renderChatInner() {
     return;
   }
   if (state.view === "service") return renderService(box);
+  if (state.view === "traffic") return renderTraffic(box);
+  if (state.view === "batch") return renderBatch(box);
   renderChatTools();
   if (renderSecurityView(box)) return;
   if (!key) { box.appendChild(EMPTY_EL); return; }
@@ -2294,6 +2367,8 @@ function renderChatInner() {
     }
     const meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = m.time;
+    // Traffic shown (Settings > Traffic and debugging): your own messages get a Route button that opens their journey.
+    if (trShown() && m.mine && (m.msgId || m.req !== undefined)) meta.append(el("button", { className: "sm tr-route", textContent: "Route", title: "Show how this message travelled", onclick: ev => { ev.stopPropagation(); trOpenMessage(m); } }));
     // A route chip under messages from others: how far they came.
     if (!m.mine && m.hops !== undefined) { const rc = el("span", { className: "route", title: "Route: " + (m.hops === 0 ? "heard directly" : plural(m.hops, "hop")) }); rc.innerHTML = '<svg class="i"><use href="#i-radio"/></svg>'; rc.append(m.hops === 0 ? "direct" : plural(m.hops, "hop")); meta.append(rc); }
     // Delivery in words on the last message you sent (and whenever something needs attention); otherwise a small tick.
@@ -2393,6 +2468,8 @@ function setConnected(on, name) {
   $("btn-meshcore").disabled = !on;
   if (on && transport instanceof WsTransport) transport.send(Cmd.getPerson());
   $("btn-service").disabled = !(on && transport instanceof WsTransport);
+  $("btn-traffic").disabled = !(on && transport instanceof WsTransport);
+  $("btn-batch").disabled = !on;
   if (on && transport instanceof WsTransport) hostUpdateCheck(); else $("host-update").hidden = true;
   if (!$("btn-service").disabled && store.get("openServiceOnConnect", false)) { store.set("openServiceOnConnect", false); $("btn-service").click(); }
   $("btn-disconnect").hidden = !on;
@@ -2478,6 +2555,7 @@ function onEvent(ev) {
     noteStats(); updateStrip(); if (["status", "radio", "diag", "network"].includes(state.view) || (state.view === "experimental" && xp.tab === "battery")) renderChat(); break;
     case "radio": state.radio = wd.radio = ev.cfg; if (state.view === "radio") renderChat(); else wdRefresh(); break;
     case "admins": state.admins = ev.list; if (state.view === "radio") renderChat(); break;
+    case "bleName": state.bleName = ev.name; if (state.view === "radio") renderChat(); break;
     case "blePin":
       state.ble = ev;
       if (!ev.own && !(transport instanceof WsTransport) && !state.codeAsked) { state.codeAsked = true; state.awaitingCode = true; openOwnCode(); }
@@ -2504,11 +2582,16 @@ function onEvent(ev) {
       const i = ev.inner;
       if (i.type === "sweepRecState") { xpRecState(ev.from, i); break; }
       if (crawlOnReply(ev.from, i)) break;
+      if (batchOnReply(ev.from, i)) break;
       if (ev.from !== state.target) break;
       if (i.type === "stats" || i.type === "radio") state.remoteNote = null;
+      if (i.type === "stats" || i.type === "radio" || i.type === "neighbors") delete state.remoteAsked[i.type];
+      if (i.type === "error") state.remoteAsked = {};
+      if (state.target !== state.remoteInfo?.from) state.remoteInfo = null;
       if (i.type === "stats") state.remoteStats = state.remoteStats.concat(i.items);
       else if (i.type === "radio") { state.remoteRadio = i.cfg; rtReply(ev.from, i.cfg); }
       else if (i.type === "neighbors") state.remoteNeighbors = i.items;
+      else if (["name", "regions", "sharing", "site", "bleName"].includes(i.type)) { state.remoteInfo = { ...(state.remoteInfo?.from === ev.from ? state.remoteInfo : { from: ev.from }), [i.type]: i }; delete state.remoteAsked.settings; }
       else if (i.type === "blePin") { state.remoteBle = { from: ev.from, own: i.own }; log(`${label(ev.from)}: ${i.own ? "Bluetooth code saved" : "The node still has the factory Bluetooth code"}`); }
       else if (i.type === "error") { state.remoteNote = { from: ev.from, text: i.text }; log(`${label(ev.from)}: ${i.text}`); }
       else if (i.type === "ota" && ev.from === ota.target) { otaOnState(i); break; }
@@ -3625,7 +3708,7 @@ async function connect(kind, quiet = false, port = null) {
       }
     }
     // Another node, another Bluetooth code (a host has none).
-    state.ble = null; state.remoteBle = null; state.codeAsked = false; state.awaitingCode = false; closeOwnCode();
+    state.ble = null; state.bleName = null; state.remoteBle = null; state.codeAsked = false; state.awaitingCode = false; closeOwnCode();
     setConnected(true, transport.name);
     log("Connected via " + transport.name);
     if (state.view === "remote") { setView("chat"); mobileSide(true); }
@@ -3636,7 +3719,7 @@ async function connect(kind, quiet = false, port = null) {
     // comes first: it says whether the radio has a position of its own.
     if (devGpsOn()) { devGpsApply(); transport.send(Cmd.getStats()); transport.send(Cmd.getSite()); transport.send(Cmd.getSharing()); }
     // A node attached directly says whether it still has the factory Bluetooth code.
-    if (kind !== "ws") await transport.send(Cmd.getBlePin());
+    if (kind !== "ws") { await transport.send(Cmd.getBlePin()); await transport.send(Cmd.getBleName()); }
   } catch (e) {
     transport = null; setConnected(false);
     if (!quiet) log("Could not connect: " + e.message);
@@ -3957,8 +4040,10 @@ function targetPicker(box) {
   sel.onchange = () => { state.target = sel.value || null; setView(state.view); };
   row.appendChild(sel);
   if (state.target) {
-    const b = document.createElement("button"); b.textContent = "Fetch again"; b.onclick = () => setView(state.view);
-    row.appendChild(b);
+    if (state.view === "status" || state.view === "radio") {
+      const b = document.createElement("button"); b.textContent = askedAt(state.view) ? "Asked, waiting…" : "Ask again"; b.disabled = !!askedAt(state.view);
+      b.onclick = () => remoteAsk(state.view); row.appendChild(b);
+    }
   }
   box.appendChild(row);
 }
@@ -3999,7 +4084,7 @@ function batteryCard(box, get, source) {
     // A node that reports its power source but no voltage measures nothing; without either, the reply is still missing.
     c.append(el("div", { className: "muted", textContent: get(82) !== undefined
       ? "No battery reading from this radio. The battery must be connected to the radio board's own battery pads."
-      : "The battery has not been received yet. Press Fetch again." }));
+      : "The battery has not been received yet. Press Ask again." }));
   }
   box.append(c);
 }
@@ -4086,9 +4171,9 @@ function renderStatus(box) {
     // Over the air every byte costs airtime: the short status is a few numbers in one reply; the full status is
     // everything (several replies); the neighbours list is asked for only when you press its button.
     const mode = el("div", { className: "row", style: "margin-bottom:10px" });
-    const pick = (text, m, title) => { const b = el("button", { textContent: text, title }); if (state.statusMode === m) b.className = "primary"; b.onclick = () => { state.statusMode = m; setView("status"); }; return b; };
+    const pick = (text, m, title) => { const b = el("button", { textContent: text, title }); if (state.statusMode === m) b.className = "primary"; b.onclick = () => { state.statusMode = m; renderChat(); }; return b; };
     const nb = el("button", { textContent: "Neighbours", title: "Who this node hears, with signal strength (one reply, the 8 heard most recently)" });
-    nb.onclick = () => { state.remoteNeighbors = null; transport?.send(Cmd.remote(state.nextReq++ & 0xffff, state.target, Cmd.getNeighbors())); renderChat(); };
+    nb.onclick = () => remoteAsk("neighbors");
     mode.append(pick("Short status", "short", "A few numbers in one small reply"), pick("Full status", "full", "Everything the node reports; several replies"), nb);
     box.append(mode);
   }
@@ -4109,7 +4194,7 @@ function renderStatus(box) {
   const have = !!items?.length;
   if (have) plainStatus(box, get, state.target ? "remote" : transport instanceof WsTransport ? "host" : "radio");
   if (!state.target) radioCard(box);
-  if (!have) { if (state.target) remoteWaiting(box); else box.append("Fetching…"); return; }
+  if (!have) { if (state.target) remoteWaiting(box, "status"); else box.append("Fetching…"); return; }
   // Everything technical is folded away; the page is redrawn often, so what the person opened is remembered.
   const more = el("details", { open: !!state.statusDetails }, el("summary", { textContent: "Details" }));
   more.ontoggle = () => { state.statusDetails = more.open; };
@@ -4180,7 +4265,7 @@ function rtBanner(box) {
   const t = rtl.t; if (!t || t.target !== state.target) return;
   const w = el("div", { className: "warn" });
   if (t.phase === "saved") { w.append(el("b", {}, "Saved. "), "The node confirmed the new radio settings."); box.append(w); return; }
-  if (t.phase === "expired") { w.append(el("b", {}, "Not confirmed. "), "The node goes back to its old settings (or already has). Fetch again to see which it uses."); box.append(w); return; }
+  if (t.phase === "expired") { w.append(el("b", {}, "Not confirmed. "), "The node goes back to its old settings (or already has). Ask again to see which it uses."); box.append(w); return; }
   w.append(el("b", {}, "On trial. "), "The node uses the new settings but has not saved them. Make sure your own radio hears it, then confirm. Time left: ",
     el("b", { id: "rtl-left" }, ""), t.phase === "confirming" ? ". Confirming, trying every 15 seconds…" : ".");
   const row = el("div", { className: "row", style: "margin-top:8px" });
@@ -4197,7 +4282,7 @@ function renderRadio(box) {
     const row = el("div", { className: "row" }); row.style.marginBottom = "12px";
     const back = el("button", { textContent: "← Back to the node" });
     back.onclick = () => { state.nodeSel = state.target; state.target = null; markTab("nodes"); setView("node"); };
-    const again = el("button", { textContent: "Fetch again" }); again.onclick = () => setView(state.view);
+    const again = el("button", { textContent: askedAt("radio") ? "Asked, waiting…" : "Ask again" }); again.disabled = !!askedAt("radio"); again.onclick = () => remoteAsk("radio");
     row.append(back, again); box.append(row);
   } else {
     // A host: its radios (USB modem etc.) and their port, from settings.txt.
@@ -4206,9 +4291,10 @@ function renderRadio(box) {
     // Only a node that answered has Bluetooth codes (a host has none).
     if (state.ble) renderBleCode(box);
   }
-  if (state.target) { rtBanner(box); renderBleCode(box); }
+  if (state.target) { rtBanner(box); renderRemoteSettings(box); renderBleCode(box); }
+  else if (state.ble) renderBleName(box, state.bleName ?? null, v => { state.bleName = null; transport?.send(Cmd.setBleName(v)); transport?.send(Cmd.getBleName()); log("Bluetooth name sent"); });
   const c = state.target ? state.remoteRadio : state.radio;
-  if (!c) { if (state.target) { remoteWaiting(box); return; }
+  if (!c) { if (state.target) { remoteWaiting(box, "radio"); return; }
             box.append(transport instanceof WsTransport ? "No radio is connected to this host yet: choose its port under Connected radios above."
                                     : "Waiting for the radio's settings…"); return; }
   const w = document.createElement("div");
@@ -4382,6 +4468,65 @@ function renderBleCode(box) {
   c.f.append(document.createElement("span"), buttons);
   w.append(status, c.f, c.refused);
   box.appendChild(w);
+}
+
+// The Bluetooth name: what phones see when they scan. `current` null = not known yet; "" = the factory name.
+function renderBleName(box, current, save) {
+  const w = el("div", { className: "warn" });
+  w.append(el("b", { textContent: "Bluetooth name" }), el("p", { className: "hint", textContent: "The name phones and computers see when they scan for this radio, for example FullTurtle-Tag. Letters, digits and common symbols, up to 20 characters. Leave it empty for the factory name (Maarse-xxxx)." }));
+  const inp = el("input", { value: current ?? "", maxLength: 20, ariaLabel: "Bluetooth name", disabled: current == null });
+  const b = el("button", { textContent: "Save name", disabled: current == null });
+  const bad = el("p", { className: "hint", hidden: true, textContent: "Letters, digits and common symbols only, up to 20 characters." });
+  b.onclick = () => {
+    const v = inp.value.trim();
+    if (!/^[\x20-\x7e]{0,20}$/.test(v)) { bad.hidden = false; return; }
+    save(v);
+  };
+  w.append(el("div", { className: "row" }, inp, b), bad);
+  if (current == null) w.append(el("p", { className: "hint", textContent: "The radio has not told its name yet." }));
+  box.append(w);
+}
+
+// A node you administer: everything but its radio settings. Nothing is asked until the person presses the button.
+function renderRemoteSettings(box) {
+  const info = state.remoteInfo?.from === state.target ? state.remoteInfo : null;
+  const send = c => transport?.send(Cmd.remote(state.nextReq++ & 0xffff, state.target, c));
+  const card = (title, hint) => { const w = el("div", { className: "warn" }); w.append(el("b", { textContent: title })); if (hint) w.append(el("p", { className: "hint", textContent: hint })); box.append(w); return w; };
+  const top = card("Node settings", "Name, regions, position sharing, site and Bluetooth name of this node. Each change is a short message over the network and costs a little airtime.");
+  const asked = askedAt("settings");
+  if (!info) top.append(el("p", { className: asked ? "warn" : "muted", textContent: asked ? t("Asked at {0}. Waiting for the node to answer; over LoRa this can take a while…", new Date(asked).toLocaleTimeString()) : "The node's settings have not been asked for yet." }));
+  const ask = el("button", { className: info ? "" : "primary", textContent: asked ? "Asked, waiting…" : info ? "Ask again" : "Ask for the node's settings", disabled: !!asked });
+  ask.onclick = () => remoteAsk("settings");
+  top.append(ask);
+  if (!info) return;
+  const field = (w, label, value, opts = {}) => { const inp = el("input", { value, ariaLabel: label, placeholder: label, ...opts }); w.append(el("label", { textContent: label, style: "display:block;margin-top:6px" }), inp); return inp; };
+  if (info.name) {
+    const w = card("Name", "Shown to others in the node's announces. Not proven: anyone can pick any name.");
+    const inp = field(w, "Name", info.name.name, { maxLength: 24 });
+    const b = el("button", { textContent: "Save name" }); b.onclick = () => send(Cmd.setName(inp.value.trim())); w.append(b);
+  }
+  if (info.regions) {
+    const w = card("Regions", "Channel messages marked with a region only travel where nodes have that region. Leave empty to get everything.");
+    const inp = field(w, "e.g. dk, nordjylland", info.regions.names);
+    const b = el("button", { textContent: "Save regions" }); b.onclick = () => send(Cmd.setRegions(info.regions.strict, inp.value.trim())); w.append(b);
+  }
+  if (info.sharing) {
+    const sh = info.sharing, w = card("Position sharing", "What the node shares in its announces. A fixed node's position is set by its owner at the node.");
+    const sel = el("select", { ariaLabel: "Position sharing" }); PRECISION.forEach((p, i) => sel.append(new Option(p, i))); sel.value = sh.prec;
+    const tel = el("input", { type: "checkbox", checked: sh.telemetry, id: "rs-tel" });
+    w.append(sel, el("label", { style: "display:block;margin-top:6px" }, tel, " Share battery and uptime"));
+    const b = el("button", { textContent: "Save sharing" }); b.onclick = () => send(Cmd.setSharing(+sel.value, Math.round(sh.lat * 1e7), Math.round(sh.lon * 1e7), tel.checked)); w.append(b);
+  }
+  if (info.site) {
+    const st = info.site, w = card("Site", "For a radio on a roof or mast. Sent in its announces, so everything here is public.");
+    const h = field(w, "Antenna height, m", st.heightDm ? (st.heightDm / 10).toFixed(1) : "");
+    const g = field(w, "Antenna gain, dBi", st.heightDm ? (st.gainHdb / 2).toFixed(1) : "");
+    const o = field(w, "Owner: name or call sign (and a contact, if you want it public)", st.owner, { maxLength: 40 });
+    const b = el("button", { textContent: "Save site" });
+    b.onclick = () => send(Cmd.setSite(Math.min(65535, Math.max(0, Math.round((parseFloat(h.value.replace(",", ".")) || 0) * 10))), Math.min(127, Math.max(-128, Math.round((parseFloat(g.value.replace(",", ".")) || 0) * 2))), o.value.trim()));
+    w.append(b);
+  }
+  if (info.bleName) renderBleName(box, info.bleName.name, v => send(Cmd.setBleName(v)));
 }
 
 function renderAdmins(box) {
@@ -5970,9 +6115,10 @@ function wzCheck(P, t0, wifi, off) {
 // <first-start>
 // The first start of a new person: welcome and language, name, how Må:rse will be used, account, and whether there is a
 // radio (which leads into the guide above). Shown once; the same steps and words as in the Android app.
-const FS = { open: false, step: "welcome", name: "", use: "phone", acct: "create", radio: "yes", msg: "" };
+const FS = { open: false, step: "welcome", name: "", use: "phone", acct: "create", radio: "yes", msg: "", share: true };
 function fsOrder() {
   const o = ["welcome", "uname", "use"];
+  if (transport instanceof WsTransport) o.push("share");   // a host is there to share with: Help the network
   if (transport instanceof WsTransport && acct.p && acct.p.state === 0) o.push("acct");
   o.push("radioask");
   return o;
@@ -6009,6 +6155,8 @@ function fsDraw() {
       const langs = [["en", "English"], ...I18N.languages().map(l => [l.code, l.name])], cur = I18N.current(), seg = el("div", { className: "wz-seg", style: "grid-template-columns:repeat(" + Math.min(4, langs.length) + ",1fr)" });
       for (const [c, n] of langs) { const b = el("button", { textContent: n, type: "button", translate: false }); b.setAttribute("aria-pressed", String(cur === c)); b.onclick = () => { I18N.setLanguage(c); fsDraw(); }; seg.append(b); }
       wrap.append(seg, el("p", { className: "hint", textContent: "Filled in from this device's language. You can change it later." }));
+      const lst = (t, items) => el("div", {}, el("b", { textContent: t }), el("ul", {}, ...items.map(x => el("li", { textContent: x }))));
+      wrap.append(el("div", { className: "wz-two" }, lst("What you can do", ["Send messages without the internet", "Reach people far away through the net", "See nodes and coverage on a map"]), lst("What you cannot do", ["Reach someone who is out of range of every radio and has no internet", "Send large files quickly over radio"])));
       foot(btn("Get started", fsNext)); break;
     }
     case "uname": {
@@ -6032,6 +6180,8 @@ function fsDraw() {
           await connect("serial");
           if (!transport || transport instanceof WsTransport) { FS.msg = "Could not connect to a radio. Plug it in and try again, or choose another way."; fsDraw(); return; }
           if (FS.name.trim()) { transport.send(Cmd.setName(FS.name.trim())); transport.send(Cmd.getName()); }
+          // The radio is asked once: it was chosen right here, so go straight to its guide.
+          fsClose(); wzOpen(); return;
         }
         fsNext();
       });
@@ -6063,6 +6213,22 @@ function fsDraw() {
       foot(btn("Back", () => fsGo(fsOrder()[fsOrder().indexOf("radioask") - 1]), true, "wz-btn"), btn("Continue", () => { if (FS.radio === "yes") { fsClose(); wzOpen(); } else fsGo("ready"); }));
       break;
     }
+    case "share": {
+      const on = FS.share;
+      const sw = el("button", { className: "wz-sw", role: "switch", type: "button", "aria-label": "Share anonymous statistics" }); sw.setAttribute("aria-checked", String(on)); sw.onclick = () => { FS.share = !FS.share; fsDraw(); };
+      const list = (t, items) => el("div", {}, el("b", { textContent: t }), el("ul", {}, ...items.map(x => el("li", { textContent: x }))));
+      wrap.append(el("h3", { textContent: "Help the network grow" }),
+        el("p", { className: "wz-sub", textContent: "Your radio hears other radios. Share simple statistics about that with the shared network, so everyone can see where coverage is good and where it is missing." }),
+        el("div", { className: "wz-row" }, el("span", {}, el("b", { textContent: "Share anonymous statistics" }), el("small", { textContent: "Recommended. You can change it later under Settings > Internet and sharing." })), sw),
+        el("div", { className: "wz-two" }, list("Sent", ["Which packets were heard", "Type and size", "Signal strength", "Which repeaters they passed"]), list("Never sent", ["Message text", "Your contacts", "Your own messages", "Your position"])),
+        el("p", { className: "hint", textContent: on ? "On. A moving device is shown by an address that changes every day." : "Off: nothing is sent. Må:rse works exactly the same." }));
+      if (FS.msg) wrap.append(el("p", { className: "wz-live bad", textContent: FS.msg }));
+      foot(btn("Back", () => fsGo("use"), true, "wz-btn"), btn("Continue", async () => {
+        // On is the default and needs nothing. Off is saved as --no-observe (the host restarts).
+        if (!FS.share) { try { await hsAddFlag("--no-observe"); } catch (e) { FS.msg = "Could not save that: " + e.message; fsDraw(); return; } }
+        fsNext();
+      })); break;
+    }
     case "ready":
       wrap.append(el("div", { className: "wz-big" }, el("div", { className: "wz-badge", textContent: "✓" }), el("h3", { textContent: "You are all set" }), el("p", { className: "wz-sub", textContent: "Your messages will show up here." })));
       foot(btn("Open Må:rse", fsClose)); break;
@@ -6081,10 +6247,10 @@ function setView(v) {
   for (const b of document.querySelectorAll("#pane-settings .snav button")) b.classList.toggle("active", state.tab === "settings" && b.dataset.view === v);
   mobileSide(false); $("messages").scrollTop = 0;
   clearInterval(state.statsTimer);
+  // Another node: forget what we knew of the last one, so its numbers are never shown as this one's.
+  if (state.target !== state.askedTarget) { state.askedTarget = state.target; state.remoteAsked = {}; state.remoteInfo = null; state.remoteStats = []; state.remoteRadio = null; state.remoteNeighbors = null; state.remoteNote = null; }
   if (transport && state.target) {
-    const req = state.nextReq++ & 0xffff;
-    if (v === "status") { state.remoteStats = []; transport.send(Cmd.remote(req, state.target, state.statusMode === "full" ? Cmd.getStats() : Cmd.getStatsKeys(SHORT_STATS))); }
-    if (v === "radio") { state.remoteRadio = null; transport.send(Cmd.remote(req, state.target, Cmd.getRadio())); }
+    // Nothing is sent when a remote page opens: the page has an "Ask" button (remoteAsk).
   } else if (transport) {
     if (v === "status") {
       transport.send(Cmd.getStats());
@@ -6094,7 +6260,7 @@ function setView(v) {
     }
     if (v === "radio") {
       transport.send(Cmd.getRadio()); transport.send(Cmd.getAdmins()); transport.send(Cmd.getRegions()); transport.send(Cmd.getStats());
-      if (!(transport instanceof WsTransport)) { transport.send(Cmd.getWifi()); transport.send(Cmd.getBlePin()); }
+      if (!(transport instanceof WsTransport)) { transport.send(Cmd.getWifi()); transport.send(Cmd.getBlePin()); transport.send(Cmd.getBleName()); }
     }
     if (v === "diag") {
       const poll = () => { transport?.send(Cmd.getNeighbors()); transport?.send(Cmd.getStats()); };
@@ -8878,8 +9044,8 @@ function renderRemote(box) {
   const r = remoteHost.get() || {};
   const w = el("div", { className: "warn" });
   w.append(el("b", {}, "Connect to maarse-host"), el("div", { className: "muted" },
-    "Start the host at home with e.g. --http 0.0.0.0:8080. It prints the address and the access key at startup " +
-    "(the key is also in access-key.txt in the data folder). You can also paste the whole browser address with #token=."));
+    "On the computer open Account and devices, choose Add a device and type the six-digit code here, with the computer's address. " +
+    "The computer then gives this browser a key of its own. Only the same network or your VPN. The emergency access key is still there below."));
   const addr = el("input", { id: "remote-addr", placeholder: "https://mesh.example.org or 10.8.0.2:8080", value: r.addr || "" });
   const tok = el("input", { id: "remote-token", placeholder: "Access key (32 characters)", value: r.token || "" });
   addr.onchange = () => {
@@ -8887,7 +9053,23 @@ function renderRemote(box) {
     const token = input.match(/#token=([0-9a-fA-F]{16,})$/);
     if (token) { addr.value = input.slice(0, token.index); tok.value = token[1]; }
   };
-  const go = el("button", { className: "primary", textContent: "Connect" });
+  // The way for people: the code shown on the computer (Account and devices -> Add a device).
+  const code = el("input", { id: "remote-code", placeholder: "Six-digit code shown on the computer", inputMode: "numeric", maxLength: 7 });
+  const pairBtn = el("button", { className: "primary", textContent: "Link to this computer" });
+  pairBtn.onclick = async () => {
+    addr.onchange();
+    try {
+      const origin = remoteOrigin(addr.value.trim());
+      const r = await fetch(origin + "/api/clients/enroll", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.value.replace(/\D/g, ""), name: (navigator.userAgentData?.platform || navigator.platform || "Browser") + " browser" }) });
+      if (r.status === 403) throw new Error("The code is wrong or has run out. Ask the computer for a new one.");
+      if (r.status === 409) throw new Error("That computer already has as many devices as it allows. Remove one on the computer first.");
+      if (!r.ok) throw new Error(await r.text());
+      remoteHost.set({ addr: origin, token: (await r.json()).key });
+      connect("ws");
+    } catch (e) { log(e.message); }
+  };
+  const go = el("button", { textContent: "Connect with an access key" });
   go.onclick = () => {
     addr.onchange();
     try {
@@ -8898,9 +9080,11 @@ function renderRemote(box) {
   const forget = el("button", { textContent: "Forget host" });
   forget.onclick = () => { remoteHost.set(null); renderChat(); };
   const f = el("div", { className: "form" });
-  f.append(el("label", { htmlFor: "remote-addr" }, "Address"), addr, el("label", { htmlFor: "remote-token" }, "Access key"), tok);
-  const row = el("div", { className: "row" }); row.append(go, forget);
-  w.append(f, row);
+  f.append(el("label", { htmlFor: "remote-addr" }, "Address"), addr, el("label", { htmlFor: "remote-code" }, "Code"), code);
+  const row = el("div", { className: "row" }); row.append(pairBtn, forget);
+  const manual = el("details", {}, el("summary", { textContent: "Use the emergency access key instead" }),
+    el("div", { className: "form" }, el("label", { htmlFor: "remote-token" }, "Access key"), tok), el("div", { className: "row" }, go));
+  w.append(f, row, manual);
   box.append(w);
 }
 
@@ -9188,6 +9372,7 @@ const HS_FIELDS = [
     ["--listen", "text", "Listen on", "Default 127.0.0.1:4242. Choose a reachable interface for remote peers."],
     ["--peer", "list", "Connect to", "host:port, one per line."],
     ["--public", "bool", "Public backbone nodes", ""],
+    ["--no-observe", "bool", "Do not share anonymous statistics", "Normally what this computer's radio hears (which packets, how strong, which repeaters; never message text, contacts, your own messages or your position) is shared with the shared network (nj01), so everyone can see where coverage is good. The address that identifies a moving device is replaced by one that changes every day. Tick this to share nothing."],
     ["--public-addr", "text", "My public address", "host:port — makes the host a DHT node."],
     ["--dht", "list", "DHT seeds", "host:port, one per line."],
   ]],
@@ -9216,6 +9401,7 @@ const HS_FIELDS = [
   ]],
   ["Web client", [
     ["--http", "text", "Web address", "Default 127.0.0.1:8080. 0.0.0.0:8080 gives remote access (with access key)."],
+    ["--no-lan-announce", "bool", "Do not let phones find this computer", "Only used when the web address above is open to the network. Normally this computer tells the local network that it runs Må:rse (name and port only), so a phone can find it. A phone still needs the code from Account and devices to get in."],
     ["--no-browser", "bool", "Do not open the browser at startup", ""],
   ]],
 ];
@@ -9223,6 +9409,15 @@ function hsBase() {
   const r = remoteHost.get();
   const token = hostToken();
   return { base: r?.addr ? remoteOrigin(r.addr) : "", headers: token ? { Authorization: "Bearer " + token } : {} };
+}
+// Adds a flag line to settings.txt unless it is there (the host restarts on save).
+async function hsAddFlag(flag) {
+  const { base, headers } = hsBase();
+  const r = await fetch(`${base}/api/settings`, { cache: "no-store", headers });
+  if (!r.ok) throw new Error(await r.text());
+  const text = (await r.json()).settings || "";
+  if (text.split(/\r?\n/).some(l => l.trim() === flag)) return;
+  await hsPost("/api/settings", text.replace(/\s*$/, "\n") + flag + "\n");
 }
 async function hsLoad() {
   const { base, headers } = hsBase();
@@ -10597,6 +10792,80 @@ function renderAccount(box) {
     leave.onclick = async () => { if (await askConfirm("Remove this device from the account?")) send(Cmd.personSetup(r(), 4)); };
     w.append(el("p"), leave);
   }
+  renderApprovedDevices(w);
+}
+
+// ---------- Phones and computers that follow this computer (clients.rs on the host) ----------
+// Each one has its own key, so one can be removed without touching the others. Pairing: a six-digit code, valid
+// for two minutes and one use, shown here and typed (or scanned as a QR code) on the new device.
+const ad = { list: null, err: "", pair: null, timer: 0, loading: false };
+async function adCall(method, path) {
+  const { base, headers } = hsBase();
+  const r = await fetch(base + path, { method, headers, cache: "no-store" });
+  if (!r.ok) throw new Error(await r.text());
+  return r;
+}
+async function adLoad() {
+  if (ad.loading) return;
+  ad.loading = true;
+  try { ad.list = await (await adCall("GET", "/api/clients")).json(); ad.err = ""; }
+  catch (e) { ad.err = "Could not read the list: " + e.message; ad.list = ad.list || { clients: [], max: 0 }; }
+  ad.loading = false;
+  if (state.view === "account") renderChat();
+}
+function adStop() { clearInterval(ad.timer); ad.timer = 0; ad.pair = null; }
+function adPairLink() { const r = remoteHost.get(); return `maarse:pair?host=${r?.addr ? new URL(remoteOrigin(r.addr)).host : location.host}&code=${ad.pair.code}`; }
+function renderApprovedDevices(w) {
+  if (!(transport instanceof WsTransport)) return;   // a radio on USB alone has no host to approve devices
+  w.append(el("h3", { textContent: "Phones and computers that follow this computer" }),
+    el("p", { className: "hint", textContent: "Each one has its own key. Remove one and only that one is shut out. Up to the number shown below; only the same network or your VPN." }));
+  if (ad.list === null) { adLoad(); w.append(el("p", { className: "hint", textContent: "Fetching …" })); return; }
+  if (ad.err) w.append(el("p", { className: "warn", textContent: ad.err }));
+  const list = ad.list.clients || [];
+  if (!list.length) w.append(el("p", { className: "hint", textContent: "No device has been linked to this computer yet." }));
+  w.append(el("ul", {}, ...list.map(c => {
+    const li = el("li", { textContent: `${c.name} · last used ${ago(c.last_seen * 1000)} ` });
+    const rm = el("button", { textContent: "Remove" });
+    rm.onclick = async () => {
+      if (!await askConfirm(`Remove ${c.name}? It is shut out at once. Your messages stay on your other devices. You can link it again later.`, "Remove", true)) return;
+      try { await adCall("POST", "/api/clients/remove?id=" + encodeURIComponent(c.id)); } catch (e) { ad.err = e.message; }
+      ad.list = null; renderChat();
+    };
+    li.append(rm);
+    return li;
+  })));
+  if (ad.pair) {
+    const left = Math.max(0, ad.pair.expires - Math.floor(Date.now() / 1000));
+    if (!left) { adStop(); }
+    else {
+      w.append(el("p", { textContent: "On the new device choose Link to a computer, and type this code, or scan the code:" }),
+        el("p", { className: "me", style: "font-size:2.4rem;letter-spacing:.2em", textContent: ad.pair.code.slice(0, 3) + " " + ad.pair.code.slice(3) }),
+        qrBox(adPairLink()),
+        el("p", { className: "hint", textContent: `Valid for ${left} seconds, one use. If you do not know the device that asks, do nothing.` }));
+      const cancel = el("button", { textContent: "Cancel" });
+      cancel.onclick = () => { adStop(); renderChat(); };
+      w.append(cancel);
+      return;
+    }
+  }
+  const add = el("button", { className: "primary", textContent: "Add a device" });
+  add.disabled = list.length >= (ad.list.max || 0);
+  add.onclick = async () => {
+    try {
+      ad.pair = await (await adCall("POST", "/api/clients/pair")).json();
+      clearInterval(ad.timer);
+      let polls = 0;
+      ad.timer = setInterval(async () => {
+        if (state.view !== "account" || !ad.pair) return adStop();
+        const before = (ad.list.clients || []).length;
+        if (++polls % 3 === 0) { try { ad.list = await (await adCall("GET", "/api/clients")).json(); } catch {} }
+        if ((ad.list.clients || []).length > before) adStop();   // a device used the code
+        renderChat();
+      }, 1000);
+    } catch (e) { ad.err = e.message; }
+    renderChat();
+  };
+  w.append(add);
 }
 
 // Which part of the settings each section of settings.txt belongs to. Every
@@ -10685,6 +10954,27 @@ function renderSettings(box, part = "connections") {
 }
 $("btn-meshcore").onclick = () => setView("meshcore-setup");
 // Chats tab switch: conversations, or MeshCore messages and channels (usage, not setup).
+// Settings view: Simple (a few things, guided) or Advanced (everything). Kept in this browser.
+const SIMPLE_VIEWS = new Set(["overview", "account", "profile", "connect", "notifs", "appearance", "setup"]);
+function applySettingsView(leave) {
+  const adv = !!store.get("settingsAdvanced", false);
+  document.querySelector("#pane-settings .snav").classList.toggle("simple", !adv);
+  if (leave && !adv && state.tab === "settings" && !SIMPLE_VIEWS.has(state.view)) setView("overview");
+}
+$("btn-sview").onclick = e => {
+  e.stopPropagation();
+  const old = document.querySelector(".sview-menu");
+  if (old) { old.remove(); $("btn-sview").setAttribute("aria-expanded", "false"); return; }
+  const adv = !!store.get("settingsAdvanced", false);
+  const item = (v, t, sub) => { const b = el("button", { role: "menuitemradio", "aria-checked": String(v === adv) }, el("span", { className: "ck", textContent: v === adv ? "✓" : "" }), el("span", {}, el("b", { textContent: t }), el("small", { textContent: sub }))); b.onclick = () => { store.set("settingsAdvanced", v); applySettingsView(true); menu.remove(); $("btn-sview").setAttribute("aria-expanded", "false"); }; return b; };
+  const menu = el("div", { className: "sview-menu", role: "menu" }, el("div", { className: "mh", textContent: "Settings view" }), item(false, "Simple", "A few settings, guided"), item(true, "Advanced", "Every setting"));
+  const r = $("btn-sview").getBoundingClientRect();
+  menu.style.top = (r.bottom + window.scrollY + 4) + "px"; menu.style.left = Math.max(8, r.right - 250) + "px";
+  document.body.append(menu);
+  $("btn-sview").setAttribute("aria-expanded", "true");
+  setTimeout(() => document.addEventListener("click", function close(ev) { if (!menu.contains(ev.target)) { menu.remove(); $("btn-sview").setAttribute("aria-expanded", "false"); document.removeEventListener("click", close); } }), 0);
+};
+applySettingsView(false);
 $("btn-account").onclick = () => { acct.err = ""; setView("account"); transport?.send(Cmd.getPerson()); };
 $("btn-settings").onclick = () => { hs.data = null; hs.msg = ""; setView("connections"); hsLoad(); };
 $("btn-computer").onclick = () => { hs.data = null; hs.msg = ""; setView("computer"); hsLoad(); };
@@ -10868,6 +11158,354 @@ function renderService(box) {
   const lb = $("svc-log"); lb.scrollTop = lb.scrollHeight;
 }
 $("btn-service").onclick = () => { svc.msg = ""; svc.confirm = null; svc.status = null; setView("service"); svcStart(); };
+
+// ---------- traffic and debugging ----------
+// Every packet the host sends and receives, with the reason for each choice
+// (maarse-host/src/debug.rs and node/traffic.rs). The host always records;
+// "Show traffic" only decides whether it is shown (here, and as a Route button
+// on your own messages). The Android app has the same page (ui/Traffic.kt).
+const TR = { on: !!store.get("showTraffic", false), tab: "live", events: [], since: 0, lastSeq: 0, busy: false, snap: null, timer: 0, err: "", paused: false,
+  filter: "all", text: "", open: null, journey: null, contacts: "" };
+const TR_MAX = 3000;
+const TR_KINDS = { rx: "In", tx: "Out", send: "Sent by me", ack: "Acknowledged", remote: "Remote radio", outcome: "Result", router: "Router",
+  dht: "DHT", log: "Log", modem: "Radio counters", mail: "Post office", admin: "Admin", meshcore: "MeshCore" };
+const TR_FILTERS = [["all", "Everything"], ["packets", "Packets in and out"], ["mine", "My messages"], ["search", "Route searches and DHT"], ["router", "Router decisions"], ["log", "Log"]];
+const trHex = id => { try { return BigInt(id).toString(16).padStart(16, "0"); } catch { return ""; } };
+const trMs = ms => ms == null ? "" : ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + " s";
+// A name for an address: a channel we are in by its name, else the contact's name.
+const trWho = h => { if (!h) return ""; const a = String(h).toLowerCase(); return state.channels.has(a) ? "#" + state.channels.get(a) : label(a); };
+// An acknowledgement or a route reply is addressed to a one-time token, not to a node.
+const trDest = e => ["Ack", "PathResponse"].includes(e.ptype) ? "token " + String(e.dest || "").slice(0, 4) : trWho(e.dest);
+const trTime = e => e.wall ? new Date(e.wall).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + "." + String(e.wall % 1000).padStart(3, "0") : "";
+async function trFetch(path) {
+  const { base, headers } = hsBase();
+  const r = await fetch(base + path, { cache: "no-store", headers });
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  return r;
+}
+async function trPoll() {
+  if (state.view !== "traffic" || !TR.on) { clearInterval(TR.timer); TR.timer = 0; return; }
+  // One round at a time: two at once would add the same events twice.
+  if (TR.busy) return;
+  TR.busy = true;
+  try {
+    if (!TR.paused) {
+      // Up to four pages per round, so a fresh page catches up quickly.
+      for (let i = 0; i < 4; i++) {
+        let r = await (await trFetch("/api/debug/events?since=" + TR.since)).json();
+        // The host restarted: its numbers start again from 1.
+        if (r.next < TR.since) {
+          TR.events.push({ kind: "log", text: "----- host restarted -----", wall: Date.now() });
+          TR.since = 0; TR.lastSeq = 0;
+          r = await (await trFetch("/api/debug/events?since=0")).json();
+        }
+        const fresh = r.events.filter(e => !(e.seq <= TR.lastSeq));
+        if (fresh.length) { TR.events.push(...fresh); TR.lastSeq = fresh[fresh.length - 1].seq; }
+        TR.since = r.next;
+        if (r.events.length < 1500) break;
+      }
+      if (TR.events.length > TR_MAX) TR.events.splice(0, TR.events.length - TR_MAX);
+    }
+    TR.snap = await (await trFetch("/api/debug/snapshot")).json();
+    TR.err = "";
+  } catch (e) { TR.err = "Host not reachable: " + e.message; }
+  finally { TR.busy = false; }
+  trUpdate();
+}
+function trStart() { clearInterval(TR.timer); if (!TR.on) return; TR.timer = setInterval(trPoll, 2000); trPoll(); }
+function trSetOn(on) { TR.on = on; store.set("showTraffic", on); if (on) trStart(); else { clearInterval(TR.timer); TR.timer = 0; } renderChat(); }
+function trOpenJourney(id) { TR.journey = id; TR.pendingMsg = null; TR.tab = "live"; setView("traffic"); trStart(); }
+// Safe to call before this part of the script has run (the chat may draw first).
+function trShown() { try { return TR.on; } catch { return false; } }
+// A message's journey: a direct message by its message ID; a channel message (which has none) by the request
+// number the host saw, near the time it was sent.
+function trResolveMessage(m) {
+  if (m.msgId) return trHex(m.msgId);
+  const e = TR.events.find(e => e.kind === "send" && e.req === m.req && m.sentAt && Math.abs(e.wall - m.sentAt) < 30000);
+  return e?.pid || null;
+}
+function trOpenMessage(m) {
+  const id = trResolveMessage(m);
+  if (id) return trOpenJourney(id);
+  TR.pendingMsg = m; TR.journey = null; TR.tab = "live"; setView("traffic"); trStart();
+}
+
+function trMatches(e) {
+  const f = TR.filter, k = e.kind;
+  let ok = f === "all" ? true
+    : f === "packets" ? ["rx", "tx", "outcome"].includes(k)
+    : f === "mine" ? ["send", "ack", "remote"].includes(k) || (k === "tx" && e.own) || (k === "router" && e.action === "route search")
+    : f === "search" ? k === "dht" || (k === "router" && /route/.test(e.action || ""))
+    : f === "router" ? k === "router" || k === "outcome"
+    : f === "log" ? k === "log" : true;
+  if (ok && f !== "all" && k === "modem") ok = false;
+  if (ok && TR.text) ok = JSON.stringify(e).toLowerCase().includes(TR.text.toLowerCase()) || trText(e).toLowerCase().includes(TR.text.toLowerCase());
+  return ok;
+}
+// The main line of an event, in parts: [text, translate?]. Names, links, packet types and IDs are never
+// translated; the host's own phrases are (each on its own, so a translation never cuts across a name).
+function trParts(e) {
+  const R = x => [String(x ?? ""), false], T = x => [String(x ?? ""), true], S = [" · ", false];
+  const after = ms => ms != null ? [S, R(trMs(ms))] : [];
+  switch (e.kind) {
+    case "rx": return [R(e.ptype), S, T(plural(e.hops ?? 0, "hop")), ...(e.flood ? [S, T("flood")] : []), S, R(trDest(e))];
+    case "tx": return [R(e.ptype), S, (e.links || []).length ? R(e.links.join(", ")) : T("on no link")];
+    case "send": return e.channel ? [R("#" + e.channel)] : [T(e.what), R(" → "), R(e.name || trWho(e.dest))];
+    case "ack": return [T(e.what || "message"), ...after(e.after_ms)];
+    case "remote": return e.state === "reply"
+      ? [R(e.op || "command"), R(" ← "), R(trWho(e.from)), ...after(e.after_ms)]
+      : [R(e.op), R(" → "), R(trWho(e.dest))];
+    case "outcome": return [R(e.ptype), R(": "), T(e.outcome)];
+    case "router": return [T(e.action), ...(e.dest ? [S, R(trWho(e.dest))] : []), ...after(e.delay_ms)];
+    case "dht": return [T(e.op), ...(e.target ? [S, R(trWho(e.target))] : []), ...(e.found ? [R(" → " + e.found)] : []), ...after(e.after_ms)];
+    case "modem": return [R(e.link + ": "), T(`${e.stats} counters`)];
+    case "log": return [R(e.text || "")];
+    default: return [R(e.op || e.action || e.text || "")];
+  }
+}
+const trText = e => trParts(e).map(p => p[0]).join("");
+function trTextEl(e) {
+  return el("span", { className: "tr-text" }, ...trParts(e).filter(p => p[0]).map(([x, tr]) => tr ? el("span", { textContent: x }) : el("span", { translate: false, textContent: x })));
+}
+// The link the event happened on, when there is one.
+function trLink(e) {
+  if (e.kind === "rx" || e.kind === "ack" || e.kind === "remote") return e.link || "";
+  if (e.kind === "router" && e.link) return e.link;
+  return "";
+}
+function trRow(e) {
+  const row = el("div", { className: "tr-row k-" + e.kind + (TR.open === e.seq ? " open" : "") });
+  const head = el("div", { className: "tr-head" },
+    el("span", { className: "tr-time", translate: false, textContent: trTime(e) }),
+    el("span", { className: "tr-kind", textContent: TR_KINDS[e.kind] || e.kind }),
+    trTextEl(e));
+  const link = trLink(e);
+  if (link) head.append(el("span", { className: "tr-link", translate: false, textContent: link }));
+  if (e.snr != null && e.kind === "rx") head.append(el("span", { className: "tr-link", textContent: `SNR ${e.snr} dB` }));
+  row.append(head);
+  if (e.why) row.append(el("div", { className: "tr-why", textContent: e.why }));
+  if (e.kind === "tx" && e.skipped?.length) row.append(el("div", { className: "tr-why" }, el("span", { textContent: "Left out:" }), " ",
+    el("span", { textContent: e.skipped.map(s => `${s.link} (${s.why})`).join("; ") })));
+  head.onclick = () => { TR.open = TR.open === e.seq ? null : e.seq; trUpdate(); };
+  if (TR.open === e.seq) {
+    const id = e.msg || e.pid;
+    if (id) row.append(el("button", { className: "sm", textContent: "Show the journey", onclick: () => { TR.journey = id; trUpdate(); } }));
+    row.append(el("pre", { className: "tr-json", translate: false, textContent: JSON.stringify(e, null, 1) }));
+  }
+  return row;
+}
+// One message's journey: its own events, and the route search and DHT lookup for its recipient while it was on its way.
+function trJourneyEvents(id) {
+  const own = TR.events.filter(e => e.msg === id || e.pid === id);
+  const send = own.find(e => e.kind === "send");
+  if (!send) return own;
+  const dest = send.dest, t0 = send.wall - 1000, end = (own.find(e => e.kind === "ack")?.wall ?? send.wall + 120000) + 2000;
+  const searches = new Set(TR.events.filter(e => e.kind === "router" && e.action === "route search" && e.dest === dest && e.wall >= t0 && e.wall <= end).map(e => e.pid));
+  return TR.events.filter(e => e.msg === id || e.pid === id || (e.wall >= t0 && e.wall <= end && (
+    (e.pid && searches.has(e.pid)) || (e.kind === "dht" && e.target === dest) || (e.kind === "router" && /route/.test(e.action || "") && e.dest === dest))));
+}
+function trJourney(wrap) {
+  const id = TR.journey, evs = trJourneyEvents(id);
+  const box = el("div", { className: "tr-journey" });
+  box.append(el("div", { className: "row" }, el("h3", { textContent: "Journey of one message" }), el("span", { className: "tr-link", translate: false, textContent: id }),
+    el("button", { className: "sm", textContent: "Close", onclick: () => { TR.journey = null; trUpdate(); } })));
+  if (!evs.length) {
+    box.append(el("p", { className: "hint", textContent: "Not in the recent traffic. This page keeps the latest 3000 events; Save log has everything the host kept." }));
+    wrap.append(box); return;
+  }
+  const t0 = evs[0].wall;
+  const ack = evs.find(e => e.kind === "ack"), send = evs.find(e => e.kind === "send");
+  if (send?.reach?.summary) box.append(el("p", {}, el("b", { textContent: "When it was sent:" }), " ", el("span", { textContent: send.reach.summary })));
+  box.append(el("p", { className: ack ? "ok" : "hint", textContent: ack ? `Acknowledged after ${trMs(ack.after_ms)}${ack.link ? " via " + ack.link : ""}.` : send && /channel/.test(send.what) ? "A channel message is not acknowledged: it is passed on by every repeater that hears it." : "No acknowledgement in the recent traffic (yet)." }));
+  const list = el("div", { className: "tr-steps" });
+  for (const e of evs) {
+    list.append(el("div", { className: "tr-step k-" + e.kind },
+      el("span", { className: "tr-time", translate: false, textContent: "+" + trMs(Math.max(0, e.wall - t0)) }),
+      el("span", { className: "tr-kind", textContent: TR_KINDS[e.kind] || e.kind }),
+      trTextEl(e),
+      ...(trLink(e) ? [el("span", { className: "tr-link", translate: false, textContent: trLink(e) })] : []),
+      ...(e.why ? [el("div", { className: "tr-why", textContent: e.why })] : [])));
+  }
+  box.append(list);
+  wrap.append(box);
+}
+function trLive(wrap) {
+  const sel = el("select", { "aria-label": "Show" });
+  for (const [k, l] of TR_FILTERS) sel.append(el("option", { value: k, textContent: l, selected: TR.filter === k }));
+  sel.onchange = () => { TR.filter = sel.value; trUpdate(); };
+  const text = el("input", { type: "search", placeholder: "Search (name, link, type, packet ID)", value: TR.text, spellcheck: false, autocomplete: "off" });
+  text.oninput = () => { TR.text = text.value; trUpdate(); };
+  const pause = el("button", { textContent: TR.paused ? "Resume" : "Pause", onclick: () => { TR.paused = !TR.paused; renderChat(); } });
+  const clear = el("button", { textContent: "Clear view", onclick: () => { TR.events = []; TR.open = null; trUpdate(); } });   // lastSeq stays: cleared events do not come back
+  wrap.append(el("div", { className: "row tr-tools" }, sel, text, pause, clear));
+  wrap.append(el("p", { id: "tr-count", className: "hint" }), el("div", { id: "tr-list", className: "tr-list" }));
+}
+function trLinksAndContacts(wrap) {
+  const s = TR.snap;
+  wrap.append(el("div", { className: "tr-explain" },
+    el("p", { textContent: "How Må:rse chooses the way: a packet goes out on every link at the same time (radio and internet), unless the route to the recipient is known. Then it goes only on the link of the next hop. A route search goes out on every link at once, and the DHT is asked at the same time; the first answer decides the route." }),
+    el("p", { className: "hint", textContent: "Every line in Live has the reason for its choice." })));
+  wrap.append(el("h3", { textContent: "Links now" }));
+  if (!s?.links) { wrap.append(el("p", { className: "hint", textContent: "Fetching …" })); return; }
+  if (!s.links.length) wrap.append(el("p", { className: "hint", textContent: "No link is up: nothing can be sent." }));
+  const lt = el("table", { className: "stats" });
+  lt.append(el("tr", {}, ...["Link", "Kind", "In", "Out"].map(h => el("th", { textContent: h }))));
+  for (const l of s.links) lt.append(el("tr", {}, el("td", { translate: false, textContent: l.name }), el("td", { textContent: l.kind }), el("td", { textContent: l.rx_packets }), el("td", { textContent: l.tx_packets })));
+  if (s.links.length) wrap.append(lt);
+  wrap.append(el("h3", { textContent: "How each contact is reached" }));
+  const f = el("input", { type: "search", placeholder: "Filter", value: TR.contacts, spellcheck: false, autocomplete: "off" });
+  f.oninput = () => { TR.contacts = f.value; const p = f.selectionStart; trUpdate(); const n = document.querySelector(".tr-contacts-filter"); if (n) { n.focus(); n.setSelectionRange(p, p); } };
+  f.className = "tr-contacts-filter";
+  wrap.append(f);
+  const rank = c => c.reach?.route ? 0 : c.reach?.heard ? 1 : c.reach?.dht ? 2 : 3;
+  const q = TR.contacts.toLowerCase();
+  const list = (s.contacts || []).filter(c => !q || (c.name || "").toLowerCase().includes(q) || c.addr.includes(q) || label(c.addr).toLowerCase().includes(q))
+    .sort((a, b) => rank(a) - rank(b) || (a.name || "").localeCompare(b.name || "")).slice(0, 300);
+  const ct = el("table", { className: "stats tr-contacts" });
+  ct.append(el("tr", {}, ...["Contact", "How it is reached now"].map(h => el("th", { textContent: h }))));
+  for (const c of list) ct.append(el("tr", {}, el("td", { translate: false, textContent: c.name || label(c.addr) }), el("td", { textContent: c.reach?.summary || "" })));
+  wrap.append(list.length ? ct : el("p", { className: "hint", textContent: "No contacts yet." }));
+  if (s.contacts_total > (s.contacts || []).length) wrap.append(el("p", { className: "hint", textContent: `Showing ${(s.contacts || []).length} of ${s.contacts_total} contacts.` }));
+}
+function trWaiting(wrap) {
+  const w = TR.snap?.waiting;
+  if (!w) { wrap.append(el("p", { className: "hint", textContent: "Fetching …" })); return; }
+  const table = (head, rows) => { const t = el("table", { className: "stats" }); t.append(el("tr", {}, ...head.map(h => el("th", { textContent: h })))); for (const r of rows) t.append(el("tr", {}, ...r.map(c => c instanceof HTMLElement ? el("td", {}, c) : el("td", { textContent: c ?? "" })))); return t; };
+  const journeyBtn = id => id ? el("button", { className: "sm", textContent: "Journey", onclick: () => { TR.journey = id; TR.tab = "live"; renderChat(); } }) : "";
+  wrap.append(el("h3", { textContent: "Messages and route searches" }));
+  if (!w.router.length) wrap.append(el("p", { className: "hint", textContent: "Nothing is waiting: every message has been acknowledged or given up." }));
+  else wrap.append(table(["Waiting for", "To", "For", "Tries", ""], w.router.map(r => [r.what + (r.kind ? ` (${r.kind})` : ""), r.name || trWho(r.dest), r.for_s != null ? r.for_s + " s" : r.retry_in_s != null ? `next try in ${r.retry_in_s} s` : "", r.tries ?? "", journeyBtn(r.msg)])));
+  wrap.append(el("h3", { textContent: "DHT lookups on their way" }));
+  wrap.append(w.dht.length ? table(["Looking for", "For"], w.dht.map(d => [d.name || trWho(d.dest), d.for_s + " s"])) : el("p", { className: "hint", textContent: "None." }));
+  wrap.append(el("h3", { textContent: "Remote radios: waiting for a reply" }));
+  wrap.append(w.remote.length ? table(["Radio", "Command", "For", ""], w.remote.map(d => [d.name || trWho(d.dest), d.op, d.for_s + " s", journeyBtn(d.msg)])) : el("p", { className: "hint", textContent: "None." }));
+  wrap.append(el("h3", { textContent: "Your radios" }));
+  wrap.append(el("p", { className: "hint", textContent: "What the radio itself counts (asked every 10 seconds): packets waiting in its send queue, airtime used of the allowed share, how often it had to wait because the channel was busy or the airtime budget was used up. The state of each single packet in the radio comes with a later firmware." }));
+  if (!w.radios.length) wrap.append(el("p", { className: "hint", textContent: "No radio is attached to this host (or it has not answered yet)." }));
+  else wrap.append(table(["Radio", "Send queue", "Airtime used", "Waited: busy channel", "Waited: airtime budget", "Sent / failed / dropped", "Last SNR", "Age"],
+    w.radios.map(r => [r.link, r.tx_queue ?? "–", r.duty_used_permille != null ? (r.duty_used_permille / 10).toFixed(1) + " %" : "–", r.cad_busy ?? "–", r.duty_deferred ?? "–",
+      `${r.tx_ok ?? "–"} / ${r.tx_err ?? "–"} / ${r.dropped ?? "–"}`, r.last_snr != null ? r.last_snr + " dB" : "–", r.age_s + " s"])));
+}
+async function trSaveLog() {
+  try {
+    const blob = await (await trFetch("/api/debug/log")).blob();
+    const a = el("a", { href: URL.createObjectURL(blob), download: `maarse-traffic-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.jsonl` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) { TR.err = "Could not save the log: " + e.message; trUpdate(); }
+}
+// Updates the parts that change, in place, so the search box keeps its focus.
+function trUpdate() {
+  const msg = $("tr-msg");
+  if (!msg) return;
+  msg.textContent = TR.err; msg.hidden = !TR.err;
+  const body = $("tr-body");
+  if (TR.pendingMsg) { const id = trResolveMessage(TR.pendingMsg); if (id) { TR.journey = id; TR.pendingMsg = null; } }
+  if (TR.tab === "live") {
+    const j = $("tr-journey-slot");
+    if (j) {
+      j.replaceChildren();
+      if (TR.journey) trJourney(j);
+      else if (TR.pendingMsg) j.append(el("p", { className: "hint", textContent: "Looking for this message in the recent traffic …" }));
+    }
+    const list = $("tr-list");
+    if (!list) return;
+    const shown = TR.events.filter(trMatches);
+    const last = shown.slice(-500).reverse();
+    list.replaceChildren(...last.map(trRow));
+    const cnt = $("tr-count");
+    if (cnt) cnt.textContent = `${shown.length} of ${TR.events.length} events, newest first${TR.paused ? " · paused" : ""}`;
+  } else if (body) {
+    body.replaceChildren();
+    if (TR.tab === "links") trLinksAndContacts(body); else trWaiting(body);
+  }
+}
+// ---- Change several repeaters: one setting (regions), up to 10 repeaters, one at a time ----
+const BATCH = { max: 10, waitMs: 30000, rows: [], running: false, picked: new Set(), query: "", strict: false, names: "", wait: null };
+function batchOnReply(from, i) {
+  const w = BATCH.wait;
+  if (!w || w.addr !== from) return false;
+  if (i.type === "regions") { w.done({ ok: i.strict === w.strict && (i.names || "").trim() === w.names, got: i }); return true; }
+  if (i.type === "error") { w.done({ error: i.text }); return true; }
+  return false;
+}
+function batchAsk(addr, strict, names) {
+  return new Promise(resolve => {
+    const w = { addr, strict, names, done: r => { clearTimeout(w.timer); BATCH.wait = null; resolve(r); } };
+    w.timer = setTimeout(() => w.done({ timeout: true }), BATCH.waitMs);
+    BATCH.wait = w;
+    transport.send(Cmd.remote(state.nextReq++ & 0xffff, addr, Cmd.setRegions(strict, names)));
+  });
+}
+async function batchRun() {
+  const names = BATCH.names.trim(), strict = BATCH.strict;
+  const list = [...BATCH.picked].slice(0, BATCH.max);
+  BATCH.rows = list.map(addr => ({ addr, name: label(addr), status: "waiting", note: "" }));
+  BATCH.running = true; renderChat();
+  for (const row of BATCH.rows) {
+    row.status = "sending"; renderChat();
+    const r = await batchAsk(row.addr, strict, names);
+    if (r.ok) { row.status = "done"; row.note = "Changed"; }
+    else if (r.got) { row.status = "refused"; row.note = "It answered with different regions"; }
+    else if (r.error) { row.status = "refused"; row.note = r.error; }
+    else { row.status = "none"; row.note = "No answer. Nothing is queued: try again when it can be reached."; }
+    renderChat();
+  }
+  BATCH.running = false; renderChat();
+}
+function renderBatch(box) {
+  $("chat-title").textContent = t("Change several repeaters");
+  $("chat-sub").textContent = t("One setting on up to 10 repeaters, one at a time");
+  const wrap = el("div", { className: "secure" });
+  box.append(wrap);
+  wrap.append(el("p", { className: "hint", textContent: "Change the regions on several repeaters. Up to 10, one at a time. You must be an administrator of each one. A repeater that does not answer is marked and nothing is queued for it." }));
+  const q = el("input", { type: "search", value: BATCH.query, placeholder: "Search repeaters", "aria-label": "Search repeaters" });
+  q.oninput = () => { BATCH.query = q.value; renderChat(); setTimeout(() => $("chat")?.querySelector('input[type="search"]')?.focus(), 0); };
+  wrap.append(q);
+  const reps = [...state.nodeInfo.values()].filter(n => n.role >= 1 && n.role <= 3 && !n.person && (!BATCH.query || label(n.addr).toLowerCase().includes(BATCH.query.toLowerCase())))
+    .sort((a, b) => label(a.addr).localeCompare(label(b.addr)));
+  wrap.append(el("h3", { textContent: `Repeaters (${BATCH.picked.size} of ${BATCH.max} chosen)` }));
+  if (!reps.length) wrap.append(el("p", { className: "hint", textContent: "No repeater has been heard yet." }));
+  for (const n of reps) {
+    const cb = el("input", { type: "checkbox", checked: BATCH.picked.has(n.addr), disabled: BATCH.running });
+    cb.onchange = () => { if (cb.checked && BATCH.picked.size >= BATCH.max) { cb.checked = false; return; } cb.checked ? BATCH.picked.add(n.addr) : BATCH.picked.delete(n.addr); renderChat(); };
+    wrap.append(el("label", { className: "row", style: "display:flex;gap:10px;min-height:48px;align-items:center" }, cb, el("span", { textContent: label(n.addr) })));
+  }
+  wrap.append(el("h3", { textContent: "New regions" }));
+  const names = el("input", { value: BATCH.names, placeholder: "Regions, e.g. dk, nordjylland", "aria-label": "Regions" });
+  names.oninput = () => { BATCH.names = names.value; };
+  const strict = el("input", { type: "checkbox", checked: BATCH.strict, onchange: () => { BATCH.strict = strict.checked; } });
+  wrap.append(names, el("label", { style: "display:flex;gap:10px;min-height:48px;align-items:center" }, strict, el("span", { textContent: "Only carry traffic for these regions" })));
+  const go = el("button", { className: "primary", textContent: BATCH.running ? "Sending, one at a time…" : `Change ${BATCH.picked.size} repeater${BATCH.picked.size === 1 ? "" : "s"}`, disabled: BATCH.running || !BATCH.picked.size });
+  go.onclick = batchRun;
+  wrap.append(go);
+  if (BATCH.rows.length) {
+    wrap.append(el("h3", { textContent: "Status" }));
+    const words = { waiting: "Waiting", sending: "Sending…" };
+    for (const r of BATCH.rows) wrap.append(el("div", { className: "row" + (r.status === "none" || r.status === "refused" ? " bad" : "") }, el("b", { textContent: r.name }), el("span", { className: "muted", textContent: " · " + (words[r.status] || r.note) })));
+  }
+}
+
+function renderTraffic(box) {
+  $("chat-title").textContent = t("Traffic and debugging");
+  $("chat-sub").textContent = t("Every packet in and out, and why");
+  const wrap = el("div", { className: "secure tr" });
+  box.append(wrap);
+  const sw = el("input", { type: "checkbox", checked: TR.on, onchange: () => trSetOn(sw.checked) });
+  wrap.append(el("label", { className: "tr-switch" }, sw, el("span", { textContent: "Show traffic" })));
+  wrap.append(el("p", { className: "hint", textContent: "This host always records the traffic: every packet sent and received, which link it used and the reason for that choice, route searches, DHT lookups and what it is waiting for. It keeps no message text. This switch only shows it, here and as a Route button on your own messages." }));
+  if (!TR.on) return;
+  wrap.append(el("p", { id: "tr-msg", className: "warn", hidden: true }));
+  const tabs = el("div", { className: "xp-tabs" });
+  for (const [k, l] of [["live", "Live"], ["links", "Links and contacts"], ["waiting", "Waiting for"]]) tabs.append(el("button", { className: TR.tab === k ? "on" : "", textContent: l, onclick: () => { TR.tab = k; renderChat(); } }));
+  tabs.append(el("button", { textContent: "Save log", title: "Download everything the host kept (traffic.jsonl)", onclick: trSaveLog }));
+  wrap.append(tabs);
+  if (TR.tab === "live") { wrap.append(el("div", { id: "tr-journey-slot" })); trLive(wrap); }
+  else wrap.append(el("div", { id: "tr-body" }));
+  trUpdate();
+  if (!TR.timer) trStart();
+}
+$("btn-traffic").onclick = () => { TR.err = ""; setView("traffic"); trStart(); };
 
 $("btn-myqr").onclick = () => setView("myqr");
 $("btn-backup").onclick = () => setView("backup");
@@ -11162,7 +11800,7 @@ Object.assign(state, { tab: "chats", activity: [], airHist: [], nodeSel: null, c
 var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "chats", newprivate: "chats", joininvite: "chats",
   map: "map", node: "nodes", announces: "nodes", mcnodes: "nodes", sensors: "nodes", pages: "nodes",
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
-  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings",
+  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
   notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];

@@ -75,6 +75,8 @@ fun ManageNodeScreen(addr: String, onBack: () -> Unit) {
     val full by RemoteAdmin.full.collectAsState()
     val neighbors by RemoteAdmin.neighbors.collectAsState()
     val message by RemoteAdmin.message.collectAsState()
+    val statsAsked by RemoteAdmin.statsAsked.collectAsState()
+    val neighborsAsked by RemoteAdmin.neighborsAsked.collectAsState()
     var details by remember(addr) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +98,7 @@ fun ManageNodeScreen(addr: String, onBack: () -> Unit) {
                 (if (full) Button(onClick = { RemoteAdmin.setFull(true) }) { Text("Full status") }
                 else OutlinedButton(onClick = { RemoteAdmin.setFull(true) }) { Text("Full status") })
             }
-            if (stats.isEmpty()) Text("Waiting for a reply…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (stats.isEmpty()) AskState(asked = statsAsked, idle = "Nothing asked yet. Press Ask for status.", waiting = "Status requested. Waiting for the node to answer; over LoRa this can take a while…")
             else {
                 // Everything technical is folded away.
                 TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Details") }
@@ -108,7 +110,7 @@ fun ManageNodeScreen(addr: String, onBack: () -> Unit) {
                     }
                 }
             }
-            OutlinedButton(onClick = { RemoteAdmin.fetch() }, Modifier.heightIn(min = 48.dp)) { Text("Fetch again") }
+            Button(onClick = { RemoteAdmin.fetch() }, Modifier.heightIn(min = 48.dp), enabled = statsAsked == null) { Text(if (stats.isEmpty()) "Ask for status" else "Ask again") }
         }
 
         GroupTitle("Neighbours")
@@ -118,8 +120,11 @@ fun ManageNodeScreen(addr: String, onBack: () -> Unit) {
                 if (list.isEmpty()) Text("None heard yet.")
                 list.forEach { n -> Text(neighbourLine(n)) }
             }
-            OutlinedButton(onClick = { RemoteAdmin.askNeighbors() }, Modifier.heightIn(min = 48.dp)) { Text("Ask for the neighbours") }
+            if (neighbors == null) AskState(asked = neighborsAsked, idle = "Nothing asked yet.", waiting = "Neighbours requested. Waiting for the node to answer…")
+            OutlinedButton(onClick = { RemoteAdmin.askNeighbors() }, Modifier.heightIn(min = 48.dp), enabled = neighborsAsked == null) { Text("Ask for the neighbours") }
         }
+
+        NodeSettingsPart()
 
         GroupTitle("Radio")
         RadioPart(addr)
@@ -127,6 +132,13 @@ fun ManageNodeScreen(addr: String, onBack: () -> Unit) {
         val blePin by RemoteAdmin.blePin.collectAsState()
         BleCodeCard(blePin) { RemoteAdmin.setBlePin(it) }
     }
+}
+
+/** What we have asked a node and not had an answer to yet: when, or that nothing was asked. */
+@Composable
+internal fun AskState(asked: Long?, idle: String, waiting: String) {
+    if (asked == null) Text(dk.maarse.app.tr(idle), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else Text(dk.maarse.app.tr(waiting) + " (" + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(asked)) + ")", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
 }
 
 private fun neighbourLine(n: Neighbor): String {
@@ -139,6 +151,7 @@ private fun neighbourLine(n: Neighbor): String {
 private fun RadioPart(addr: String) {
     val radio by RemoteAdmin.radio.collectAsState()
     val trial by RemoteAdmin.trial.collectAsState()
+    val radioAsked by RemoteAdmin.radioAsked.collectAsState()
     val c = radio
     var preset by remember { mutableStateOf<RadioCfg?>(null) }
     var freq by remember(c) { mutableStateOf(c?.let { "%.3f".format(it.freq / 1e6) } ?: "") }
@@ -150,7 +163,11 @@ private fun RadioPart(addr: String) {
 
     if (t != null) TrialCard(t)
     Card2 {
-        if (c == null) { Text("Waiting for the radio settings…", color = MaterialTheme.colorScheme.onSurfaceVariant); return@Card2 }
+        if (c == null) {
+            AskState(asked = radioAsked, idle = "The radio settings have not been asked for yet.", waiting = "Radio settings requested. Waiting for the node to answer…")
+            OutlinedButton(onClick = { RemoteAdmin.askRadio() }, Modifier.heightIn(min = 48.dp), enabled = radioAsked == null) { Text("Ask for the radio settings") }
+            return@Card2
+        }
         Text("All Må:rse radios in a network must use the same frequency, bandwidth and spreading factor, or they cannot hear each other. " +
             "A change here is only a trial until you confirm it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PRESETS.forEach { (name, p) ->

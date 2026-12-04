@@ -22,6 +22,10 @@ its data folder. The clients ask the host, so they show it at once.
 
 ## XIAO nRF52840: switched off for now
 
+> Before switching sensors back on, read
+> [docs/maybe/sensors-minimal-firmware.md](../docs/maybe/sensors-minimal-firmware.md):
+> the plan is to bring them back in a much smaller form, not as they were.
+
 Since 2026-11-30 the XIAO nRF52840 firmware is built without sensor setups: its
 flash was nearly full (about 0.5 KB free with update signing; about 29 KB free
 without sensors). It keeps what is built in:

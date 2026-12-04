@@ -84,8 +84,11 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
         granted = r.values.all { it }
         if (!granted) error = "Bluetooth permission was denied"
     }
-    DisposableEffect(granted) {
+    // Bumped by "Scan again": the scan restarts and the list starts empty, so a radio switched on a moment ago shows up.
+    var round by remember { mutableStateOf(0) }
+    DisposableEffect(granted, round) {
         if (!granted) { ask.launch(blePerms()); return@DisposableEffect onDispose {} }
+        found.clear(); error = null
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
         val sc = adapter?.bluetoothLeScanner
         if (adapter == null || !adapter.isEnabled || sc == null) { error = "Turn on Bluetooth and try again"; return@DisposableEffect onDispose {} }
@@ -93,7 +96,8 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
             override fun onScanResult(type: Int, r: ScanResult) {
                 val a = r.device.address
                 if (found.any { it.first == a }) return
-                val n = r.device.name ?: r.scanRecord?.deviceName ?: "Unknown node"
+                // The advertised name first: the phone caches the name it saw at pairing, so a renamed radio would show its old one.
+                val n = r.scanRecord?.deviceName ?: r.device.name ?: "Unknown node"
                 found.add(Triple(a, n, r.rssi))
             }
         }
@@ -108,12 +112,13 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (error == null && found.isEmpty()) Text("Searching… The radio must be switched on and close by.")
-                found.forEach { (a, n, rssi) ->
+                else if (error == null) Text(tr("Searching… Found {0}. Tap a radio to use it.", found.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                found.sortedByDescending { it.third }.forEach { (a, n, rssi) ->
                     ListItem(headlineContent = { Text(n) }, supportingContent = { Text("$a · $rssi dBm") }, modifier = Modifier.clickable { onDone(a, n) })
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = { TextButton(onClick = { round++ }) { Text("Scan again") } },
         dismissButton = { TextButton(onClick = { onDone(null, null) }) { Text("Cancel") } },
     )
 }
@@ -305,6 +310,8 @@ private fun BleSection() {
     val known by Node.blePin.collectAsState()
     LaunchedEffect(conn.state) { Node.send(Cmd.getBlePin()) }
     BleCodeCard(known) { pin -> Node.blePin.value = null; Node.send(Cmd.setBlePin(pin)) }
+    val bleName by Node.bleName.collectAsState()
+    BleNameCard(bleName) { Node.bleName.value = null; Node.send(Cmd.setBleName(it)); Node.send(Cmd.getBleName()) }
 }
 
 /** Two fields for a new Bluetooth code; `save` is called when both hold the same acceptable code. */
@@ -453,6 +460,7 @@ private data class Field(val flag: String, val kind: Kind, val label: String, va
 
 private val HOST_FIELDS = listOf(
     Field("--public", Kind.BOOL, "Join the open backbone", "Connects to the public servers (nj01 …)."),
+    Field("--no-observe", Kind.BOOL_OFF, "Share anonymous statistics", "What your radio hears (which packets, how strong, which repeaters; never message text, contacts, your own messages or your position) goes to the shared network, so everyone can see where coverage is good. The address that identifies a moving device is replaced by one that changes every day."),
     Field("--radio-quiet", Kind.BOOL, "Silence the radio's beeper", "A radio with a buzzer (RAK WisMesh Tag) beeps when a message arrives, over LoRa or TCP. Tick this to stop it."),
     Field("--peer", Kind.LIST, "Also connect to", "host:port, one per line, e.g. a friend's host or your home PC."),
     Field("--dht", Kind.LIST, "DHT seeds", "host:port, one per line."),

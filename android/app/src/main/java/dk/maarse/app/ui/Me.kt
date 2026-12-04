@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Memory
@@ -40,12 +41,15 @@ import androidx.compose.material.icons.outlined.PinDrop
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,6 +81,7 @@ import dk.maarse.app.Cmd
 import dk.maarse.app.Conn
 import dk.maarse.app.HostFiles
 import dk.maarse.app.Mode
+import dk.maarse.app.Pairing
 import dk.maarse.app.ModemBridge
 import dk.maarse.app.Node
 import dk.maarse.app.PRECISION
@@ -149,22 +155,26 @@ fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: 
         (if (first) FIRST_CHOICES else if (advanced) CHOICES + SERVER_CHOICE else CHOICES).forEach { c -> ModeCard(c, mode == c.mode) { mode = c.mode } }
         when (mode) {
             // The radio as a LoRa modem: one switch, or a way to choose the radio first.
-            Mode.PHONE -> Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Not on the first start: the radio is asked once, in the radio step after the account.
+            Mode.PHONE -> if (!first) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Use my radio as LoRa modem")
                     Text(radio?.let { "$it · over Bluetooth" } ?: "Choose a radio first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (radio == null) TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose") }
-                else Switch(modem, { modem = it })
+                else {
+                    TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Scan") }
+                    Switch(modem, { modem = it })
+                }
             }
             Mode.BLE -> Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(radio?.let { "Radio: $it" } ?: "No radio chosen yet", Modifier.weight(1f))
-                TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (radio == null) "Choose radio" else "Change") }
+                TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (radio == null) "Choose radio" else "Scan for radios") }
             }
-            Mode.REMOTE -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(remote, { remote = it; Node.prefs.remoteAddr = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address, e.g. 192.168.1.20:8080") })
-                OutlinedTextField(key, { key = it; Node.prefs.remoteKey = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Access key (shown by the host)") })
-            }
+            Mode.REMOTE -> PairComputer(remote, key, advanced,
+                onAddress = { remote = it; Node.prefs.remoteAddr = it },
+                onKey = { key = it; Node.prefs.remoteKey = it },
+                onPaired = { remote = Node.prefs.remoteAddr; key = Node.prefs.remoteKey })
             Mode.SERVER -> Text("Needs Wi-Fi and a charger, a port opened in the router and a public address (under Internet link and post office). Admin dashboard on port 8080.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -191,6 +201,79 @@ fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: 
     }
 }
 
+/**
+ * Links this phone to a computer that runs Må:rse. The computer is found on the network and shows a six-digit code;
+ * nobody types an address or a key. The manual way stays behind "Type the address and key instead".
+ * Same steps and words as the PC web client's "My devices".
+ */
+@Composable
+private fun PairComputer(address: String, key: String, advanced: Boolean, onAddress: (String) -> Unit, onKey: (String) -> Unit, onPaired: () -> Unit) {
+    val ctx = LocalContext.current
+    val found by Pairing.found.collectAsState()
+    val searching by Pairing.searching.collectAsState()
+    var code by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var manual by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    DisposableEffect(Unit) { Pairing.start(ctx); onDispose { Pairing.stop() } }
+    val paired = key.contains('.') && address.isNotBlank()
+    fun link(host: String, c: String) {
+        busy = true; message = null
+        Pairing.enroll(host, c, android.os.Build.MODEL ?: "Phone") { r ->
+            main.post {
+                busy = false
+                when (r) {
+                    Pairing.Result.Ok -> { code = ""; message = "Linked. The computer approved this phone."; onPaired() }
+                    Pairing.Result.BadCode -> message = "The code is wrong or has run out. Ask the computer for a new one."
+                    Pairing.Result.Full -> message = "That computer already has as many devices as it allows. Remove one on the computer first."
+                    is Pairing.Result.Failed -> message = r.reason
+                }
+            }
+        }
+    }
+    val scan = androidx.activity.compose.rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+        r.contents?.let { text ->
+            val parsed = Pairing.parseLink(text)
+            if (parsed == null) message = "That is not the code of a computer."
+            else { onAddress(parsed.first); link(parsed.first, parsed.second) }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (paired) Text("Linked to $address. This phone has its own key, so the computer can remove it later without touching other devices.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (found.isEmpty()) (if (searching) "Looking for your computer on this network…" else "No computer found on this network.") else "Found on this network",
+            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        found.forEach { f ->
+            TextButton(onClick = { onAddress(f.address); message = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, fontWeight = if (address == f.address) FontWeight.Bold else FontWeight.Normal)
+                    Text(f.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (address == f.address) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "Chosen")
+            }
+        }
+        if (address.isNotBlank() && !paired || found.any { it.address == address }) {
+            OutlinedTextField(code, { v -> code = v.filter(Char::isDigit).take(6); message = null }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Six-digit code shown on the computer") },
+                keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+            Button(
+                onClick = { link(address, code) },
+                enabled = code.length == 6 && !busy, modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text(if (busy) "Linking…" else "Link to this computer") }
+        }
+        TextButton(onClick = {
+            scan.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("Scan the code shown on the computer").setBeepEnabled(false).setOrientationLocked(false))
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Scan the QR code on the computer") }
+        message?.let { Text(it, color = if (it.startsWith("Linked")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+        TextButton(onClick = { manual = !manual }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (manual) "Hide" else "Type the address and key instead") }
+        if (manual || advanced && address.isNotBlank() && !paired) {
+            OutlinedTextField(address, onAddress, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address, e.g. 192.168.1.20:8080") })
+            OutlinedTextField(key, onKey, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Emergency access key (in access-key.txt on the computer)") })
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectionSheet(onDismiss: () -> Unit) {
@@ -207,6 +290,84 @@ fun ConnectionSheet(onDismiss: () -> Unit) {
 
 // ---------- you ----------
 
+/** Which settings view is shown: Simple (a few settings, guided) or Advanced (every setting). Kept in the preferences. */
+object SettingsView {
+    var advanced by mutableStateOf(Node.prefs.settingsAdvanced)
+        private set
+    fun set(v: Boolean) { advanced = v; Node.prefs.settingsAdvanced = v }
+}
+
+/** The menu at the top of Settings (the three dots): choose Simple or Advanced. */
+@Composable
+fun SettingsViewMenu() {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.MoreVert, "More options") }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text("Settings view", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            listOf(false to ("Simple" to "A few settings, guided"), true to ("Advanced" to "Every setting")).forEach { (adv, t) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Column { Text(t.first, fontWeight = FontWeight.SemiBold); Text(t.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+                    leadingIcon = { if (SettingsView.advanced == adv) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { SettingsView.set(adv); open = false },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Settings, Simple view: a status card that says whether all is well, then only what an ordinary person needs.
+ * Everything else is under Advanced (the menu at the top).
+ */
+@Composable
+private fun MeSimple(nav: Nav) {
+    val conn by Node.conn.collectAsState()
+    val me by Node.me.collectAsState()
+    val p by Node.person.collectAsState()
+    val ctx = LocalContext.current
+    val ok = conn.state == Conn.State.ONLINE
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer).clickable { nav.go(Screen.Page(MePage.NODE)) }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            MeAvatar(56.dp) { nav.go(Screen.Page(MePage.NODE)) }
+            Column(Modifier.weight(1f)) {
+                Text(me?.name?.takeIf { it.isNotBlank() } ?: "No name yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (p?.state == PersonState.MEMBER) {
+                    val n = p!!.devices.count { !it.second }
+                    Text(if (n == 1) tr("1 device") else tr("{0} devices", n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.outline)
+        }
+        // The status: green when all is well, otherwise one thing and a button that fixes it.
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(if (ok) "All good" else "One thing needs you", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (ok) conn.text else conn.text.ifBlank { "Not connected" }, style = MaterialTheme.typography.bodyLarge)
+            if (!ok) Button(onClick = { nav.sheet = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 6.dp)) { Text("Connect") }
+        }
+        GroupTitle("Må:rse")
+        Group {
+            GroupRow("Your radio and connection", connectionSummary(), leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
+            GroupRow("Your name", me?.name?.takeIf { it.isNotBlank() } ?: "No name yet", last = true, leading = { RowIcon(Icons.Outlined.Person) }) { nav.go(Screen.Page(MePage.NODE)) }
+        }
+        GroupTitle("My devices")
+        Group { GroupRow("Phone, computer and radio", "Link another device, or remove one", last = true, leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) } }
+        GroupTitle("Notifications")
+        Group { GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) } }
+        Hint("Need more control? Choose Advanced in the ⋮ menu at the top.")
+        Hint("Må:rse " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
+    }
+}
+
 @Composable
 fun MeScreen(nav: Nav) {
     val ctx = LocalContext.current
@@ -221,6 +382,7 @@ fun MeScreen(nav: Nav) {
     var sending by remember { mutableStateOf(false) }
     var repeaters by remember { mutableStateOf(false) }
 
+    if (!SettingsView.advanced) { MeSimple(nav); return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         // Profile first: who you are and how you can be reached.
         Row(
@@ -260,7 +422,7 @@ fun MeScreen(nav: Nav) {
                 sharing!!.prec == 0 -> "Position not shared"
                 else -> tr("Position shared: {0}", tr(PRECISION.getOrElse(sharing!!.prec) { "" }).lowercase())
             }, leading = { RowIcon(Icons.Outlined.PinDrop) }) { nav.go(Screen.Page(MePage.NODE)) }
-            if (hostPage) GroupRow("Internet link and post office", "Backbone, peers, mail for others, keys", leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
+            if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
             GroupRow("Role and regions", roleSummary(), leading = { RowIcon(Icons.Outlined.Tune) }) { nav.go(Screen.Page(MePage.RADIO)) }
             GroupRow("Firmware", "Update your radios over USB, Bluetooth or Wi-Fi", last = true, leading = { RowIcon(Icons.Outlined.Memory) }) { nav.go(Screen.Page(MePage.FIRMWARE)) }
         }
@@ -288,8 +450,11 @@ fun MeScreen(nav: Nav) {
             LanguageRow(leading = { RowIcon(Icons.Outlined.Public) })
             BackgroundRow(last = true)
         }
-        GroupTitle("Experimental")
+        GroupTitle("Tools")
         Group {
+            // Traffic and debugging: every packet in and out and the reason for each choice (the PC web client has the same page).
+            GroupRow("Traffic and debugging", "Which way packets go, and why", leading = { RowIcon(Icons.Outlined.Timeline) }) { nav.go(Screen.Page(MePage.TRAFFIC)) }
+            GroupRow("Change several repeaters", "One setting on up to 10 repeaters, one at a time", leading = { RowIcon(Icons.Outlined.Router) }) { nav.go(Screen.Page(MePage.BATCH)) }
             GroupRow("Experimental", "Spectrum, GPS, signals, battery history", last = true, leading = { RowIcon(Icons.Outlined.Science) }) { nav.go(Screen.Page(MePage.EXPERIMENTAL)) }
         }
         Hint("Må:rse " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
@@ -379,7 +544,7 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
     val me by Node.me.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 24.dp)) {
         when (p) {
-            MePage.ACCOUNT -> if (me != null) AccountSection() else Hint("Connect first.")
+            MePage.ACCOUNT -> if (me != null) { AccountSection(); FollowersSection() } else Hint("Connect first.")
             MePage.MESHCORE -> if (me == null) Hint("Connect first.") else {
                 val account by Node.person.collectAsState()
                 if (account != null && account?.state != PersonState.MEMBER) {
@@ -400,6 +565,8 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.X_PING -> PingPage()
             MePage.X_CRAWL -> CrawlPage()
             MePage.X_DHT -> DhtPage()
+            MePage.TRAFFIC -> TrafficPage()
+            MePage.BATCH -> RepeaterBatchPage()
             MePage.X_SPECTRUM -> SpectrumPage(go)
             MePage.X_RECORDINGS -> RecordingsPage()
             MePage.HOST -> when (conn.mode) {
@@ -463,6 +630,16 @@ fun Welcome(nav: Nav) {
                         }
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("What you can do", fontWeight = FontWeight.SemiBold)
+                        for (x in listOf("Send messages without the internet", "Reach people far away through the net", "See nodes and coverage on a map")) Text("• $x", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("What you cannot do", fontWeight = FontWeight.SemiBold)
+                        for (x in listOf("Reach someone who is out of range of every radio and has no internet", "Send large files quickly over radio")) Text("• $x", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Hint("Filled in from this device's language. You can change it later.")
             }
             1 -> {
@@ -476,7 +653,9 @@ fun Welcome(nav: Nav) {
                 sendNameWhenReady(name)
                 Node.prefs.personName = name.trim()
                 finish()
-                nav.go(if (Node.prefs.mode == Mode.PHONE || Node.prefs.mode == Mode.REMOTE) Screen.WelcomeAccount else Screen.WelcomeRadio)
+                // The radio is asked once. "Through my radio" chose it right here, so open its guide at once;
+                // the other ways go on to the account and then ask about a radio.
+                if (Node.prefs.mode == Mode.BLE) { GuideRequest.pending = true; nav.home(Tab.NETWORK) } else nav.go(Screen.WelcomeAccount)
             })
         }
         if (step < 2) Button(onClick = { step++ }, enabled = step != 1 || name.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(if (step == 0) "Get started" else "Continue") }
@@ -507,13 +686,52 @@ fun WelcomeAccount(nav: Nav) {
             AccountSection()
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { nav.go(Screen.WelcomeRadio) }, modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp)) {
+        Button(onClick = { nav.go(Screen.WelcomeShare) }, modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp)) {
             Text(if (account?.state == PersonState.NONE) "Later" else "Continue")
         }
         if (account?.state == PersonState.NONE) {
             Text("You can do this later under Settings → Account and devices. MeshCore needs an account.",
                 Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** First start: Help the network. On by default; off is saved as --no-observe in this phone's settings.txt. */
+@Composable
+fun WelcomeShare(nav: Nav) {
+    val ctx = LocalContext.current
+    var share by remember { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Help the network grow", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Your radio hears other radios. Share simple statistics about that with the shared network, so everyone can see where coverage is good and where it is missing.",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card2 {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Share anonymous statistics", fontWeight = FontWeight.SemiBold)
+                    Text("Recommended. You can change it later under Settings > Internet and sharing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(share, { share = it })
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Sent", fontWeight = FontWeight.SemiBold)
+                for (x in listOf("Which packets were heard", "Type and size", "Signal strength", "Which repeaters they passed")) Text("• $x", style = MaterialTheme.typography.bodySmall)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Never sent", fontWeight = FontWeight.SemiBold)
+                for (x in listOf("Message text", "Your contacts", "Your own messages", "Your position")) Text("• $x", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Hint(if (share) "On. A moving device is shown by an address that changes every day." else "Off: nothing is sent. Må:rse works exactly the same.")
+        Button(onClick = {
+            if (!share) {
+                val now = HostFiles.readSettings(ctx, false)
+                if (now.lines().none { it.trim() == "--no-observe" }) HostFiles.writeSettings(ctx, false, now.trimEnd() + (if (now.isBlank()) "" else "\n") + "--no-observe\n")
+            }
+            nav.go(Screen.WelcomeRadio)
+        }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Continue") }
     }
 }
 

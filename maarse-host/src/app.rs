@@ -22,7 +22,9 @@ mod dht;
 mod guard;
 mod extra_links;
 mod filebox;
+mod clients;
 mod framing;
+mod lan_announce;
 mod fwupdate;
 mod history;
 mod i18n;
@@ -213,9 +215,17 @@ pub struct Config {
     pub share_open_channels: bool,
     pub observe_to: Option<observe::Target>,
     pub observe_allow: Vec<maarse_crypto::PublicIdentity>,
+    /// `--observe-open`: a collector that also takes reports from nodes it has seen announced (marked unverified).
+    pub observe_open: bool,
+    /// Sharing anonymous statistics with the default collector (on unless `--no-observe`): radio reception only.
+    pub observe_default: bool,
+    /// `--no-observe`: do not share anonymous statistics.
+    pub no_observe: bool,
     pub public_channels: Vec<observe::PublicChannel>,
     /// `--require-key`: the access key also from 127.0.0.1.
     pub require_key: bool,
+    /// `--no-lan-announce`: do not tell the local network that this computer runs Må:rse (mDNS).
+    pub no_lan_announce: bool,
     pub allow_legacy_web_token: bool,
     pub max_file: u32,
     /// The file mailbox quota per recipient and in total (bytes; 0 disables it).
@@ -539,6 +549,10 @@ Usage: maarse-host [options]
                         link (host:port@128-hex collector identity)
   --observe-allow <key> accept observations from this public identity
                         (128 hex digits, repeatable)
+  --observe-open        also accept observations from nodes this collector has
+                        seen announced; they are marked unverified and limited
+  --no-observe          do not share anonymous statistics (by default what the
+                        radio hears goes to the shared collector, nj01)
   --share-open-channels publish new text and activity from automatically
                         identified open channels (requires --public-map)
   --public-channel <name>
@@ -549,6 +563,8 @@ Usage: maarse-host [options]
   --require-key         ask for the access key from this machine too (for
                         phones and shared computers, where other programs
                         can reach 127.0.0.1)
+  --no-lan-announce     do not tell the local network that this computer runs
+                        Må:rse (a phone then cannot find it by itself)
   --service             run under a service manager (systemd, Task Scheduler):
                         implies --no-browser; a settings restart exits with
                         code 75 and leaves the restart to the supervisor
@@ -664,6 +680,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         udp_broadcast: None,
         open_browser: true,
         require_key: backbone,
+        no_lan_announce: false,
         allow_legacy_web_token: false,
         public_map: false,
         map_url: None,
@@ -675,6 +692,9 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         wardriving_delay_min: 60,
         observe_to: None,
         observe_allow: Vec::new(),
+        observe_open: false,
+        observe_default: false,
+        no_observe: false,
         public_channels: Vec::new(),
         share_open_channels: false,
         max_file: maarse_hostrules::filebox::MAX_FILE_DEFAULT,
@@ -762,6 +782,7 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
             "--no-browser" => c.open_browser = false,
             "--radio-quiet" => crate::links::RADIO_QUIET.store(true, std::sync::atomic::Ordering::Relaxed),
             "--require-key" => c.require_key = true,
+            "--no-lan-announce" => c.no_lan_announce = true,
             "--allow-legacy-web-token" => c.allow_legacy_web_token = true,
             "--public-map" => c.public_map = true,
             "--map-url" => {
@@ -786,6 +807,8 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
                 c.wardriving_proxy = Some(val("--wardriving-proxy")?.parse().map_err(|_| "--wardriving-proxy: expected an IP address")?);
             }
             "--share-open-channels" => c.share_open_channels = true,
+            "--observe-open" => c.observe_open = true,
+            "--no-observe" => c.no_observe = true,
             "--observe-to" => c.observe_to = Some(observe::Target::parse(&val("--observe-to")?)?),
             "--observe-allow" => {
                 let key = parse_identity(&val("--observe-allow")?)
@@ -967,6 +990,13 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
     if c.public_channels.len() > 8 || c.observe_allow.len() > 128 {
         return Err("At most 8 public channels and 128 observer identities can be configured".into());
     }
+    // Sharing anonymous statistics is on unless the person turns it off: what this host's radio hears is reported to
+    // the shared collector, nothing else (no own messages, no internet traffic, no text). A collector (maarse-server)
+    // never reports to itself, and an explicit --observe-to wins.
+    if !c.no_observe && !c.backbone && c.observe_to.is_none() {
+        c.observe_to = Some(observe::Target::parse(observe::DEFAULT_COLLECTOR)?);
+        c.observe_default = true;
+    }
     Ok(c)
 }
 
@@ -1107,6 +1137,8 @@ pub fn run(cli: Vec<String>) {
     // A LoRa modem shows the address of the host it works for.
     let _ = links::HOST_ADDR.set(node.address().0);
     settings::report(format!("  Data:     {}", cfg.data_dir.display()), false);
+    // The traffic journal (debug.rs): every host records, the clients choose whether to show it.
+    debug::set_journal(&cfg.data_dir);
     let key: String = node.public_identity().to_bytes().iter().map(|b| format!("{b:02x}")).collect();
     settings::report(format!("  Bulletin key (for --bulletin-key on receivers): {key}"), false);
     if !cfg.bulletin_keys.is_empty() {
@@ -1230,6 +1262,12 @@ pub fn run(cli: Vec<String>) {
                     settings::report(format!("  Dashboard: {url} (admin login)"), false);
                 } else {
                     settings::report(format!("  Web client: {url}"), false);
+                }
+                if !addr.ip().is_loopback() && !cfg.backbone && !cfg.no_lan_announce {
+                    match lan_announce::start(addr) {
+                        Ok(()) => settings::report(format!("  Announcing {} on the local network (phones can find it)", lan_announce::computer_name()), false),
+                        Err(e) => settings::report(format!("  Could not announce on the local network: {e}"), true),
+                    }
                 }
                 if !addr.ip().is_loopback() || cfg.require_key {
                     println!("  Access key file: {}", cfg.data_dir.join("access-key.txt").display());

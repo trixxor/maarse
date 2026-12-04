@@ -10,7 +10,7 @@
 
 Må:rse is an open LoRa mesh messenger. A board that costs €20–40 talks to your phone over Bluetooth and to other boards over several kilometres. No SIM card, no subscription, no account.
 
-It takes MeshCore's best idea, only repeaters forward messages along a learned path, and adds what MeshCore does not have: the internet as a normal link, mailboxes for people who are offline, hop-by-hop confirmation, files, voice and a much more private packet format. Firmware is written in Rust and runs directly on the radio chip (ESP32-S3 and nRF52840). A PC host, a web client and an Android app are included.
+It takes MeshCore's best idea, only repeaters forward messages along a learned path, and adds what MeshCore does not have: the internet as a normal link, post offices that keep mail for people who are offline, hop-by-hop confirmation, files, voice and a much more private packet format. Firmware is written in Rust and runs directly on the radio chip (ESP32-S3 and nRF52840). A PC host, a web client and an Android app are included.
 
 > **Honest status:** Må:rse is a working prototype (v0.9). It runs on boards on a desk and in a lab, with a PC host, a web client and an Android app. It has not been measured in the field, and the cryptography has not been reviewed by outsiders. MeshCore is mature and has real users. Må:rse is newer and does more, but it is unproven.
 
@@ -42,7 +42,8 @@ It takes MeshCore's best idea, only repeaters forward messages along a learned p
 ## Where MeshCore is still ahead
 
 - **Maturity.** Real users, field experience, frequent releases and a large community. Må:rse has none of that yet.
-- **Range of up to 64 hops** out of the box and years of repeater tooling.
+- **Long radio-only routes without special repeaters.** One MeshCore route can hold up to 63 hops (with 1-byte path hashes; 32 or 21 with the longer hashes). A Må:rse route holds 12 hops; longer radio routes need anchor repeaters along the way (up to 64 hops in total), or the internet or a LoRa trunk. See [How far can a message go?](#how-far-can-a-message-go)
+- **Years of repeater tooling.**
 - **Dense cities.** With a repeater near every node, MeshCore's flooded first message is hard to beat. In our simulation the two deliver about equally well there.
 - **Hardware coverage.** MeshCore runs on more boards. Må:rse is tested on the Heltec V4 and the Seeed XIAO nRF52840; others are supported but not yet tried.
 
@@ -56,6 +57,26 @@ Må:rse can also bridge a Heltec V4 as a [MeshCore gateway](firmware/meshcore-ga
 - **Duty cycle enforced.** 869.525 MHz in the EU band, with listen-before-talk.
 
 The design is tested in a [simulator of a national network](docs/denmark/README.md) that runs the real routing code: 96 % of messages arrive nationally, and 98 % of a traveller's mail reaches Bornholm with the internet down. Every claim above can be replayed in the [Mesh Lab](https://trixxor.github.io/maarse/simulator/), which also shows where the other designs win.
+
+## How far can a message go?
+
+The protocol allows 64 hops for one message. A learned route holds at most 12 hops, and an anchor repeater starts a new leg (a host on a computer or server is an anchor by default). A TCP link between two hosts counts as **one hop, whatever the distance**. An extreme example:
+
+```text
+phone ─Bluetooth─ handheld (not a hop)
+  → 3 handhelds as relays in a forest (forest mode)   hops 1-3
+  → 9 repeaters → anchor A                            hops 4-12    leg 1
+  → 12 repeaters → anchor B                           hops 13-24   leg 2
+  → 7 repeaters → host in Aalborg                     hops 25-31   leg 3
+  ═ TCP backbone → host in Oslo                       hop 32
+  → 12 repeaters → anchor C                           hops 33-44
+  → 12 repeaters → anchor D                           hops 45-56
+  → 8 repeaters → the recipient's handheld            hops 57-64
+```
+
+That is 63 radio hops and one jump over the internet. With 5-10 km per radio hop it is roughly 300-600 km of radio on top of a jump to anywhere on Earth. If the recipient is offline, the message waits in a **post office** and is delivered later as a new transmission with a fresh hop budget, and people on the move can **carry** it further.
+
+**Honest limits:** this has only been reasoned from the protocol, never run. Every hop adds airtime and waiting, so a message this long takes longer than the 20-second wait for its acknowledgement, and the sender would send it again. Everyday routes are a few radio hops on each side of the backbone.
 
 ## Get started
 

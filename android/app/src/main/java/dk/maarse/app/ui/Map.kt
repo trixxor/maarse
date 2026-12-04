@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import dk.maarse.app.CarMap
+import dk.maarse.app.Mapping
 import dk.maarse.app.History
 import dk.maarse.app.OfflineMap
 import dk.maarse.app.Node
@@ -70,6 +73,8 @@ private enum class PKind { PERSON, REPEATER, SENSOR, NODE }
 private data class MapPoint(
     val id: String, val name: String, val kind: PKind, val lat: Double, val lon: Double,
     val hops: Int? = null, val heard: Long = 0, val state: Int = 0, val value: String = "",
+    /** How far off a shared position may be, in metres (a friend who shares roughly): drawn as a circle. */
+    val radiusM: Double = 0.0,
 )
 
 private val MAP_FILTERS = listOf("All", "People", "Repeaters", "Sensors")
@@ -89,6 +94,8 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     var filter by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<String?>(null) }
     var choosingMap by remember { mutableStateOf(false) }
+    var showCells by rememberSaveable { mutableStateOf(true) }
+    var showRoute by rememberSaveable { mutableStateOf(true) }
     val sensorNodes = (sensors ?: emptyList()).map { it.node }.toSet()
 
     val stats by Node.stats.collectAsState()
@@ -101,7 +108,8 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
         else phone?.let { add(MapPoint("me", tr("You (phone)"), PKind.PERSON, it.lat, it.lon, value = "This phone's position")) }
         for (n in nodes.values) {
             if (n.lat == null || n.lon == null || n.addr in sensorNodes) continue
-            add(MapPoint(n.addr, friendlyName(Node.label(n.addr)), when (kindOf(n)) { NodeKind.PERSON -> PKind.PERSON; NodeKind.REPEATER -> PKind.REPEATER; NodeKind.UNKNOWN -> PKind.NODE }, n.lat!!, n.lon!!, n.hops, n.lastHeard))
+            add(MapPoint(n.addr, friendlyName(Node.label(n.addr)), when (kindOf(n)) { NodeKind.PERSON -> PKind.PERSON; NodeKind.REPEATER -> PKind.REPEATER; NodeKind.UNKNOWN -> PKind.NODE }, n.lat!!, n.lon!!, n.hops, n.lastHeard,
+                value = if (kindOf(n) == NodeKind.PERSON) sharedHow(n.prec) else "", radiusM = shareRadius(n.prec)))
         }
         for (s in sensors ?: emptyList()) {
             val e = nodes[s.node] ?: continue
@@ -116,19 +124,27 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     val sel = all.firstOrNull { it.id == selected }
     val noPosition = nodes.values.count { it.lat == null && it.addr !in sensorNodes }
     val coverageOn by History.coverageOn.collectAsState()
-    val spots by History.spots.collectAsState()
+    val trip by Mapping.state.collectAsState()
+    // What the war driving layer shows: what has been heard, plus this trip's silent places; and the route driven.
+    val spots = History.spots.collectAsState().value + trip.quiet
+    val trail = trip.track
 
     // The grid takes all the height that is left; the card or hint, the legend and the one note sit below it.
     Column(Modifier.fillMaxSize()) {
         ChipRow(MAP_FILTERS, filter, { filter = it; selected = null })
         // The coverage layer is a choice (Experimental): where the radio heard others, from the places you have been.
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.FilterChip(coverageOn, { History.showCoverage = !coverageOn }, { Text("War driving") })
+            // The layers over the map can be switched off one by one.
+            if (coverageOn) {
+                androidx.compose.material3.FilterChip(showCells, { showCells = !showCells }, { Text("Cells") })
+                androidx.compose.material3.FilterChip(showRoute, { showRoute = !showRoute }, { Text("Route") })
+            }
             val offline by OfflineMap.state.collectAsState()
             androidx.compose.material3.FilterChip(false, { choosingMap = true }, { Text(if (offline.installed != null) "Offline map" else "Use without internet") })
         }
         if (choosingMap) OfflineMapDialog { choosingMap = false }
-        MapArea(all, shown, selected, { selected = it }, Modifier.weight(1f).heightIn(min = 160.dp), if (coverageOn) spots else emptyList())
+        MapArea(all, shown, selected, { selected = it }, Modifier.weight(1f).heightIn(min = 160.dp), if (coverageOn) spots else emptyList(), if (coverageOn) trail else emptyList(), follow = coverageOn && trip.active, cells = showCells, showRoute = showRoute)
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
             if (coverageOn) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 WarDriveStartStop(Modifier.weight(1f), onSetUp = onWarDriving)
@@ -140,8 +156,13 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
                 Text("A node shows up here when it shares where it is (under Name and position). Nothing is guessed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (shown.isEmpty()) Text("Nothing in this filter shares a position.", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Text("Tap a point to see who it is and how well you hear it.", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Friends only appear when they have chosen to share where they are, and each decides how exactly.
+            if (sel == null && (filter == 1 || all.none { it.kind == PKind.PERSON && it.id != "me" })) Text(
+                "Friends show here when they share their position. Each friend chooses how exactly: precise, about 1 km (a circle) or about 10 km. Under Name and position you choose the same for yourself.",
+                Modifier.padding(horizontal = 24.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (coverageOn) TripStatus(trip, spots)
             if (coverageOn) CoverageNote(spots)
-            Legend()
+            Legend(coverageOn)
             if (all.isNotEmpty() && noPosition > 0) Text(
                 if (noPosition == 1) "1 node has not shared a position and is not drawn." else "$noPosition nodes have not shared a position and are not drawn.",
                 Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -170,10 +191,10 @@ private fun placement(tiles: CarMap.View) = object : Placement {
 
 /** The map: roads from the downloaded file or the internet, otherwise the plain grid. */
 @Composable
-private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier, spots: List<History.Spot>) {
+private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier, spots: List<History.Spot>, trail: List<CarMap.Geo> = emptyList(), follow: Boolean = false, cells: Boolean = true, showRoute: Boolean = true) {
     val offline by OfflineMap.state.collectAsState()
     if (offline.installed == null && !offline.onlineOn) {
-        MapCanvas(all, shown, selected, onSelect, modifier, spots)
+        MapCanvas(all, shown, selected, onSelect, modifier, spots, trail = trail, cells = cells, showRoute = showRoute)
         return
     }
     val reach = with(LocalDensity.current) { 40.dp.toPx() }
@@ -185,8 +206,14 @@ private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String
     }
     var box by remember { mutableStateOf(IntSize.Zero) }
     // Until the person moves the map, it holds all the points (the whole of Denmark without any).
+    // During a trip the map follows the car, like a navigation map, until the person moves it.
+    val here = if (follow) trail.lastOrNull() else null
+    LaunchedEffect(tiles.ready, box, here) {
+        if (here == null || !tiles.ready || tiles.moved || box.width == 0) return@LaunchedEffect
+        tiles.map.look(CarMap.View(here, 12.0, box.width / 2f, box.height / 2f), 0f, 0f, 0f, 0f)
+    }
     LaunchedEffect(tiles.ready, box, all.map { it.lat to it.lon }, spots.size) {
-        if (!tiles.ready || tiles.moved || box.width == 0) return@LaunchedEffect
+        if (here != null || !tiles.ready || tiles.moved || box.width == 0) return@LaunchedEffect
         val points = all + spots.map { MapPoint("spot", "", PKind.NODE, it.latE6 / 1e6, it.lonE6 / 1e6) }
         val fit = if (points.isEmpty()) View(56.2, 10.4, 420.0 / box.width, 50.0, box.width.toFloat(), box.height.toFloat())
         else makeView(points, box.width.toFloat(), box.height.toFloat())
@@ -196,9 +223,9 @@ private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String
     Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).onSizeChanged { box = it }) {
         AndroidView({ tiles.map.view }, Modifier.fillMaxSize())
         val camera = tiles.camera
-        if (showing && camera != null) MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, camera, tiles.map.credit())
+        if (showing && camera != null) MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, camera, tiles.map.credit(), trail = trail, cells = cells, showRoute = showRoute)
         // No tiles (yet): the plain grid covers the empty map view.
-        else MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, inBox = true)
+        else MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, inBox = true, trail = trail, cells = cells, showRoute = showRoute)
     }
 }
 
@@ -228,6 +255,11 @@ private fun MapCanvas(
     credit: String = "",
     /** The caller's box already gives the margin and the rounded corners. */
     inBox: Boolean = false,
+    /** The route driven this trip. */
+    trail: List<CarMap.Geo> = emptyList(),
+    /** The war driving layers can be switched off one by one, so the map underneath can be read. */
+    cells: Boolean = true,
+    showRoute: Boolean = true,
 ) {
     val measurer = rememberTextMeasurer()
     val cs = MaterialTheme.colorScheme
@@ -274,20 +306,53 @@ private fun MapCanvas(
             drawRect(cs.surface.copy(alpha = 0.8f), Offset(4.dp.toPx(), size.height - lay.size.height - 8.dp.toPx()), Size(lay.size.width + 8.dp.toPx(), lay.size.height + 4.dp.toPx()))
             drawText(lay, topLeft = Offset(8.dp.toPx(), size.height - lay.size.height - 6.dp.toPx()))
         }
-        // Coverage: a dot per place where something was heard (green strong, amber weak, red barely), and the outline of the reach.
-        if (spots.isNotEmpty()) {
-            hull(spots).takeIf { it.size >= 3 }?.let { h ->
-                val path = androidx.compose.ui.graphics.Path().apply { h.forEachIndexed { i, sp -> val o = Offset(place.x(sp.lonE6 / 1e6), place.y(sp.latE6 / 1e6)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }; close() }
-                drawPath(path, primary.copy(alpha = 0.08f))
-                drawPath(path, primary, style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
+        // The route driven, under the cells.
+        if (showRoute && trail.size >= 2) {
+            val line = androidx.compose.ui.graphics.Path().apply { trail.forEachIndexed { i, g -> if (i == 0) moveTo(place.x(g.lon), place.y(g.lat)) else lineTo(place.x(g.lon), place.y(g.lat)) } }
+            val round = Stroke(width = 7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            drawPath(line, cs.surface.copy(alpha = 0.8f), style = round)
+            drawPath(line, primary, style = Stroke(width = 3.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+        // Coverage: hexagons, the same cells as in the car and in the web client. Strong is solid, medium faint, weak violet;
+        // silent (we asked, nothing answered) is only an outline.
+        if (cells && spots.isNotEmpty()) {
+            val mpp = if (tiles != null) tiles.metresPerPixel else view.kmPerPx * 1000
+            val radiusM = CarMap.cellRadius(mpp, 14.dp.toPx())
+            val radiusPx = (radiusM / mpp).toFloat()
+            for (cell in CarMap.cells(spots, radiusM)) {
+                val cx = place.x(cell.centre.lon); val cy = place.y(cell.centre.lat)
+                if (cx < -radiusPx || cx > size.width + radiusPx || cy < -radiusPx || cy > size.height + radiusPx) continue
+                val hex = androidx.compose.ui.graphics.Path().apply {
+                    for (k in 0 until 6) {
+                        val a = Math.PI / 3 * k + Math.PI / 6
+                        val px = cx + (radiusPx * 0.94f * cos(a)).toFloat(); val py = cy + (radiusPx * 0.94f * kotlin.math.sin(a)).toFloat()
+                        if (k == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                // See-through, so roads and names stay readable; a thin edge keeps each cell visible.
+                val edge = Stroke(1.dp.toPx())
+                when (CarMap.quality(cell.snr)) {
+                    CarMap.Quality.STRONG -> { drawPath(hex, primary.copy(alpha = 0.38f)); drawPath(hex, primary.copy(alpha = 0.85f), style = edge) }
+                    CarMap.Quality.MEDIUM -> { drawPath(hex, primary.copy(alpha = 0.18f)); drawPath(hex, primary.copy(alpha = 0.6f), style = edge) }
+                    CarMap.Quality.WEAK -> { drawPath(hex, Violet.copy(alpha = 0.34f)); drawPath(hex, Violet.copy(alpha = 0.85f), style = edge) }
+                    CarMap.Quality.SILENT -> drawPath(hex, cs.outline.copy(alpha = 0.8f), style = edge)
+                }
             }
-            for (sp in spots) {
-                val c = if (sp.snr >= 0) primary else if (sp.snr >= -10) amber else red
-                drawCircle(c.copy(alpha = 0.6f), 5.dp.toPx(), Offset(place.x(sp.lonE6 / 1e6), place.y(sp.latE6 / 1e6)))
-            }
+        }
+        // A friend who shares roughly is somewhere inside a circle, not at its centre.
+        for (p in all) {
+            if (p.radiusM <= 0.0 || p !in shown) continue
+            val mpp = if (tiles != null) tiles.metresPerPixel else view.kmPerPx * 1000
+            val c = Offset(place.x(p.lon), place.y(p.lat)); val rr = (p.radiusM / mpp).toFloat()
+            if (rr < 9.dp.toPx()) continue
+            drawCircle(colours[p.id]?.copy(alpha = 0.12f) ?: primary.copy(alpha = 0.12f), rr, c)
+            drawCircle(colours[p.id]?.copy(alpha = 0.55f) ?: primary.copy(alpha = 0.55f), rr, c, style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f))))
         }
         // Dim the points the filter hides, draw the rest on top.
         val order = all.sortedBy { it.id == selected }
+        // A name is only written where no other name already is, so a crowd of nodes stays readable.
+        val taken = mutableListOf<androidx.compose.ui.geometry.Rect>()
         for (p in order) {
             val on = p in shown
             val c = Offset(place.x(p.lon), place.y(p.lat))
@@ -310,7 +375,9 @@ private fun MapCanvas(
                 val room = size.width - x - 4.dp.toPx()
                 val lay = measurer.measure(name, label, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = androidx.compose.ui.unit.Constraints(maxWidth = max(room, 40f).toInt()))
                 val flip = room < lay.size.width
-                drawText(lay, topLeft = Offset(if (flip) c.x - r - 5.dp.toPx() - lay.size.width else x, c.y - lay.size.height / 2f))
+                val at = Offset(if (flip) c.x - r - 5.dp.toPx() - lay.size.width else x, c.y - lay.size.height / 2f)
+                val box = androidx.compose.ui.geometry.Rect(at, androidx.compose.ui.geometry.Size(lay.size.width.toFloat(), lay.size.height.toFloat())).inflate(2.dp.toPx())
+                if (p.id == selected || taken.none { it.overlaps(box) }) { taken += box; drawText(lay, topLeft = at) }
                 if (p.kind == PKind.SENSOR && p.value.isNotBlank()) {
                     val v = measurer.measure(p.value, small)
                     drawText(v, topLeft = Offset(if (flip) c.x - r - 5.dp.toPx() - v.size.width else x, c.y + lay.size.height / 2f - 2.dp.toPx()))
@@ -333,6 +400,8 @@ private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) 
                 val kind = when (p.kind) { PKind.PERSON -> "Person"; PKind.REPEATER -> "Repeater"; PKind.SENSOR -> "Sensor"; PKind.NODE -> "Node" }
                 Text(if (own) p.value else listOfNotNull(kind, if (p.kind == PKind.SENSOR) p.value.ifBlank { null } else hopsText(p.hops), if (p.heard > 0) tr("heard {0}", time(p.heard)) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // A friend chooses how exactly they share where they are.
+                if (!own && p.kind == PKind.PERSON && p.value.isNotBlank()) Text(p.value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (p.kind != PKind.SENSOR) snrOf(p.id)?.let { SignalBars(it) }
         }
@@ -347,8 +416,14 @@ private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) 
 }
 
 @Composable
-private fun Legend() {
+private fun Legend(coverage: Boolean = false) {
     FlowRow(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (coverage) {
+            LegendItem(MaterialTheme.colorScheme.primary, false, "Strong · 0 dB or more")
+            LegendItem(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), false, "Medium · 0 to -10 dB")
+            LegendItem(Violet, false, "Weak · below -10 dB")
+            LegendItem(MaterialTheme.colorScheme.outline, false, "Silent")
+        }
         LegendItem(MaterialTheme.colorScheme.onSurfaceVariant, true, "Person")
         LegendItem(MaterialTheme.colorScheme.primary, false, "Repeater")
         LegendItem(MaterialTheme.colorScheme.outline, true, "Node")
@@ -361,6 +436,32 @@ private fun LegendItem(color: Color, round: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(10.dp).clip(if (round) RoundedCornerShape(50) else RoundedCornerShape(3.dp)).background(color))
         Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+    }
+}
+
+private val Violet = Color(0xFFA25CFF)
+
+/** How far from the shown point someone may really be, by what they chose to share (see PRECISION). */
+private fun shareRadius(prec: Int) = when (prec) { 1 -> 10_000.0; 2 -> 1_000.0; else -> 0.0 }
+
+/** What a friend shares, in words. */
+private fun sharedHow(prec: Int) = when (prec) {
+    3 -> tr("Shares their exact position")
+    2 -> tr("Shares roughly where they are (about 1 km)")
+    1 -> tr("Shares roughly where they are (about 10 km)")
+    else -> ""
+}
+
+/** How the trip is going: distance, time, cells and repeaters; before the first trip it says what the map will show. */
+@Composable
+private fun TripStatus(trip: Mapping.State, spots: List<History.Spot>) {
+    val cells = CarMap.cells(spots, 150.0).size
+    val line = Mapping.tripLine(trip, cells)
+    if (line.isEmpty()) return
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
+        Text(if (trip.active) "On the road" else "Last trip", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Text(line, fontWeight = FontWeight.SemiBold)
+        if (trip.saved > 0) Text(tr("{0} points saved", trip.saved), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

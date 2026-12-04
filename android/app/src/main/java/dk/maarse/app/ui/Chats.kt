@@ -298,6 +298,8 @@ fun NewChatScreen(onOpen: (String) -> Unit, onDone: () -> Unit = {}) {
     }
 }
 
+private fun sharedHowText(prec: Int) = when (prec) { 3 -> tr("Their exact position"); 2 -> tr("Roughly where they are (about 1 km)"); else -> tr("Roughly where they are (about 10 km)") }
+
 private fun peopleReach(n: NodeEntry): String = when (n.hops) {
     null -> if (n.lastHeard > 0) "Heard " + time(n.lastHeard) else "Not heard yet"
     0 -> "Nearby · direct"
@@ -368,7 +370,7 @@ private fun reachText(conv: String): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit) {
+fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, onRoute: () -> Unit = {}) {
     val version by Node.msgVersion.collectAsState()
     val conn by Node.conn.collectAsState()
     val me by Node.me.collectAsState()
@@ -444,7 +446,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit) {
                 }
             }
         }
-        menu?.let { MessageMenu(it) { menu = null } }
+        menu?.let { MessageMenu(it, onRoute) { menu = null } }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
         val max = Node.maxText(conv)
         val used = text.toByteArray().size
@@ -582,7 +584,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit) {
 
 /** Long press on a message: copy, stop sending, delete. */
 @Composable
-private fun MessageMenu(m: Msg, onDone: () -> Unit) {
+private fun MessageMenu(m: Msg, onRoute: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     AlertDialog(
         onDismissRequest = onDone,
@@ -725,11 +727,11 @@ private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, onSen
             }
             val color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             if (compact) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RawText(m.text, color = color)
+                MessageText(m.text, color)
                 BubbleMeta(m, isDm)
             } else {
                 // A picture or a voice message speaks for itself.
-                if (plain) RawText(m.text, color = color)
+                if (plain) MessageText(m.text, color)
                 Box(Modifier.align(Alignment.End)) { BubbleMeta(m, isDm) }
             }
             if (open || (mine && lastOwn)) {
@@ -874,14 +876,33 @@ fun ContactPage(addr: String, onBack: () -> Unit, onChat: (String) -> Unit, onMa
             if (dk.maarse.app.Calls.possible()) ActionTile(Icons.Default.Call, "Call", Modifier.weight(1f)) { dk.maarse.app.Calls.start(addr) }
             if (!unnamed) ActionTile(Icons.Default.Edit, "Name", Modifier.weight(1f)) { naming = true }
         }
+        // About them: what the app knows, in plain words.
+        SectionLabel("About")
+        Card2 {
+            val msgs = remember(addr, nodes) { Node.db.messages("dm:$addr", 10_000) }
+            val kind = n?.let { kindOf(it) }
+            val rows = listOfNotNull(
+                kind?.let { tr("Type") to tr(when (it) { NodeKind.PERSON -> "Person"; NodeKind.REPEATER -> "Repeater"; NodeKind.UNKNOWN -> "Node" }) },
+                n?.takeIf { it.lastHeard > 0 }?.let { tr("Last heard") to time(it.lastHeard) },
+                msgs.takeIf { it.isNotEmpty() }?.let { tr("Messages") to tr("{0} since {1}", it.size, android.text.format.DateFormat.getMediumDateFormat(ctx).format(java.util.Date(it.first().ts))) },
+                n?.takeIf { it.lat != null && it.prec > 0 }?.let { tr("Shares") to sharedHowText(it.prec) },
+            )
+            if (rows.isEmpty()) Text("Nothing is known about them yet. It fills in when they announce themselves or you write.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            rows.forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(v, fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                }
+            }
+        }
         // Trust: verified, or what to do about it.
         SectionLabel("Trust")
         val verified = Node.isVerified(addr)
         val changed = Node.keyChanged(addr)
         Group {
             GroupRow(
-                when { changed -> "The key has changed"; verified -> "Verified"; else -> "Not verified yet" },
-                when { changed -> "Compare the safety number again before you trust this contact"; verified -> "You compared the safety number"; else -> "Compare a safety number in person or on a call" },
+                when { changed -> "Their security key has changed"; verified -> "Confirmed"; else -> "Not checked yet" },
+                when { changed -> "Check the numbers together again before you trust this contact"; verified -> "You checked the numbers together"; else -> "Compare numbers in person or on a call to be sure it is them" },
                 last = true,
             ) { compare = !compare }
         }
@@ -928,9 +949,9 @@ private fun SafetyNumberCard(addr: String) {
             mine == null -> Text("The node has not reported its own key (older firmware?).", style = MaterialTheme.typography.bodySmall)
             num == null -> Text("The contact's key is not known yet. Wait for an announce from it.", style = MaterialTheme.typography.bodySmall)
             else -> {
-                if (Node.keyChanged(addr)) Text("The contact's key has changed since you verified it. Compare the number again before you trust it.",
+                if (Node.keyChanged(addr)) Text("Their security key has changed since you checked. Compare the numbers again before you trust them.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text("Compare these numbers with the ones on their screen, in person or on a call where you know their voice. If they are the same, nobody is in between.",
+                Text("Ask them to read out the numbers on their screen, in person or on a call where you know their voice. If they match yours, you are really talking to them and nobody is listening in.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // 12 groups of 5 digits, 4 per row.
                 num.chunked(5).chunked(4).forEach { row ->
@@ -939,7 +960,7 @@ private fun SafetyNumberCard(addr: String) {
                     }
                 }
                 val ok = Node.isVerified(addr)
-                OutlinedButton(onClick = { Node.setVerified(addr, !ok) }, Modifier.heightIn(min = 48.dp)) { Text(if (ok) "Remove verification" else "Mark as verified") }
+                OutlinedButton(onClick = { Node.setVerified(addr, !ok) }, Modifier.heightIn(min = 48.dp)) { Text(if (ok) "Undo" else "Yes, the numbers match") }
             }
         }
     }

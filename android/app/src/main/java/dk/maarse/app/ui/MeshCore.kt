@@ -441,8 +441,8 @@ private fun McBubble(c: Node.McConversation, m: Node.McMessage, open: Boolean, l
         if (sender != null) RawText(sender, style = MaterialTheme.typography.labelMedium, color = avatarColor(sender), fontWeight = FontWeight.SemiBold,
             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onMention(sender) }.padding(vertical = 2.dp))
         val color = if (m.mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        if (compact) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) { RawText(body, color = color); meta() }
-        else { RawText(body, color = color); Box(Modifier.align(Alignment.End)) { meta() } }
+        if (compact) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) { MessageText(body, color); meta() }
+        else { MessageText(body, color); Box(Modifier.align(Alignment.End)) { meta() } }
         if (m.mine && (open || lastOwn)) Text(deliveryState(c, m), style = MaterialTheme.typography.labelSmall, color = if (delivered) MaterialTheme.colorScheme.primary else muted)
     }
 }

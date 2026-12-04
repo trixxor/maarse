@@ -9,7 +9,7 @@ const m = html.match(/\/\/ <war-driving>([\s\S]*?)\/\/ <\/war-driving>/);
 if (!m) throw new Error("could not find the <war-driving> block in index.html");
 const W = new Function(m[1] + `
 return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdScanDue, wdKeepFor, wdSilence, wdCounts,
-  wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete };`)();
+  wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete, wdCells, wdCellCentre, wdQuality };`)();
 
 let checks = 0;
 const test = async (name, fn) => { await fn(); checks++; console.log("OK  " + name); };
@@ -331,6 +331,17 @@ await test("delete one trip, or everything, here and on the server", async () =>
   assert.equal((await W.wdDelete({ fetcher: server({ "DELETE mine": () => [429, {}] }).fetcher, server: "https://s.example", queue: memory(), account, trip: null })).state, "wait");
   const gone = await W.wdDelete({ fetcher: server({ "DELETE mine": () => [401, {}] }).fetcher, server: "https://s.example", queue: memory(), account, trip: null });
   assert.deepEqual([gone.state, gone.forget], ["done", true]);
+});
+
+await test("trip cells: the best signal of a cell wins, silence loses to any answer, the centre is in its own cell", () => {
+  const cells = W.wdCells([{ lat: 56.9, lon: 9.5, snr: -12 }, { lat: 56.90001, lon: 9.50001, snr: 4 }, { lat: 56.95, lon: 9.5, snr: null }, { lat: 56.9501, lon: 9.5, snr: -3 }, { lat: 57.2, lon: 9.5, snr: null }], 200);
+  assert.equal(cells.length, 3);
+  assert.deepEqual(cells.map(c => c.snr).sort(), [-3, 4, null].sort());
+  for (const c of cells) { const k = W.wdCell(c.lat, c.lon, 200); assert.deepEqual(W.wdCellCentre(k, 200), { lat: c.lat, lon: c.lon }); }
+});
+
+await test("trip cell quality: strong from 0 dB, medium to -10 dB, weak below, silent without an answer (as in the app)", () => {
+  assert.deepEqual([5, 0, -1, -10, -11, null].map(W.wdQuality), ["strong", "strong", "medium", "medium", "weak", "silent"]);
 });
 
 console.log(`\n${checks} war driving checks passed`);

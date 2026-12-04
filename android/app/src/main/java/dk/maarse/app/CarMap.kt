@@ -31,7 +31,10 @@ object CarMap {
     /** A coverage cell (a hexagon) and the best signal heard in it. */
     data class Cell(val centre: Geo, val snr: Int)
 
-    enum class Quality { STRONG, MEDIUM, WEAK }
+    enum class Quality { STRONG, MEDIUM, WEAK, SILENT }
+
+    /** The signal of a place where we asked and nothing answered. */
+    const val SILENT = Int.MIN_VALUE
 
     private fun metresPerDegreeLon(lat: Double) = METRES_PER_DEGREE_LON * cos(Math.toRadians(lat))
 
@@ -112,8 +115,15 @@ object CarMap {
         return rq to rr
     }
 
+    /**
+     * The corner radius of a coverage cell for this zoom: about [px] pixels on screen, but one of a few fixed sizes, so
+     * the cells do not shift and regroup at every step of a pinch. 25 m at the closest, as small as a car is long.
+     */
+    fun cellRadius(metresPerPixel: Double, px: Float): Double =
+        listOf(25.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0).firstOrNull { it >= metresPerPixel * px } ?: 6400.0
+
     /** The same limits as the coverage dots on the phone's map. */
-    fun quality(snr: Int) = if (snr >= 0) Quality.STRONG else if (snr >= -10) Quality.MEDIUM else Quality.WEAK
+    fun quality(snr: Int) = if (snr == SILENT) Quality.SILENT else if (snr >= 0) Quality.STRONG else if (snr >= -10) Quality.MEDIUM else Quality.WEAK
 
     /**
      * The strongest neighbour heard over the radio recently. An entry without a signal strength (RSSI 0) did not

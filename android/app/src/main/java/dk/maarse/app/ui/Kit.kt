@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text as RawText
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import dk.maarse.app.Pages
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,4 +170,42 @@ fun BubbleFrame(mine: Boolean, modifier: Modifier = Modifier, onClick: (() -> Un
 fun MiniChip(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 7.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
+}
+
+// ---------- links in messages ----------
+
+/** A web address (http://, https:// or www.) or a Må:rse page address (maarse://<32 hex>/path) inside a message. */
+private val MESSAGE_LINK = Regex("""(?i)\b(?:https?://|www\.|maarse://[0-9a-f]{32}(?:/|\b))[^\s<>"]*""")
+private val LINK_TAIL = ".,;:!?)]}'”»"
+
+/** Splits a message into plain text and links: (start, end, target) with trailing punctuation left out of the link. */
+internal fun messageLinks(text: String): List<Triple<Int, Int, String>> = MESSAGE_LINK.findAll(text).mapNotNull { m ->
+    var end = m.range.last + 1
+    while (end > m.range.first && text[end - 1] in LINK_TAIL) end--
+    val shown = text.substring(m.range.first, end)
+    if (shown.length < 5) null
+    else Triple(m.range.first, end, if (shown.startsWith("www.", ignoreCase = true)) "https://$shown" else shown)
+}.toList()
+
+/**
+ * Message text with its links tappable: web addresses open in the browser, maarse:// addresses open the page in the
+ * Pages browser. Used for Må:rse and MeshCore messages alike. Never translated (it is what people wrote).
+ */
+@Composable
+fun MessageText(text: String, color: Color, modifier: Modifier = Modifier, onPage: () -> Unit = { PagesNav.open() }) {
+    val links = messageLinks(text)
+    if (links.isEmpty()) { RawText(text, modifier, color = color); return }
+    val style = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+    val annotated = buildAnnotatedString {
+        var at = 0
+        for ((a, b, target) in links) {
+            append(text.substring(at, a))
+            val label = text.substring(a, b)
+            if (target.startsWith("maarse://", ignoreCase = true)) withLink(LinkAnnotation.Clickable(target, style) { Pages.open(target); onPage() }) { append(label) }
+            else withLink(LinkAnnotation.Url(target, style)) { append(label) }
+            at = b
+        }
+        append(text.substring(at))
+    }
+    RawText(annotated, modifier, color = color)
 }

@@ -211,7 +211,7 @@ private fun ContactRow(n: NodeEntry, onContact: (String) -> Unit) {
 }
 
 /**
- * The safety number with a contact (as the web client's "Verify key"):
+ * The safety number with a contact (as the web client's "Is it really them?"):
  * compare it with theirs in person or on a call; then mark it verified.
  */
 @Composable
@@ -220,15 +220,15 @@ private fun SafetyNumber(addr: String) {
     Node.verified.collectAsState().value
     val mine by Node.myKey.collectAsState()
     val num = remember(addr, mine, Node.keys.value[addr]) { Node.safetyNumber(addr) }
-    GroupTitle("Safety number")
+    GroupTitle("Numbers to compare")
     Card2 {
         when {
             mine == null -> Text("The node has not reported its own key (older firmware?).", style = MaterialTheme.typography.bodySmall)
             num == null -> Text("The contact's key is not known yet. Wait for an announce from it.", style = MaterialTheme.typography.bodySmall)
             else -> {
-                if (Node.keyChanged(addr)) Text("⚠ The contact's key has changed since you verified it. Compare the number again before you trust it.",
+                if (Node.keyChanged(addr)) Text("⚠ Their security key has changed since you checked. Compare the numbers again before you trust them.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text("Compare these numbers with the ones on their screen, in person or on a call where you know their voice. If they are the same, nobody is in between.",
+                Text("Ask them to read out the numbers on their screen, in person or on a call where you know their voice. If they match yours, you are really talking to them and nobody is listening in.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // 12 groups of 5 digits, 4 per row.
                 num.chunked(5).chunked(4).forEach { row ->
@@ -237,9 +237,9 @@ private fun SafetyNumber(addr: String) {
                     }
                 }
                 val ok = Node.isVerified(addr)
-                if (ok) Text("✓ Verified", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                if (ok) Text("✓ Confirmed", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 androidx.compose.material3.TextButton(onClick = { Node.setVerified(addr, !ok) }) {
-                    Text(if (ok) "Remove verification" else "Mark as verified")
+                    Text(if (ok) "Undo" else "Yes, the numbers match")
                 }
             }
         }

@@ -32,6 +32,8 @@ object CarMapRenderer {
         val credit: String = "",
         /** What the radio and the node report, a few short lines. */
         val status: List<String> = emptyList(),
+        /** The route driven this trip. */
+        val trail: List<CarMap.Geo> = emptyList(),
     )
 
     private class Colours(
@@ -85,8 +87,19 @@ object CarMapRenderer {
             while (y < height) { canvas.drawLine(0f, y, width, y, paint); y += stepPx }
         }
 
+        // The route driven: a line under the cells, so the cells stay readable.
+        if (scene.trail.size >= 2) {
+            val line = Path()
+            scene.trail.forEachIndexed { i, g -> if (i == 0) line.moveTo(view.x(g.lon), view.y(g.lat)) else line.lineTo(view.x(g.lon), view.y(g.lat)) }
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(7f); paint.color = c.ground; paint.alpha = 200
+            paint.strokeJoin = Paint.Join.ROUND; paint.strokeCap = Paint.Cap.ROUND
+            canvas.drawPath(line, paint)
+            paint.strokeWidth = dp(3.5f); paint.color = c.strong; paint.alpha = 255
+            canvas.drawPath(line, paint)
+        }
+
         // Coverage cells.
-        val radiusM = max(100.0, view.metresPerPixel * dp(CELL_DP))
+        val radiusM = CarMap.cellRadius(view.metresPerPixel, dp(CELL_DP))
         val radiusPx = (radiusM / view.metresPerPixel).toFloat()
         for (cell in CarMap.cells(scene.spots, radiusM)) {
             val cx = view.x(cell.centre.lon)
@@ -100,15 +113,25 @@ object CarMapRenderer {
                 if (i == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
             }
             hex.close()
+            // Silent cells are only an outline: we asked there and nothing answered.
+            if (CarMap.quality(cell.snr) == CarMap.Quality.SILENT) {
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1.5f); paint.color = c.silent; paint.alpha = 200
+                canvas.drawPath(hex, paint)
+                continue
+            }
             paint.style = Paint.Style.FILL
             // Strong cells are solid and medium ones faint: the two colours alone are too much alike.
             val (colour, alpha) = when (CarMap.quality(cell.snr)) {
-                CarMap.Quality.STRONG -> c.strong to 235
-                CarMap.Quality.MEDIUM -> c.medium to 115
-                CarMap.Quality.WEAK -> c.weak to 170
+                CarMap.Quality.STRONG -> c.strong to 105
+                CarMap.Quality.MEDIUM -> c.medium to 55
+                CarMap.Quality.WEAK -> c.weak to 95
+                CarMap.Quality.SILENT -> c.silent to 0
             }
             paint.color = colour
             paint.alpha = alpha
+            canvas.drawPath(hex, paint)
+            // A thin edge keeps each cell visible although the fill is see-through.
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f); paint.alpha = 210
             canvas.drawPath(hex, paint)
         }
 
@@ -173,9 +196,11 @@ object CarMapRenderer {
         text(scaleText, at, base, 13f, c.ink)
         at += width(scaleText, 13f) + gap
 
-        for ((colour, name) in listOf(c.strong to tr("Strong"), c.medium to tr("Medium"), c.weak to tr("Weak"))) {
+        for ((colour, name) in listOf(c.strong to tr("Strong"), c.medium to tr("Medium"), c.weak to tr("Weak"), c.silent to tr("Silent"))) {
             paint.style = Paint.Style.FILL; paint.color = colour
             if (colour == c.medium) paint.alpha = 115
+            // Silent is an outline, as on the map.
+            if (colour == c.silent) { paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1.5f) }
             canvas.drawRoundRect(at, base - dp(11f), at + dp(11f), base, dp(3f), dp(3f), paint)
             at += dp(15f)
             text(name, at, base, 13f, c.ink)

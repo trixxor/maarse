@@ -57,6 +57,10 @@ class CarMapTest {
     }
 
     @Test fun signalQualityUsesTheSameLimitsAsThePhoneMap() {
+        assertEquals(25.0, CarMap.cellRadius(0.2, 38f), 0.0)
+        assertEquals(200.0, CarMap.cellRadius(4.0, 38f), 0.0)
+        assertEquals(6400.0, CarMap.cellRadius(1000.0, 38f), 0.0)
+        assertEquals(CarMap.Quality.SILENT, CarMap.quality(CarMap.SILENT))
         assertEquals(CarMap.Quality.STRONG, CarMap.quality(0))
         assertEquals(CarMap.Quality.MEDIUM, CarMap.quality(-1))
         assertEquals(CarMap.Quality.MEDIUM, CarMap.quality(-10))

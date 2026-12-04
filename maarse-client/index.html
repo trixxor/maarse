@@ -566,6 +566,7 @@
   .msg .mh button:hover { color: var(--accent); }
   .msg .mh button.del:hover { color: var(--warn); }
   .msg.mc .from { color: var(--mc); }
+  .msg.mc .from a { color: var(--mc); }
   .day { align-self: center; font-size: 12px; color: var(--muted); padding: 2px 10px; border-radius: 10px; background: var(--raised); margin: 8px auto 4px; }
   .composer { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel); align-items: center; }
   .composer input#text { flex: 1; padding: 9px 14px; border-radius: 999px; background: var(--bg); }
@@ -573,12 +574,19 @@
   .composer #btn-send { border-radius: 999px; padding: 8px 16px; }
 
   /* MeshCore chat view: the same look as the Må:rse chat, a violet marker only */
-  .mc-bub { display: flex; flex-direction: column; gap: 2px; margin: 3px 0; }
-  .mc-bub.mine { align-items: flex-end; }
-  .mc-bub .b { max-width: min(520px, 70%); padding: 6px 11px; border-radius: 14px 14px 14px 4px; background: var(--raised); border: 1px solid var(--line); line-height: 1.35; overflow-wrap: anywhere; }
-  .mc-bub.mine .b { background: var(--mine); border-color: transparent; border-radius: 14px 14px 4px 14px; }
-  .mc-bub .m { font-size: 11px; color: var(--muted); padding: 0 6px; }
-  .mc-bub.mine .m.ok { color: var(--ok); }
+  .wdmap { position: relative; height: 340px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--raised); }
+  .wdmap .wdm { position: absolute; inset: 0; }
+  .wdmap .wdbar { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 92%, transparent); font-size: 12.5px; font-variant-numeric: tabular-nums; z-index: 2; }
+  .wdmap .wdbar b { font-weight: 650; }
+  .wdmap .wdbar .wdsw { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .wdmap .wdbar i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .wdmap .wdbar i.silent { background: none; border: 1.5px solid var(--muted); }
+  .wdmap .wdnone { position: absolute; left: 8px; right: 48px; top: 8px; padding: 6px 10px; border-radius: 10px; background: color-mix(in srgb, var(--panel) 92%, transparent); color: var(--muted); font-size: 12.5px; z-index: 2; }
+  .wdcar { width: 30px; height: 30px; }
+  .mc-list { display: flex; flex-direction: column; gap: 6px; }
+  .msg .meta.ok { color: var(--ok); }
+  .msg-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+  .msg.mine .msg-link { color: inherit; }
   .mc-day { align-self: center; font-size: 12px; color: var(--muted); padding: 2px 10px; border-radius: 10px; background: var(--raised); margin: 8px auto 4px; width: fit-content; }
   .mc-head { display: flex; align-items: center; gap: 10px; padding: 4px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
   .mc-head .av { width: 40px; height: 40px; background: var(--mc-soft); color: var(--mc); }
@@ -1919,6 +1927,17 @@ function log(s) {
 // self-chosen and not proven, so it is shown with "~" in front.
 function announcedName(addr) { const n = state.nodeInfo.get(addr)?.name; return n ? "~" + n : null; }
 // A node without a name is shown as "Unnamed · 4230" (the first four characters of its address), never as a bare hex code.
+// What a remote node answered when it would not do what we asked, in words a person can act on. The node's own
+// "not an administrator" answer says which address it did not know: this device's.
+function remoteWaiting(box) {
+  const note = state.remoteNote && state.remoteNote.from === state.target ? state.remoteNote.text : "";
+  if (!note) { box.append("Waiting for a reply… (you must be an administrator of the node)"); return; }
+  if (/not an administrator/i.test(note)) {
+    box.append(el("p", { textContent: "This device is not on the node's administrator list, so the node will not take orders from it." }),
+      el("p", { className: "muted", textContent: "Add this address under Administrators at the node itself (over USB or Bluetooth), or ask someone who is already an administrator to do it. A device is known by its own address, not by the account's." }),
+      el("p", { className: "mono", style: "user-select:all;overflow-wrap:anywhere", textContent: state.me || "", translate: false }));
+  } else box.append(el("p", { textContent: note, translate: false }));
+}
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 // A message from another device of the same account arrives from the account address, which no node answers to.
 const ownAccount = a => { try { return !!a && acct.p?.person === a; } catch { return false; } };
@@ -1937,6 +1956,30 @@ function mentionHandle(name) {
   const n = String(name).trim().replace(/^~/, "");
   return /\s/.test(n) ? "@[" + n + "] " : "@" + n + " ";
 }
+// Message text with tappable links: http(s):// and www. open in a new tab, maarse:// opens the page in Pages.
+// Text is only ever added as text nodes, so nothing a sender writes can become markup.
+const MESSAGE_LINK = /\b(?:https?:\/\/|www\.|maarse:\/\/[0-9a-f]{32}(?:\/|\b))[^\s<>"]*/gi;
+function linkify(text, into) {
+  const out = into || document.createDocumentFragment();
+  let at = 0;
+  for (const m of String(text).matchAll(MESSAGE_LINK)) {
+    let shown = m[0];
+    while (shown.length && ".,;:!?)]}'”»".includes(shown[shown.length - 1])) shown = shown.slice(0, -1);
+    if (shown.length < 5) continue;
+    out.append(text.slice(at, m.index));
+    if (/^maarse:\/\//i.test(shown)) {
+      const a = el("a", { href: "#", textContent: shown, title: "Open this page", className: "msg-link" });
+      a.onclick = e => { e.preventDefault(); openPage(shown); };
+      out.append(a);
+    } else {
+      out.append(el("a", { href: /^www\./i.test(shown) ? "https://" + shown : shown, textContent: shown, target: "_blank", rel: "noopener noreferrer nofollow", className: "msg-link", title: "Open in a new tab" }));
+    }
+    at = m.index + shown.length;
+  }
+  out.append(text.slice(at));
+  return out;
+}
+
 // A MeshCore channel message is written "Name: text"; the sender, or null.
 function mcSender(text) {
   const i = String(text).indexOf(": ");
@@ -2243,7 +2286,7 @@ function renderChatInner() {
       const l = document.createElement("a"); l.href = m.url; l.download = m.name || "file"; l.textContent = "⬇ " + (m.name || "file");
       d.appendChild(l);
     }
-    if (m.text) { const t = document.createElement("div"); t.textContent = m.text; t.setAttribute("translate", "no"); d.appendChild(t); }
+    if (m.text) { const t = document.createElement("div"); linkify(m.text, t); t.setAttribute("translate", "no"); d.appendChild(t); }
     if (m.progress !== undefined && m.progress < 1) {
       const p = document.createElement("div"); p.className = "progress";
       const bar = document.createElement("div"); bar.style.width = Math.round(m.progress * 100) + "%";
@@ -2398,7 +2441,8 @@ function onEvent(ev) {
       const m = state.pending.get(ev.req);
       if (m) {
         state.pending.delete(ev.req);
-        if (m.kind === "dm") { m.status = "sent"; state.byMsgId.set(ev.msgId, m); } else m.status = "sent";
+        m.req = ev.req; m.sentAt = Date.now();
+        if (m.kind === "dm") { m.status = "sent"; m.msgId = ev.msgId; state.byMsgId.set(ev.msgId, m); } else m.status = "sent";
         renderChat();
       }
       break;
@@ -2461,11 +2505,12 @@ function onEvent(ev) {
       if (i.type === "sweepRecState") { xpRecState(ev.from, i); break; }
       if (crawlOnReply(ev.from, i)) break;
       if (ev.from !== state.target) break;
+      if (i.type === "stats" || i.type === "radio") state.remoteNote = null;
       if (i.type === "stats") state.remoteStats = state.remoteStats.concat(i.items);
       else if (i.type === "radio") { state.remoteRadio = i.cfg; rtReply(ev.from, i.cfg); }
       else if (i.type === "neighbors") state.remoteNeighbors = i.items;
       else if (i.type === "blePin") { state.remoteBle = { from: ev.from, own: i.own }; log(`${label(ev.from)}: ${i.own ? "Bluetooth code saved" : "The node still has the factory Bluetooth code"}`); }
-      else if (i.type === "error") log(`${label(ev.from)}: ${i.text}`);
+      else if (i.type === "error") { state.remoteNote = { from: ev.from, text: i.text }; log(`${label(ev.from)}: ${i.text}`); }
       else if (i.type === "ota" && ev.from === ota.target) { otaOnState(i); break; }
       renderChat();
       break;
@@ -2776,6 +2821,46 @@ function wdPosition(radio, device, useDevice, now) {
 // Whether what a node answers counts: not one of our own, and not one that moves.
 const wdCounts = (addr, moving, own) => !moving && !own.has(addr);
 
+// The trip on the map, the rules of CarMap.cells and Mapping.addTrack in the Android app.
+// A cell's centre: the inverse of wdCell.
+function wdCellCentre(c, radius) {
+  const x = radius * Math.sqrt(3) * (c.q + c.r / 2), y = radius * 1.5 * c.r;
+  return { lat: y / 110570, lon: x / (111320 * Math.cos((c.band + 0.5) * Math.PI / 180)) };
+}
+// Spots gathered into hexagons; the best signal in each. A silent spot (snr null) loses to any answer.
+function wdCells(spots, radius) {
+  const best = new Map();
+  for (const s of spots) {
+    const c = wdCell(s.lat, s.lon, radius), key = c.band + ":" + c.q + ":" + c.r, v = s.snr === null ? -Infinity : s.snr;
+    const old = best.get(key);
+    if (!old || v > old.v) best.set(key, { c, v });
+  }
+  return [...best.values()].map(({ c, v }) => ({ ...wdCellCentre(c, radius), snr: v === -Infinity ? null : v }));
+}
+// Strong from 0 dB up, medium down to -10 dB, then weak; silent when nothing answered.
+const wdQuality = snr => snr === null ? "silent" : snr >= 0 ? "strong" : snr >= -10 ? "medium" : "weak";
+// The route grows by one position when we have moved 15 m.
+function wdTrack(at) {
+  if (!at) return;
+  const last = wd.trail[wd.trail.length - 1], step = last ? wdMetres({ lat: last[1], lon: last[0] }, at) : 0;
+  if (last && step < 15) return;
+  wd.trail.push([at.lon, at.lat]); wd.dist += step;
+}
+// Direction of travel in degrees from north, from the last stretch of the route; null when standing still.
+function wdBearing() {
+  const n = wd.trail.length; if (n < 2) return null;
+  const [lo1, la1] = wd.trail[n - 2], [lo2, la2] = wd.trail[n - 1], r = Math.PI / 180;
+  const y = Math.sin((lo2 - lo1) * r) * Math.cos(la2 * r), x = Math.cos(la1 * r) * Math.sin(la2 * r) - Math.sin(la1 * r) * Math.cos(la2 * r) * Math.cos((lo2 - lo1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+// "12.4 km · 0:41 · 38 cells · 3 repeaters"; empty before the first trip.
+function wdTripLine() {
+  if (!wd.startedAt) return "";
+  const min = Math.floor((Date.now() - wd.startedAt) / 60000);
+  return [(wd.dist / 1000).toFixed(1) + " km", wd.active ? Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0") : "",
+    plural(wdCells(wd.spots, 150).length, "cell"), plural(wd.heard.size, "repeater")].filter(Boolean).join(" · ");
+}
+
 // A single scan without an answer may just be a lost packet. Silence is believed from the second in a row, and then
 // both places are silent; every further one is silent at once. missed() gives the places to save now.
 function wdSilence() {
@@ -2962,6 +3047,8 @@ const wd = {
   radio: null, board: null, boardAsked: 0, gps: null,   // what the radio said on this connection
   asked: null, silence: wdSilence(), alias: "", moving: new Set(), scanRadio: null, noRadio: false, timer: null, uploader: null, wake: null, chain: Promise.resolve(),
   upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
+  // The trip as seen on the map: the route, the places where something answered (snr) or nothing did (snr null), and when it began.
+  trail: [], spots: [], dist: 0, startedAt: 0, heard: new Set(),
 };
 const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
 // Through the program on this computer, whose radio is where we are: only answers to scans count, as scans travel by
@@ -3061,6 +3148,7 @@ async function wdTick() {
       if (wd.board === null && wd.boardAsked < 3) { wd.boardAsked++; await transport?.send(Cmd.otaStatus()); }
       await transport?.send(Cmd.getNeighbors());
     }
+    wdTrack(wdHere());
     await wdScan();
     if (devGpsOn() && navigator.geolocation && !(devGps.pos && Date.now() - devGps.pos.at < WD.ASK_EVERY_MS))
       navigator.geolocation.getCurrentPosition(devGpsFix, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 });
@@ -3071,6 +3159,8 @@ async function wdTick() {
 // Saves one measurement, unless the trip already has enough of this node (or of silence) here. True when saved.
 async function wdSave(at, t, node, snr, rssi, snrUp) {
   // Through a program, only the radio that sent the scan is known.
+  wd.spots.push({ lat: at.lat, lon: at.lon, snr: node ? snr : null });
+  if (node) wd.heard.add(node);
   const direct = wdRadioNode();
   const point = wdPoint({ id: wdNewId(), trip: wd.trip, t, at, node, snr, rssi, snrUp,
     radio: (direct ? wd.radio : null) || wd.scanRadio, equipment: store.get("wd-equipment", null), board: direct ? wd.board : null });
@@ -3170,7 +3260,7 @@ async function wdStartPressed() {
   if (wd.active) return;
   if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
   Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, silence: wdSilence(),
-    alias: wdNewId(), moving: new Set(), noRadio: false, shareMessage: "" });
+    alias: wdNewId(), moving: new Set(), noRadio: false, shareMessage: "", trail: [], spots: [], dist: 0, startedAt: Date.now(), heard: new Set() });
   store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
   devGpsApply();
   wdWake();
@@ -3326,12 +3416,131 @@ function renderWarDriving(box) {
     row(button("wd-delete", "Delete my data", () => { wdDeletePressed(); }, "danger")),
     note("wd-share-message"));
 
-  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", trip, equipment, radio, sharing);
+  const tripMap = el("div", { className: "wdmap", id: "wd-map-card" }, el("div", { className: "wdm", id: "wd-mgl" }), el("div", { className: "wdnone", id: "wd-none", textContent: "Your route and the cells you have covered show here once you start a trip." }), el("div", { className: "wdbar", id: "wd-bar" }));
+  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", tripMap, trip, equipment, radio, sharing);
   page.id = "wd-page";
+  wdMapStart();
   if (devGpsOn()) devGpsApply();
   wdRefresh();
   wdCount();
   wdAsk();
+}
+
+// ---- The trip map: the route, the cells (hexagons) and where we are, on the same map as the Map tab.
+const WD_MAP = { map: null, marker: null, arrow: null, radius: 0, starting: false, theme: null };
+const wdColours = () => ({ strong: cssVar("--accent"), weak: "#a25cff", silent: cssVar("--muted") });
+function wdHexFeatures(radius) {
+  const feats = [], k = 0.94;
+  for (const c of wdCells(wd.spots, radius)) {
+    const band = Math.floor(c.lat), mx = 111320 * Math.cos((band + 0.5) * Math.PI / 180), ring = [];
+    for (let i = 0; i <= 6; i++) { const a = Math.PI / 3 * (i % 6) + Math.PI / 6; ring.push([c.lon + radius * k * Math.cos(a) / mx, c.lat + radius * k * Math.sin(a) / 110570]); }
+    feats.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { q: wdQuality(c.snr), snr: c.snr == null || c.snr <= -1e9 ? null : Math.round(c.snr) } });
+  }
+  return { type: "FeatureCollection", features: feats };
+}
+// A cell is about 14 px on screen, in one of a few fixed sizes (25 m up to 6.4 km) so cells do not regroup at every step
+// of a zoom: the same ladder as CarMap.cellRadius in the app and the car.
+function wdRadius(map) {
+  const mpp = 156543.03 * Math.cos(map.getCenter().lat * Math.PI / 180) / 2 ** map.getZoom();
+  return [25, 50, 100, 200, 400, 800, 1600, 3200, 6400].find(r => r >= mpp * 14) || 6400;
+}
+async function wdMapStart() {
+  const old = WD_MAP.map;
+  if (old && old.getContainer().isConnected) return;
+  if (old) { try { old.remove(); } catch {} WD_MAP.map = null; WD_MAP.marker = null; }
+  if (WD_MAP.starting) return;
+  WD_MAP.starting = true;
+  try {
+    await mapLoadLibs();
+    const box = $("wd-mgl"); if (!box) return;
+    const src = mapWanted(), dark = mapDark();
+    let style;
+    if (src === "none") style = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": cssVar("--raised") } }] };
+    else {
+      if (src === "local" && !MAPG.proto) maplibregl.addProtocol("pmtiles", (MAPG.proto = new pmtiles.Protocol()).tile);
+      style = await mapStyle(dark, src);
+    }
+    const map = new maplibregl.Map({ container: box, style, center: [10.4, 56.1], zoom: 6, minZoom: 3, maxZoom: 17, attributionControl: false, dragRotate: false, pitchWithRotate: false });
+    map.touchZoomRotate.disableRotation();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-left");
+    map.on("style.load", () => wdMapLayers(map));
+    map.on("zoomend", () => { if (wdRadius(map) !== WD_MAP.radius) wdMapUpdate(); });
+    map.on("dragstart", () => { WD_MAP.free = true; });
+    WD_MAP.map = map; WD_MAP.free = false; WD_MAP.fitted = false;
+  } catch (e) { console.warn("war driving map:", e); WD_MAP.map = null; }
+  WD_MAP.starting = false;
+}
+function wdMapLayers(map) {
+  const c = wdColours();
+  map.addSource("wd-cells", { type: "geojson", data: wdHexFeatures(25) });
+  map.addSource("wd-trail", { type: "geojson", data: { type: "Feature", geometry: { type: "LineString", coordinates: [] } } });
+  const q = v => ["==", ["get", "q"], v];
+  // See-through fills with a thin edge, so roads and names stay readable; strength is the colour, the fill and the edge.
+  const cell = (id, qv, col, fill, edge) => {
+    map.addLayer({ id, type: "fill", source: "wd-cells", filter: q(qv), paint: { "fill-color": col, "fill-opacity": fill } });
+    map.addLayer({ id: id + "-edge", type: "line", source: "wd-cells", filter: q(qv), paint: { "line-color": col, "line-width": 1, "line-opacity": edge } });
+  };
+  cell("wd-strong", "strong", c.strong, .38, .85);
+  cell("wd-medium", "medium", c.strong, .18, .6);
+  cell("wd-weak", "weak", c.weak, .34, .85);
+  map.addLayer({ id: "wd-silent", type: "line", source: "wd-cells", filter: q("silent"), paint: { "line-color": c.silent, "line-width": 1, "line-opacity": .8 } });
+  map.addLayer({ id: "wd-trail-bg", type: "line", source: "wd-trail", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--panel"), "line-width": 7, "line-opacity": .8 } });
+  map.addLayer({ id: "wd-trail", type: "line", source: "wd-trail", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": c.strong, "line-width": 3.5 } });
+  // Tap a cell to read its strength.
+  map.on("click", e => {
+    const f = map.queryRenderedFeatures(e.point, { layers: ["wd-strong", "wd-medium", "wd-weak", "wd-silent"].filter(l => map.getLayer(l)) })[0];
+    WD_MAP.picked = f ? f.properties : null;
+    wdMapUpdate();
+  });
+  wdMapLayerShow();
+  wdMapUpdate();
+}
+// The layers over the map can be switched off one by one, so the map underneath can be read.
+function wdMapLayerShow() {
+  const map = WD_MAP.map; if (!map || !map.getSource("wd-cells")) return;
+  const set = (ids, on) => ids.forEach(l => map.getLayer(l) && map.setLayoutProperty(l, "visibility", on ? "visible" : "none"));
+  set(["wd-strong", "wd-strong-edge", "wd-medium", "wd-medium-edge", "wd-weak", "wd-weak-edge", "wd-silent"], localStorage.wdCells !== "0");
+  set(["wd-trail-bg", "wd-trail"], localStorage.wdRoute !== "0");
+}
+function wdMapUpdate() {
+  const map = WD_MAP.map, bar = $("wd-bar");
+  if (!bar) return;
+  const line = wdTripLine(), none = !wd.startedAt;
+  $("wd-none").style.display = none ? "" : "none";
+  const pk = WD_MAP.picked, QN = { strong: "Strong", medium: "Medium", weak: "Weak", silent: "Silent" };
+  const sw = (key, label) => el("label", { className: "wdsw" }, Object.assign(el("input", { type: "checkbox" }), { checked: localStorage[key] !== "0", onchange: e => { localStorage[key] = e.target.checked ? "1" : "0"; wdMapLayerShow(); } }), label);
+  bar.replaceChildren(...(none ? [] : [el("b", { textContent: line })]),
+    ...(pk ? [el("b", { textContent: QN[pk.q] + (pk.snr == null ? " · nothing heard here" : " · " + (pk.snr > 0 ? "+" : "") + pk.snr + " dB") })] : []),
+    sw("wdCells", "Cells"), sw("wdRoute", "Route"),
+    ...[["strong", "Strong · 0 dB or more"], ["medium", "Medium · 0 to -10 dB"], ["weak", "Weak · below -10 dB"], ["silent", "Silent"]].map(([k, label]) => {
+      const i = el("i", { className: k }); if (k !== "silent") i.style.background = k === "weak" ? "#a25cff" : cssVar("--accent"); if (k === "medium") i.style.opacity = .5;
+      return el("span", {}, i, label);
+    }));
+  if (!map || !map.isStyleLoaded() || !map.getSource("wd-cells")) return;
+  WD_MAP.radius = wdRadius(map);
+  map.getSource("wd-cells").setData(wdHexFeatures(WD_MAP.radius));
+  map.getSource("wd-trail").setData({ type: "Feature", geometry: { type: "LineString", coordinates: wd.trail } });
+  const here = wd.trail[wd.trail.length - 1] || (wdHere() ? [wdHere().lon, wdHere().lat] : null);
+  if (here) {
+    if (!WD_MAP.marker) {
+      const a = el("div", { className: "wdcar" });
+      a.innerHTML = '<svg viewBox="-15 -15 30 30" class="wdcar"><circle r="14" fill="' + cssVar("--accent") + '" opacity=".18"/><path id="wd-arrow" d="M0-11L7 9 0 5-7 9z" fill="' + cssVar("--ink") + '"/></svg>';
+      WD_MAP.marker = new maplibregl.Marker({ element: a, rotationAlignment: "map" }).setLngLat(here).addTo(map);
+    }
+    WD_MAP.marker.setLngLat(here);
+    const b = wdBearing(); WD_MAP.marker.setRotation(b ?? 0);
+    const arrow = WD_MAP.marker.getElement().querySelector("#wd-arrow"); if (arrow) arrow.style.display = b === null && !wd.active ? "none" : "";
+    // Follows the car, like a navigation map, until the map is moved by hand; after the trip it shows all of the route.
+    if (wd.active && !WD_MAP.free) map.easeTo({ center: here, zoom: Math.max(map.getZoom(), 14), duration: 600 });
+    else if (!WD_MAP.fitted) { WD_MAP.fitted = true; map.jumpTo({ center: here, zoom: wd.trail.length > 1 ? 12 : 13 }); }
+  }
+  if (!wd.active && wd.trail.length > 1 && !WD_MAP.fittedTrip) {
+    WD_MAP.fittedTrip = true;
+    const bounds = new maplibregl.LngLatBounds(); for (const p of wd.trail) bounds.extend(p);
+    map.fitBounds(bounds, { padding: 40, maxZoom: 15, duration: 0 });
+  }
+  if (wd.active) WD_MAP.fittedTrip = false;
 }
 
 function wdRefresh() {
@@ -3369,6 +3578,7 @@ function wdRefresh() {
   set("wd-radio", r ? `${(r.freq / 1e6).toFixed(3)} MHz · SF${r.sf} · ${(r.bw / 1e3).toFixed(1)} kHz · ${r.power} dBm` : "");
   set("wd-repeaters", `${[...state.nodeInfo.values()].filter(wdFixed).length} repeaters and anchors known. Only they are counted.`);
   set("wd-share-message", wd.shareMessage);
+  wdMapUpdate();
 }
 
 // ---------- connection ----------
@@ -3899,7 +4109,7 @@ function renderStatus(box) {
   const have = !!items?.length;
   if (have) plainStatus(box, get, state.target ? "remote" : transport instanceof WsTransport ? "host" : "radio");
   if (!state.target) radioCard(box);
-  if (!have) { box.append(state.target ? "Waiting for a reply… (you must be an administrator of the node)" : "Fetching…"); return; }
+  if (!have) { if (state.target) remoteWaiting(box); else box.append("Fetching…"); return; }
   // Everything technical is folded away; the page is redrawn often, so what the person opened is remembered.
   const more = el("details", { open: !!state.statusDetails }, el("summary", { textContent: "Details" }));
   more.ontoggle = () => { state.statusDetails = more.open; };
@@ -3998,8 +4208,8 @@ function renderRadio(box) {
   }
   if (state.target) { rtBanner(box); renderBleCode(box); }
   const c = state.target ? state.remoteRadio : state.radio;
-  if (!c) { box.append(state.target ? "Waiting for a reply… (you must be an administrator of the node)"
-                                    : transport instanceof WsTransport ? "No radio is connected to this host yet: choose its port under Connected radios above."
+  if (!c) { if (state.target) { remoteWaiting(box); return; }
+            box.append(transport instanceof WsTransport ? "No radio is connected to this host yet: choose its port under Connected radios above."
                                     : "Waiting for the radio's settings…"); return; }
   const w = document.createElement("div");
   w.innerHTML = `<div class="warn"><b>Important:</b> all nodes in a network must use the same frequency, bandwidth, spreading factor
@@ -8720,7 +8930,7 @@ function renderChatTools() {
   const [kind, addr] = state.active.split(":");
   if (kind === "dm" && ownAccount(addr)) return;
   if (kind === "dm") {
-    const b = el("button", { textContent: isVerified(addr) ? "✓ Verified" : "Verify key" });
+    const b = el("button", { textContent: isVerified(addr) ? "✓ Confirmed" : "Is it really them?" });
     b.onclick = () => setView("verify");
     box.append(b);
     if (callSupported() && call.state === "idle") {
@@ -8745,7 +8955,7 @@ function renderSecurityView(box) {
   const title = t => { $("chat-title").textContent = t; $("chat-sub").textContent = ""; };
 
   if (v === "verify" && kind === "dm") {
-    title("Verify key: " + label(addr));
+    title("Is it really them?");
     $("chat-sub").textContent = addr;
     const theirs = contactKeys[addr];
     if (!state.meKey || !theirs) {
@@ -8757,15 +8967,15 @@ function renderSecurityView(box) {
       const grid = el("div", { className: "safety" });
       for (let i = 0; i < 60; i += 5) grid.append(el("span", { textContent: num.slice(i, i + 5) }));
       const ok = isVerified(addr);
-      const mark = el("button", { className: ok ? "" : "primary", textContent: ok ? "Remove verification" : "Mark as verified" });
+      const mark = el("button", { className: ok ? "" : "primary", textContent: ok ? "Undo" : "Yes, the numbers match" });
       mark.onclick = () => {
         if (ok) delete verified[addr]; else verified[addr] = theirs;
         store.set("verified", verified); renderSide(); renderChat();
       };
       wrap.append(
-        el("p", { className: "hint", textContent: "Compare the safety number with the contact's screen, face to face or over a channel you trust. If it is the same, there is no man in the middle." }),
+        el("p", { className: "hint", textContent: "Ask them to read out the numbers on their screen, in person or on a call where you know their voice. If they match yours, you are really talking to them and nobody is listening in." }),
         grid,
-        el("p", { textContent: ok ? "✓ Verified" : "Not verified" }),
+        el("p", { textContent: ok ? "✓ Confirmed" : "Not checked yet" }),
         el("div", { className: "row" }, mark),
         el("h3", { textContent: "Your QR code" }),
         el("p", { className: "hint", textContent: "The contact can paste the link into the Add field to get your key directly." }),
@@ -9369,17 +9579,25 @@ function renderMeshcoreChats(box) {
     star.onclick = () => mcAsk("favorite:" + node.key + ":" + (node.favorite ? 0 : 1), () => mcAsk("nodes"));
     $("chat-tools").append(star);
   }
-  const list = el("div");
+  const list = el("div", { className: "mc-list" });
   const messages = mcMessages();
   if (!messages.length) list.append(el("p", { className: "hint", textContent: "No messages yet. Say hello." }));
   messages.forEach((m, i) => {
-    if (m.timestamp && (i === 0 || mcDayName(messages[i - 1].timestamp) !== mcDayName(m.timestamp))) list.append(el("div", { className: "mc-day", textContent: mcDayName(m.timestamp) }));
-    const meta = mcMeta(o, m);
-    // In a channel, tap a message from someone else to mention them (@name).
+    if (m.timestamp && (i === 0 || mcDayName(messages[i - 1].timestamp) !== mcDayName(m.timestamp))) list.append(el("div", { className: "day", textContent: mcDayName(m.timestamp) }));
+    // The same bubble as a Må:rse message. In a channel the radio writes "Name: text": the name goes above the text,
+    // and tapping it mentions them (@name).
     const sender = !m.mine && o.kind !== "direct" ? mcSender(m.text) : null;
-    const bub = el("div", { className: "mc-bub" + (m.mine ? " mine" : "") }, el("div", { className: "b", textContent: m.text, translate: false }),
-      el("div", { className: "m" + (meta.ok ? " ok" : ""), textContent: meta.text }));
-    if (sender) { bub.style.cursor = "pointer"; bub.title = "Mention " + sender; bub.onclick = () => insertMention(text, sender); }
+    const body = sender ? m.text.slice(sender.length + 2) : m.text;
+    const meta = mcMeta(o, m);
+    const bub = el("div", { className: "msg mc" + (m.mine ? " mine" : "") });
+    if (sender) {
+      const who = el("a", { href: "#", textContent: sender, title: "Mention " + sender });
+      who.setAttribute("translate", "no");
+      who.onclick = e => { e.preventDefault(); insertMention(text, sender); };
+      bub.append(el("div", { className: "from" }, who));
+    }
+    const t = el("div"); linkify(body, t); t.setAttribute("translate", "no");
+    bub.append(t, el("div", { className: "meta" + (meta.ok ? " ok" : ""), textContent: meta.text }));
     list.append(bub);
   });
   const max = o.kind === "direct" ? 60 : 90;
@@ -10759,7 +10977,7 @@ function histMsg(ev) {
     const mime = dec.decode(ev.content.slice(5, 5 + ml)), name = dec.decode(ev.content.slice(5 + ml));
     m.text = `📎 ${name} (${Math.ceil(size / 1024)} KB${mime ? ", " + mime : ""}) – the file is not stored in the history`;
   } else m.text = dec.decode(ev.content);
-  if (ev.outgoing) { m.status = HIST_STATUS[ev.st] || "sent"; if (ev.msgId !== "0") state.byMsgId.set(ev.msgId, m); }
+  if (ev.outgoing) { m.status = HIST_STATUS[ev.st] || "sent"; if (ev.msgId !== "0") { m.msgId = ev.msgId; state.byMsgId.set(ev.msgId, m); } }
   else m.hops = ev.hops;
   return m;
 }
@@ -11550,8 +11768,16 @@ function chatDetailEl(key) {
     root.append(headBlock(initialOf(name), name, el("div", { className: "muted", textContent: reachText(addr) })));
     if (!nicknames[addr]) root.firstChild.append(dbtn("Give this contact a name", () => openNameDialog(addr)));
     else root.firstChild.append(dbtn("Rename", () => openNameDialog(addr), "ghost"));
+    // About them: what we know, in plain words (the same rows as the phone).
+    const history = conv("dm:" + addr), firstAt = history.find(m => m.ts)?.ts;
+    root.append(dsec("About", dgroup([
+      ["Type", nodeKindOf(addr)],
+      k.at ? ["Last heard", ago(k.at)] : null,
+      history.length ? ["Messages", plural(history.length, "message") + (firstAt ? " since " + new Date(firstAt).toLocaleDateString() : "")] : null,
+      k.position ? ["Shares", k.position.prec === 3 ? "Their exact position" : k.position.prec === 2 ? "Roughly where they are (about 1 km)" : "Roughly where they are (about 10 km)"] : null,
+    ].filter(Boolean))));
     const v = isVerified(addr);
-    root.append(dsec("Trust", dgroup([[v ? "Verified ✓" : "Not verified yet", ""]]), el("div", { className: "acts" }, dbtn(v ? "Show safety number" : "Verify key", () => setView("verify"), "", "Compare a safety number in person"))));
+    root.append(dsec("Trust", dgroup([[v ? "Confirmed ✓" : "Not checked yet", ""]]), el("div", { className: "acts" }, dbtn(v ? "Check it is really them" : "Is it really them?", () => setView("verify"), "", "Compare numbers in person or on a call"))));
     const tr = state.traces.find(t => t.dest === addr);
     const route = [routeChips(addr)];
     if (tr && tr.out?.length) route.push(el("div", { className: "muted", style: "font-size:12.5px", textContent: "Out " + snrText(Math.min(...tr.out)) + " · back " + (tr.back?.length ? snrText(Math.min(...tr.back)) : "–") }));
@@ -11609,7 +11835,7 @@ function nodeDetailEl(a) {
     ["Energy", k.telemetry ? ENERGY[k.telemetry.energy] || "–" : "–"],
     ["Uptime", k.telemetry ? fmt(k.telemetry.uptime, "time") : "–"],
     ["Position", k.position ? PRECISION[k.position.prec] : "not shared"],
-    ["Verified", isVerified(a) ? "yes ✓" : "no"]])));
+    ["Confirmed", isVerified(a) ? "yes ✓" : "no"]])));
   root.append(dsec("Address", el("div", { className: "mono", textContent: a }), el("div", { className: "acts" }, dbtn("Copy address", () => copyText(a)))));
   const mg = el("div", { className: "acts" });
   for (const [t, v] of [["Status and counters", "status"], ["Radio, role and regions", "radio"], ["Firmware", "firmware"]]) {
@@ -11810,6 +12036,7 @@ function paintMapList() {
     box.append(listRow({ glyph: initialOf(p.kind === "Me" ? t("You") : p.name), title: p.kind === "Me" ? t(p.name) : p.name, sub: p.kind === "Me" ? t(p.device ? "This device's position" : "Your shared position") : t(p.kind) + " · " + (p.hops == null ? "" : p.hops === 0 ? t("direct") : t(plural(p.hops, "hop"))),
       active: state.mapSel === p.id, onClick: () => { state.mapSel = p.id; mapFocus(p); paintMap(); paintMapList(); paintMapCard(); } }));
   }
+  if (!mapPoints().some(p => p.kind === "Person")) box.append(el("p", { className: "hint", textContent: "Friends show here when they share their position. Each friend chooses how exactly: precise, about 1 km (a circle) or about 10 km. Under Name and position you choose the same for yourself." }));
   const total = state.nodeInfo.size, drawn = mapPoints().filter(p => p.kind !== "Me").length;
   box.append(el("p", { className: "hint", textContent: pts.length ? (total > drawn ? (total - drawn === 1 ? "1 node has not shared a position and is not drawn." : `${total - drawn} nodes have not shared a position and are not drawn.`) : "") : (q ? "Nothing matches." : "No positions yet. Nodes appear here when they share a position in their announce (Settings › Name, position and sharing). MeshCore nodes are not drawn: their adverts carry no position here.") }));
 }
@@ -11822,7 +12049,10 @@ function paintMapCard() {
     el("div", { className: "grow" }, el("b", { textContent: p.kind === "Me" ? t(p.name) : p.name, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: p.device ? t("This device's position") : p.kind === "Me" ? "Your shared position (" + PRECISION[p.prec] + ")" : p.kind + " · " + reachText(p.id) })),
     (() => { const x = el("button", { className: "ghost icon", title: "Close", type: "button" }); x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>'; x.onclick = () => { state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); }; return x; })()));
   if (p.kind !== "Me") card.append(el("div", { className: "btnrow" }, dbtn("Message", () => messageNode({ net: "m", id: p.id, name: p.name }), "primary"), dbtn("Open", () => { openNode(p.id); })));
-  card.append(el("div", { className: "muted", style: "font-size:12px", textContent: PRECISION[p.prec] + " · " + p.lat.toFixed(p.prec === 3 ? 4 : 2) + ", " + p.lon.toFixed(p.prec === 3 ? 4 : 2) }));
+  // A friend chooses how exactly they share: say it in words, and show coordinates only for an exact position.
+  card.append(el("div", { className: "muted", style: "font-size:12px", textContent: p.kind === "Me" || p.prec === 3
+    ? PRECISION[p.prec] + " · " + p.lat.toFixed(p.prec === 3 ? 4 : 2) + ", " + p.lon.toFixed(p.prec === 3 ? 4 : 2)
+    : "Shares roughly where they are (" + PRECISION[p.prec].toLowerCase() + ")" }));
   slot.append(card);
 }
 // ---------- map: the real map of Denmark, drawn from the host's map file (docs/map.md) ----------

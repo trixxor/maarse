@@ -44,6 +44,8 @@ data class NodeEntry(
     val role: Int? = null,
     /** The announce claims this node is a device of a person (app-data field 0x08). */
     val person: Boolean = false,
+    /** How exactly the node shares its position: 1 about 10 km, 2 about 1 km, 3 precise; 0 unknown. */
+    val prec: Int = 0,
 )
 
 class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
@@ -73,6 +75,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         // Role and person claim of a node, from its announce.
         runCatching { db.execSQL("ALTER TABLE node ADD COLUMN role INTEGER") }
         runCatching { db.execSQL("ALTER TABLE node ADD COLUMN person INTEGER") }
+        runCatching { db.execSQL("ALTER TABLE node ADD COLUMN prec INTEGER") }
         // Pages belong on the Pages screen only; remove any that once
         // ended up in a chat as a file.
         runCatching { db.delete("msg", "mime = ?", arrayOf(Pages.PAGE_MIME)) }
@@ -153,7 +156,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         val v = ContentValues().apply {
             put("addr", n.addr); put("name", n.name); put("hops", n.hops); put("last_heard", n.lastHeard)
             put("mv", n.mv); put("usb", n.usb?.let { if (it) 1 else 0 }); put("lat", n.lat); put("lon", n.lon)
-            put("role", n.role); put("person", if (n.person) 1 else 0)
+            put("role", n.role); put("person", if (n.person) 1 else 0); put("prec", n.prec)
         }
         writableDatabase.insertWithOnConflict("node", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -165,7 +168,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
             while (c.moveToNext()) add(NodeEntry(
                 c.getString(0), c.getColumnIndexOrThrow("name").let { if (c.isNull(it)) null else c.getString(it) },
                 int("hops"), c.getLong(c.getColumnIndexOrThrow("last_heard")), int("mv"), int("usb")?.let { it != 0 }, dbl("lat"), dbl("lon"),
-                int("role"), (int("person") ?: 0) != 0,
+                int("role"), (int("person") ?: 0) != 0, int("prec") ?: 0,
             ))
         }
     }

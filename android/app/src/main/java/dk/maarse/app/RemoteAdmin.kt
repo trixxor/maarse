@@ -118,7 +118,11 @@ object RemoteAdmin {
                 blePin.value = inner.own
                 message.value = if (inner.own) "Bluetooth code saved" else "The node still has the factory Bluetooth code"
             }
-            is Ev.Error -> message.value = inner.text
+            is Ev.Error -> message.value =
+                // The node answers in English that it does not know us: say which address it did not know and what to do.
+                if (inner.text.contains("not an administrator", ignoreCase = true))
+                    tr("This device is not on the node's administrator list, so it will not take orders from it. Add this address under Administrators at the node itself (over USB or Bluetooth), or ask an administrator to do it: {0}", Node.me.value?.addr ?: Node.prefs.ownDevices?.me ?: "")
+                else inner.text
             else -> {}
         }
     }

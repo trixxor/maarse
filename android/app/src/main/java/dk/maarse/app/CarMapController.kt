@@ -141,6 +141,9 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
 
     fun spots() = if (canDrive()) History.spots.value else emptyList()
 
+    /** The coverage cells of the map: what has been heard, and the places of this trip where nothing answered. */
+    private fun cellSpots() = spots() + (if (canDrive()) Mapping.state.value.quiet else emptyList())
+
     // ---------- drawing ----------
 
     private fun density() = (surface?.dpi ?: 160) / 160f
@@ -180,6 +183,8 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
         Node.stats.value[85]?.let { first += " · " + tr("radio battery {0} %", it) }
         Node.stats.value[41]?.let { first += " · " + tr("airtime {0}", formatStat(41, it)) }
         val lines = mutableListOf(first)
+        // How far the trip has come: distance, time, cells and repeaters.
+        Mapping.state.value.let { t -> if (canDrive() && t.startedAt > 0) lines += Mapping.tripLine(t, CarMap.cells(cellSpots(), 150.0).size) }
         // Without a panel the summary has its place on the map.
         if (BuildConfig.CAR_NAVIGATION) lines += summary()
         CarMap.strongest(Node.neighbors.value)?.let { n ->
@@ -197,7 +202,9 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
         val spots = spots()
         val note = if (!canDrive()) tr("War driving needs radio")
         else if (spots.isEmpty()) tr("No war driving points yet") else ""
-        return CarMapRenderer.Scene(repeaters(), spots, car(), location?.takeIf { it.hasBearing() }?.bearing, selected, note, credit, status())
+        val trip = Mapping.state.value
+        return CarMapRenderer.Scene(repeaters(), cellSpots(), car(), location?.takeIf { it.hasBearing() }?.bearing, selected, note, credit, status(),
+            if (canDrive()) trip.track else emptyList())
     }
 
     private fun paint(canvas: Canvas, credit: String) {

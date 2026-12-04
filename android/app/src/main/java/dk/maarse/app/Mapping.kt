@@ -39,7 +39,22 @@ object Mapping {
         val radio: WarDrive.Radio? = null,
         /** The latest scan did not go out: there is no radio to ask with. */
         val noRadio: Boolean = false,
+        /** The route driven this trip, one position about every 15 m; stays after stopping until the next trip. */
+        val track: List<CarMap.Geo> = emptyList(),
+        /** Places of this trip where nothing answered (snr is [CarMap.SILENT]). */
+        val quiet: List<History.Spot> = emptyList(),
+        /** Metres along [track]. */
+        val distanceM: Double = 0.0,
     )
+
+    /** The state of the trip in one short line: distance, time, cells and repeaters. Empty before the first trip. */
+    fun tripLine(s: State, cells: Int, now: Long = System.currentTimeMillis()): String {
+        if (s.startedAt == 0L) return ""
+        val km = "%.1f km".format(s.distanceM / 1000)
+        val minutes = (now - s.startedAt).coerceAtLeast(0) / 60_000
+        val time = if (s.active) "${minutes / 60}:${"%02d".format(minutes % 60)}" else ""
+        return listOfNotNull(km, time.ifEmpty { null }, tr("{0} cells", cells), tr("{0} repeaters", s.heard.size)).joinToString(" · ")
+    }
 
     /** Whether a trip could start, and if not, what is missing. */
     enum class Start { OK, NO_RADIO, NO_SETUP, NO_LOCATION }
@@ -107,6 +122,7 @@ object Mapping {
             val now = SystemClock.elapsedRealtime()
             settle(now)
             val here = here()
+            here?.let { addTrack(it.at) }
             val last = asked
             // With the phone as node the scans are the only source, so they are on.
             if ((scanning(app) || !radioIsNode) && here != null && WarDrive.scanDue(last?.at?.at, last?.ms ?: 0, here.at, now) &&
@@ -134,7 +150,17 @@ object Mapping {
         val a = asked ?: return
         if (!a.sent || a.answered || now - a.ms < WarDrive.SILENT_AFTER_MS) return
         a.answered = true // settled: never counted twice
-        silence.missed(a).forEach { add(it.at, it.accM, it.time, node = null, snr = null, rssi = null, snrUp = null) }
+        silence.missed(a).forEach {
+            state.update { s -> s.copy(quiet = s.quiet + History.Spot(it.time, (it.at.at.lat * 1e6).toInt(), (it.at.at.lon * 1e6).toInt(), CarMap.SILENT)) }
+            add(it.at, it.accM, it.time, node = null, snr = null, rssi = null, snrUp = null)
+        }
+    }
+
+    /** Adds a place to the route once the position has moved 15 m. */
+    private fun addTrack(at: CarMap.Geo) = state.update { s ->
+        val last = s.track.lastOrNull()
+        val step = if (last == null) 0.0 else History.distanceM(last.lat, last.lon, at.lat, at.lon)
+        if (last != null && step < 15.0) s else s.copy(track = s.track + at, distanceM = s.distanceM + step)
     }
 
     /** The node says whether the scan went out (only then can a missing answer mean anything) and with what radio. */

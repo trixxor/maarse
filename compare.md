@@ -16,7 +16,7 @@ MIT · C++
 
 ### MeshCore
 
-Only repeaters forward. The first message is flooded, after that it goes along a learned path. Up to 64 hops, regions and remote control of repeaters.
+Only repeaters forward. The first message is flooded, after that it goes along a learned path. Up to 63 hops (32 or 21 with the longer path hashes of firmware 1.14 and later), regions and remote control of repeaters.
 
 Own licence · Python
 
@@ -89,7 +89,7 @@ yesworkspartlywith limitationsnodoes not exist
 #### Pros
 
 - Efficient routing: only repeaters send, and fixed paths save airtime.
-- Up to 64 hops; regions keep channels local.
+- Up to 63 hops in one route without special repeaters (32 or 21 with the longer path hashes); regions keep channels local.
 - Good tools for repeaters: remote control, neighbours, noise floor.
 - MIT licence and active development.
 

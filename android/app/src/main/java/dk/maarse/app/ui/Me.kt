@@ -685,6 +685,8 @@ fun Welcome(nav: Nav) {
 fun WelcomeAccount(nav: Nav) {
     val me by Node.me.collectAsState()
     val account by Node.person.collectAsState()
+    // The node takes a while to start the first time: show a splash, with nothing to press, until it answers.
+    if (me == null) { StartSplash(); return }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Your account", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Create your account, or link this phone to the one on your computer.",
@@ -712,6 +714,20 @@ fun WelcomeAccount(nav: Nav) {
             Text("You can do this later under Settings → Account and devices. MeshCore needs an account.",
                 Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** Shown while the node starts for the first time. No button: the next step opens by itself. */
+@Composable
+private fun StartSplash() {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Box(Modifier.size(88.dp).clip(RoundedCornerShape(22.dp)).background(Green), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_stat), null, Modifier.size(56.dp), tint = androidx.compose.ui.graphics.Color.White)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("Starting Må:rse…", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("This takes a moment the first time.", Modifier.padding(top = 6.dp, bottom = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(0.5f))
     }
 }
 
@@ -757,13 +773,14 @@ fun WelcomeShare(nav: Nav) {
 /** Last step of the first start: is there a radio? Yes opens the radio guide (over Bluetooth); not now goes to the chats. */
 @Composable
 fun WelcomeRadio(nav: Nav) {
+    val ctx = LocalContext.current
     var yes by remember { mutableStateOf(true) }
     var picking by remember { mutableStateOf(false) }
     var radio by remember { mutableStateOf(Node.prefs.bleName) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Do you have a Må:rse radio?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ModeCard(ModeChoice(Mode.BLE, Icons.Outlined.Router, "Yes, set it up now", "Recommended. Switch it on. The guide finds it over Bluetooth and sets it up in a few steps."), yes) { yes = true }
+        ModeCard(ModeChoice(Mode.BLE, Icons.Outlined.Router, "Yes, use it with this phone", "Recommended. The radio becomes this phone's antenna and the phone stays the node. Plug it in with a cable or choose it over Bluetooth."), yes) { yes = true }
         ModeCard(ModeChoice(Mode.PHONE, Icons.Outlined.Smartphone, "Not now", "Start with chats. You can set up a radio later under Mesh › Radios."), !yes) { yes = false }
         if (yes) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(radio?.let { "Radio: $it" } ?: "No radio chosen yet", Modifier.weight(1f))
@@ -772,14 +789,14 @@ fun WelcomeRadio(nav: Nav) {
         Button(
             onClick = {
                 if (yes) {
-                    // The guide talks to the radio as the node: connect to it over Bluetooth, then it opens (GuideRequest).
-                    Node.start(Mode.BLE)
-                    GuideRequest.pending = true
-                    nav.home(Tab.NETWORK)
-                } else nav.home()
+                    // The phone stays the node, so the radio is only its LoRa modem and has no role to choose here.
+                    // (A stand-alone repeater is set up under Settings, with "Through my radio only".)
+                    if (!ModemBridge.enabled(ctx)) { ModemBridge.configure(ctx, true); Node.restartHost() }
+                }
+                nav.home()
             },
             enabled = !yes || radio != null, modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) { Text(if (yes) "Continue" else "Open Må:rse") }
+        ) { Text(if (yes) "Use this radio" else "Open Må:rse") }
     }
     if (picking) BlePicker { addr, name ->
         picking = false

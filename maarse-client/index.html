@@ -13425,15 +13425,22 @@ function renderConnectPage(box) {
 function connectRadioCard() {
   if (!(transport instanceof WsTransport)) return null;
   if (!hs.data) { hsLoad().then(() => { if (state.view === "connect") renderChat(); }); return null; }
-  const ports = hs.data.ports || [];
+  // USB radios with the names their owners gave them (the host asks each free port for a moment).
+  if (!hs.radiosAt || Date.now() - hs.radiosAt > 10000) {
+    hs.radiosAt = Date.now();
+    const { base, headers } = hsBase();
+    fetch(`${base}/api/radios`, { cache: "no-store", headers }).then(r => r.ok ? r.json() : null).then(j => { hs.radios = j ? j.radios : null; if (state.view === "connect") renderChat(); }).catch(() => { hs.radios = null; });
+  }
+  const ports = hs.radios ? hs.radios.map(r => r.port) : (hs.data.ports || []);
+  const label = pt => { const r = (hs.radios || []).find(x => x.port === pt); return r && r.name ? `${r.name} (${pt})` : pt; };
   const lines = (hs.data.settings || "").split(/\r?\n/);
   const curLine = lines.find(l => /^\s*--serial\s/.test(l));
   const cur = curLine ? curLine.trim().replace(/^--serial\s+/, "") : "";
   const card = el("div", { className: "card" }, el("h4", { textContent: "Radio on this computer" }),
-    el("p", { className: "cardnote", textContent: cur ? `The radio on ${cur} is this computer's antenna. The computer stays the node.` : "A Må:rse radio plugged into this computer can be its antenna, so Må:rse also works where there is no internet. The computer stays the node." }));
+    el("p", { className: "cardnote", textContent: cur ? `${label(cur)} is this computer's antenna. The computer stays the node.` : "A Må:rse radio plugged into this computer can be its antenna, so Må:rse also works where there is no internet. The computer stays the node." }));
   const sel = el("select", { className: "wz-in" });
   sel.append(new Option(cur ? "Stop using a radio" : "Choose the radio's port", ""));
-  for (const pt of ports) sel.append(new Option(pt + (pt === cur ? " (in use)" : ""), pt));
+  for (const pt of ports) sel.append(new Option(label(pt) + (pt === cur ? " (in use)" : ""), pt));
   const msg = el("p", { className: "hint", textContent: hs.msg || "" });
   const go = dbtn(cur ? "Change" : "Use as antenna", async () => {
     if (!sel.value && !cur) return;
@@ -13441,7 +13448,7 @@ function connectRadioCard() {
     go.disabled = true;
     try { await hsPost("/api/settings", body); hsAfterRestart(); } catch (e) { msg.textContent = "Could not save that: " + e.message; go.disabled = false; }
   }, "primary");
-  card.append(el("div", { className: "btnrow" }, sel, go), msg, el("p", { className: "hint", textContent: "Not sure which port? Unplug the radio, look at the list, plug it in and look again." }));
+  card.append(el("div", { className: "btnrow" }, sel, go), msg, el("p", { className: "hint", textContent: "Each radio is listed by the name it was given. A radio that does not answer is shown by its port only." }));
   return card;
 }
 function renderNotifsPage(box) {

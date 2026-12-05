@@ -799,6 +799,77 @@ fn run_serial(port: Box<dyn serialport::SerialPort>, name: String, tx: &Sender<I
     run_modem(port, name, "usb-modem", tx);
 }
 
+// ---------- radios on USB (names for the settings page) ----------
+
+/// The name each connected modem reported, by link name (`serial COM7`).
+static RADIO_NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// Names read by a short probe of a free port, with the time (so the page can be reloaded without opening ports again).
+static PROBES: Mutex<Vec<(String, Option<String>, std::time::Instant)>> = Mutex::new(Vec::new());
+
+fn radio_name_set(link: &str, name: String) {
+    let mut v = RADIO_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    match v.iter_mut().find(|(l, _)| l == link) {
+        Some(e) => e.1 = name,
+        None => v.push((link.to_string(), name)),
+    }
+}
+
+/// Opens a free USB port for a moment and asks the radio for its name (the same command the clients use).
+/// `None`: nothing answered (not a Må:rse radio, or it is busy).
+fn probe_radio_name(port: &str) -> Option<String> {
+    let mut p = serialport::new(port, 115200).timeout(Duration::from_millis(100)).open().ok()?;
+    // The radio only talks to a port that is open (data terminal ready); RTS stays low so no board is reset.
+    let _ = p.write_data_terminal_ready(true);
+    let _ = p.write_request_to_send(false);
+    p.write_all(&maarse_core::companion::Command::GetName.encode()).ok()?;
+    let mut dec = FrameDecoder::new();
+    let mut buf = [0u8; 256];
+    let end = std::time::Instant::now() + Duration::from_millis(1200);
+    while std::time::Instant::now() < end {
+        if let Ok(n) = p.read(&mut buf) {
+            if n > 0 {
+                dec.push(&buf[..n]);
+                while let Some(f) = dec.next_frame() {
+                    if f.first() == Some(&0xa4) {
+                        return Some(String::from_utf8_lossy(&f[1..]).trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The USB serial ports with the name of the radio on each: from the live link when the host uses the port,
+/// otherwise from a short probe (cached for 15 s). Ports that are not USB are left out.
+pub fn radios_json() -> String {
+    let ports = serialport::available_ports().unwrap_or_default();
+    let used: Vec<String> = with_registry(|r| r.iter().filter(|l| l.kind == "usb-modem").map(|l| l.name.clone()).collect());
+    let mut out = Vec::new();
+    for p in ports {
+        if !matches!(p.port_type, serialport::SerialPortType::UsbPort(_)) { continue; }
+        let link = format!("serial {}", p.port_name);
+        let in_use = used.contains(&link);
+        let name = if in_use {
+            RADIO_NAMES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(l, _)| *l == link).map(|(_, n)| n.clone())
+        } else {
+            let cached = PROBES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(n, _, t)| *n == p.port_name && t.elapsed() < Duration::from_secs(15)).map(|(_, r, _)| r.clone());
+            match cached {
+                Some(r) => r,
+                None => {
+                    let r = probe_radio_name(&p.port_name);
+                    let mut c = PROBES.lock().unwrap_or_else(|e| e.into_inner());
+                    c.retain(|(n, _, _)| *n != p.port_name);
+                    c.push((p.port_name.clone(), r.clone(), std::time::Instant::now()));
+                    r
+                }
+            }
+        };
+        out.push(serde_json::json!({"port": p.port_name, "name": name, "in_use": in_use}));
+    }
+    serde_json::json!({"radios": out}).to_string()
+}
+
 /// This host's address, sent to a LoRa modem with the modem command so its
 /// display can show the ID in use (set once at startup).
 pub static HOST_ADDR: std::sync::OnceLock<[u8; 16]> = std::sync::OnceLock::new();
@@ -851,6 +922,9 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
         return;
     }
     let mut last_modem_cmd = std::time::Instant::now();
+    let link_name = name.clone();
+    // Ask for the radio's own name now, so the settings can show it (answered in modem mode).
+    let _ = port.write_all(&maarse_core::companion::Command::GetName.encode());
     register(id, &name, kind);
     crate::fwupdate::link_up(id, kind, &name, {
         let ctl = std::sync::Mutex::new(ctl_tx);
@@ -890,6 +964,9 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
                         let _ = tx.send(In::ModemFrame { link: id, frame: f.to_vec() });
                     } else if matches!(f.first(), Some(0x9a | 0x9b)) {
                         crate::fwupdate::on_frame(id, &f);
+                    } else if f.first() == Some(&0xa4) {
+                        // Event::Name: the name its owner gave the radio.
+                        radio_name_set(&link_name, String::from_utf8_lossy(&f[1..]).trim().to_string());
                     }
                 }
             }
@@ -912,6 +989,7 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
         if last_poll.elapsed() >= std::time::Duration::from_secs(10) {
             last_poll = std::time::Instant::now();
             use maarse_core::companion::Command;
+            let _ = port.write_all(&Command::GetName.encode());
             if port.write_all(&Command::GetStats.encode()).is_err() || port.write_all(&Command::GetRadio.encode()).is_err() {
                 break 'link;
             }

@@ -860,6 +860,10 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
                 reply(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "No such device")
             }
         }
+        ("GET", "/api/radios") => {
+            let body = crate::links::radios_json();
+            reply(&mut stream, "200 OK", "application/json; charset=utf-8", &body)
+        }
         ("GET", "/api/devices") => {
             let body = crate::links::devices_json();
             reply(&mut stream, "200 OK", "application/json; charset=utf-8", &body)

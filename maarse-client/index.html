@@ -6310,7 +6310,7 @@ function fsDraw() {
       wrap.append(el("h3", { textContent: "Do you have a Må:rse radio?" }), el("p", { className: "wz-sub", textContent: "A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet." }),
         opt("yes", "radio", transport instanceof WsTransport ? "Yes, use it with this computer" : "Yes, set it up now", transport instanceof WsTransport ? "Recommended. The radio becomes this computer's antenna and the computer stays the node. Plug it in; its port is chosen in the settings next." : "Plug it in or switch it on. The guide finds it and sets it up in a few steps.", "Recommended", "radio"),
         opt("no", "radio", "Not now", "Start with chats. You can set up a radio later under Mesh › Radios.", "", "chat"));
-      foot(btn("Back", () => fsGo(fsOrder()[fsOrder().indexOf("radioask") - 1]), true, "wz-btn"), btn("Continue", () => { if (FS.radio === "yes") { fsClose(); /* A host is the node: the radio is only its antenna, so no role to choose. */ if (transport instanceof WsTransport) setView("computer"); else wzOpen(); } else fsGo("ready"); }));
+      foot(btn("Back", () => fsGo(fsOrder()[fsOrder().indexOf("radioask") - 1]), true, "wz-btn"), btn("Continue", () => { if (FS.radio === "yes") { fsClose(); /* A host is the node: the radio is only its antenna, so no role to choose. */ if (transport instanceof WsTransport) setView("connect"); else wzOpen(); } else fsGo("ready"); }));
       break;
     }
     case "share": {
@@ -13418,7 +13418,31 @@ function renderConnectPage(box) {
   const dis = dbtn("Disconnect", () => $("btn-disconnect").click(), "danger"); dis.disabled = !on; btns.append(dis);
   cur.append(btns);
   const other = el("div", { className: "card" }, el("h4", { textContent: "Another maarse-host" }), el("p", { className: "cardnote", textContent: "Follow a maarse-host on your network (Wi-Fi or VPN) with its address and access key." }), el("div", { className: "btnrow" }, dbtn("Address and access key…", () => setView("remote"))));
-  setPage(box, "How this computer connects", "A radio over USB or Bluetooth needs Chrome or Edge", cur, other);
+  setPage(box, "How this computer connects", "A radio over USB or Bluetooth needs Chrome or Edge", cur, connectRadioCard(), other);
+}
+// The host's own radio: a Må:rse radio on this computer's USB port is the host's LoRa modem (its antenna). The computer stays
+// the node, so there is no role to choose here. Saved as --serial in settings.txt; the host restarts.
+function connectRadioCard() {
+  if (!(transport instanceof WsTransport)) return null;
+  if (!hs.data) { hsLoad().then(() => { if (state.view === "connect") renderChat(); }); return null; }
+  const ports = hs.data.ports || [];
+  const lines = (hs.data.settings || "").split(/\r?\n/);
+  const curLine = lines.find(l => /^\s*--serial\s/.test(l));
+  const cur = curLine ? curLine.trim().replace(/^--serial\s+/, "") : "";
+  const card = el("div", { className: "card" }, el("h4", { textContent: "Radio on this computer" }),
+    el("p", { className: "cardnote", textContent: cur ? `The radio on ${cur} is this computer's antenna. The computer stays the node.` : "A Må:rse radio plugged into this computer can be its antenna, so Må:rse also works where there is no internet. The computer stays the node." }));
+  const sel = el("select", { className: "wz-in" });
+  sel.append(new Option(cur ? "Stop using a radio" : "Choose the radio's port", ""));
+  for (const pt of ports) sel.append(new Option(pt + (pt === cur ? " (in use)" : ""), pt));
+  const msg = el("p", { className: "hint", textContent: hs.msg || "" });
+  const go = dbtn(cur ? "Change" : "Use as antenna", async () => {
+    if (!sel.value && !cur) return;
+    const body = lines.filter(l => !/^\s*--serial(\s|$)/.test(l) && l.trim() !== "").join("\n") + (sel.value ? `\n--serial ${sel.value}` : "") + "\n";
+    go.disabled = true;
+    try { await hsPost("/api/settings", body); hsAfterRestart(); } catch (e) { msg.textContent = "Could not save that: " + e.message; go.disabled = false; }
+  }, "primary");
+  card.append(el("div", { className: "btnrow" }, sel, go), msg, el("p", { className: "hint", textContent: "Not sure which port? Unplug the radio, look at the list, plug it in and look again." }));
+  return card;
 }
 function renderNotifsPage(box) {
   const w = setPage(box, "Notifications and sounds", "Each kind of message has its own tone");

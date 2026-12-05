@@ -284,6 +284,7 @@
       <section><h2>Directory operations</h2><div class="tablewrap" id="dht-ops"></div></section>
       <section><h2>Backbone nodes known</h2><div class="tablewrap" id="dht-table"></div></section>
     </div>
+    <section><h2>Announce</h2><p class="help">This server announces itself every few hours and whenever a link comes up. Force a fresh announce now on every link, for example to test whether it reaches a repeater and the radio network. The far ends may take a minute to pass it on.</p><p><button id="announce-now" class="sm">Announce now</button> <span id="announce-msg" class="msg"></span></p></section>
     <section><h2>This server offers</h2><div class="tiles" id="my-caps"></div></section>
     <section><h2>Backbone servers and what they offer</h2><p class="help">Every server and public host in the directory, with what it announced: post office (keeps mail for others) and room left, relay for hosts behind NAT, radio, regions and version. Asked every 30 minutes; "?" = not answered yet or an older version (treated as post office and relay).</p><div class="tablewrap" id="caps-table"></div></section>
     <section><h2>Directly connected</h2><p class="help">Backbone links up now and what the far end said in its link hello.</p><div class="tablewrap" id="linkcaps-table"></div></section>
@@ -970,6 +971,15 @@ async function pollGuard() {
   if (page === "conns") { try { G = await get("/api/guard"); renderConns(); } catch {} loadMeshcore(); }
   setTimeout(pollGuard, 3000);
 }
+document.addEventListener("click", async e => {
+  if (e.target.id !== "announce-now") return;
+  const msg = $("announce-msg"); e.target.disabled = true;
+  try {
+    const r = await fetch("/api/announce", { method: "POST", credentials: "same-origin" });
+    msg.className = r.ok ? "msg good" : "msg bad"; msg.textContent = await r.text();
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+  setTimeout(() => { e.target.disabled = false; }, 3000);
+});
 async function guardOp(body) {
   const msg = $("conn-msg");
   try {

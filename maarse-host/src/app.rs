@@ -140,6 +140,8 @@ pub enum In {
         caps: crate::dht::Caps,
     },
     ObservationReport(Vec<u8>),
+    /// The server dashboard's "Announce now": send a fresh announce on every link.
+    AnnounceNow,
     /// A DHT node's capabilities (answer to `Req::Caps`).
     DhtCaps {
         id: maarse_core::Address,

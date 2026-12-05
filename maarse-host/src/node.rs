@@ -1046,6 +1046,10 @@ impl Node {
                 }
             }
             In::ObservationReport(report) => self.observers.receive(&self.identity, &report, &self.known),
+            In::AnnounceNow => {
+                self.announce();
+                self.broadcast_log("Announce sent (asked for in the dashboard)".to_string());
+            }
             In::Packet { data, snr, link, open_channel } => {
                 // Blocked nodes (guard.rs): nothing to, from or about them.
                 if let Ok((h, _)) = Header::decode(&data)

@@ -180,7 +180,7 @@ fn handle(mut stream: TcpStream, token: &str, data_dir: &Path, tx: Sender<In>) {
             let _ = stream.set_read_timeout(Some(HTTP_TIMEOUT));
             return crate::meshcore_access::session(UpgradeStream { socket: stream, prefix: Cursor::new(request) }, data_dir);
         }
-        return server_http(stream, request, end, data_dir);
+        return server_http(stream, request, end, data_dir, &tx);
     }
     if upgrade {
         if path != "/ws" {
@@ -339,7 +339,7 @@ fn request_body<'a>(stream: &mut TcpStream, request: &'a mut Vec<u8>, head_end: 
     Ok(&request[head_end..end])
 }
 
-fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_dir: &Path) {
+fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_dir: &Path, node_tx: &Sender<In>) {
     let head = String::from_utf8_lossy(&req[..head_end]).into_owned();
     let mut words = head.split_whitespace();
     let method = words.next().unwrap_or("GET").to_string();
@@ -501,6 +501,16 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
                 }
                 Err(e) => send(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", "", e.as_bytes()),
             }
+        }
+        // Force a fresh announce on every link (the dashboard's Backbone tab), e.g. after a change or to test reach.
+        ("POST", "/api/announce") => {
+            let host = header(&head, "host").unwrap_or("");
+            if header(&head, "origin").is_some_and(|o| o != format!("http://{host}") && o != format!("https://{host}")) {
+                return send(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", "", b"wrong origin");
+            }
+            let _ = node_tx.send(In::AnnounceNow);
+            crate::debug::push("admin", serde_json::json!({"op": "announce now", "ip": ip.to_string()}));
+            send(&mut stream, "200 OK", "text/plain; charset=utf-8", "", b"Announce sent on every link")
         }
         ("GET", "/api/guard") => {
             let devices: serde_json::Value = serde_json::from_str(&crate::links::devices_json()).unwrap_or_default();
@@ -1160,7 +1170,8 @@ mod tests {
         });
         let (mut stream, _) = listener.accept().unwrap();
         let (request, head_end) = read_head(&mut stream, Instant::now() + HTTP_TIMEOUT).unwrap();
-        server_http(stream, request, head_end, dir);
+        let (tx, _rx) = std::sync::mpsc::channel();
+        server_http(stream, request, head_end, dir, &tx);
         client.join().unwrap()
     }
 

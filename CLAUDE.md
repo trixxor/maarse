@@ -60,6 +60,14 @@ build, including a public one. Never remove or hide messaging to satisfy a
 store rule or to simplify; if a rule stands in the way, say so and let the
 user decide.
 
+## Setup flows: who is the node
+
+Before you change or add a setup guide, a connection mode, a role choice or any
+first-start step, read [docs/concepts/who-is-the-node.md](docs/concepts/who-is-the-node.md).
+When the phone or computer is the node, the radio is only its modem and has no
+role to choose. No step may switch the mode as a side effect. Check Android and
+the PC client together.
+
 ## Documentation updates
 
 Apply the [documentation synchronization rule in AGENTS.md](AGENTS.md) whenever changing behavior, defaults, deployment, security, protocols or compatibility.

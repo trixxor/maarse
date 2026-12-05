@@ -5,6 +5,7 @@
 | Topic | Page | Status |
 | --- | --- | --- |
 | Finding a route, per-hop acknowledgement, repair, roles, priorities | [Routing](routing.md) | `simulated`, `bench-tested` on two boards; not field-tested |
+| Who is the node: host or radio, and which roles and setup steps fit each | [Who is the node?](who-is-the-node.md) | explanation; read before changing setup flows |
 | Messages that wait for you, and messages that get carried | [Post offices and carry](post-offices-and-carry.md) | host post office `tested (automated)`; carry `simulated` |
 | Addresses, keys, sealed messages, ratchet, channels | [Identity and keys](identity-and-keys.md) | `released`; **not externally reviewed** |
 | Why every node uses the same radio settings | [Decision 0003](../decisions/0003-one-radio-setting.md) | decision |

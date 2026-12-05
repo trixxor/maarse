@@ -21,12 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dk.maarse.app.Node
+import dk.maarse.app.tr
 import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * Share pages: the page files of this phone's own host. Only a node that passes traffic on for others
- * (repeater, relay or anchor) shares them; a client does not. Same page as Settings > Share pages on the PC client.
+ * Your pages: the page files of this phone's own host. Only a node that passes traffic on for others
+ * (repeater, relay or anchor) shares them; a client does not. Same page as Settings > Your pages on the PC client.
  */
 @Composable
 fun SharePagesPage() {
@@ -37,10 +38,24 @@ fun SharePagesPage() {
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<String?>(null) }
     var newName by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var note by remember { mutableStateOf("") }
+    fun report(r: dk.maarse.app.PagesImport.Result) {
+        note = (if (r.copied > 0) tr("{0} files added.", r.copied) + " " else "") + r.skipped.take(3).joinToString("; ") { tr(it) }
+        reload++
+    }
+    val pickFiles = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Thread { val r = dk.maarse.app.PagesImport.importFiles(ctx, uris); Node.post { report(r) } }.start()
+    }
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) Thread { val r = dk.maarse.app.PagesImport.importTree(ctx, tree); Node.post { report(r) } }.start()
+    }
     LaunchedEffect(reload) {
+        // Files a computer put in the USB folder come in first.
+        Thread { val r = dk.maarse.app.PagesImport.syncInbox(ctx); if (r.copied > 0) Node.post { note = tr("{0} files added.", r.copied) } }.start()
         Node.hostCall("GET", "/api/pages/status") { code, body ->
             if (code == 200) runCatching { JSONObject(body).let { status = it.optString("state"); index = it.optBoolean("index") } }
-            else err = "Could not read the pages: $body"
+            else { err = ""; files = dk.maarse.app.PagesImport.listFiles(ctx) }
         }
         Node.hostCall("GET", "/api/pages/files") { code, body ->
             if (code == 200) runCatching {
@@ -62,6 +77,13 @@ fun SharePagesPage() {
                 }, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             }
         }
+        GroupTitle("Add files")
+        Group {
+            GroupRow("Import files", "Pages (.mu) and pictures from this phone") { pickFiles.launch(arrayOf("*/*")) }
+            GroupRow("Import a folder", "A whole folder, with its picture folders", last = true) { pickFolder.launch(null) }
+        }
+        dk.maarse.app.PagesImport.inbox(ctx)?.let { Hint(tr("From a computer: connect the phone with a USB cable and put files in the folder {0}. They are added when you open this page and when the app starts.", "Android/data/dk.maarse.app/files/pages")) }
+        if (note.isNotEmpty()) Hint(note)
         GroupTitle("New page")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(newName, { newName = it }, Modifier.weight(1f), singleLine = true, label = { Text("e.g. index.mu") })

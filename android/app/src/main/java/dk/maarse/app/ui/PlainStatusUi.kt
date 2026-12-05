@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dk.maarse.app.Battery
+import dk.maarse.app.tr
 import dk.maarse.app.StatusSource
 import dk.maarse.app.batteryOf
 import dk.maarse.app.plainRows
@@ -27,7 +28,7 @@ internal fun BatteryCard(s: Map<Int, Int>, source: StatusSource) {
             is Battery.Read -> {
                 val low = (battery.percent ?: 100) < 20 && !battery.external
                 Text(
-                    listOfNotNull(battery.percent?.let { "$it %" }, "%.2f V".format(battery.mv / 1000.0), if (battery.external) "charging or on USB power" else null).joinToString("  ·  "),
+                    listOfNotNull(battery.percent?.let { "$it %" }, "%.2f V".format(battery.mv / 1000.0), if (battery.external) tr("charging or on USB power") else null).joinToString("  ·  "),
                     style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 )
                 LinearProgressIndicator(

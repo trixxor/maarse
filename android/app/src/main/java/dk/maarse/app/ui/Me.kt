@@ -48,7 +48,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -84,6 +83,7 @@ import dk.maarse.app.Mode
 import dk.maarse.app.Pairing
 import dk.maarse.app.ModemBridge
 import dk.maarse.app.Node
+import dk.maarse.app.UsbRadio
 import dk.maarse.app.PRECISION
 import dk.maarse.app.PersonState
 import dk.maarse.app.R
@@ -104,7 +104,7 @@ private data class ModeChoice(val mode: Mode, val icon: ImageVector, val title: 
 
 private val CHOICES = listOf(
     ModeChoice(Mode.PHONE, Icons.Outlined.Smartphone, "This phone is the node", "Recommended. Works over the internet; add your radio for LoRa. Your own address and account."),
-    ModeChoice(Mode.BLE, Icons.Outlined.Router, "Through my radio only", "The radio over Bluetooth is the node. No internet needed; fewer features."),
+    ModeChoice(Mode.BLE, Icons.Outlined.Router, "Through my radio only", "The radio over Bluetooth or USB is the node. No internet needed; fewer features."),
     ModeChoice(Mode.REMOTE, Icons.Outlined.Computer, "My home computer", "Follow the maarse-host on your PC (on Wi-Fi or over VPN) with its access key."),
 )
 
@@ -138,6 +138,23 @@ private fun ModeCard(c: ModeChoice, on: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** The radio as a LoRa modem for a node that runs on this phone (phone node or server): one switch, or a way to choose the radio first. */
+@Composable
+private fun ModemRow(radio: String?, on: Boolean, onChange: (Boolean) -> Unit, choose: () -> Unit) {
+    val cable = UsbRadio.isUsb(Node.prefs.bleAddress)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Use my radio as LoRa modem")
+            Text(radio?.let { "$it · " + if (cable) "over USB" else "over Bluetooth" } ?: "Choose a radio first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (radio == null) TextButton(onClick = choose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose") }
+        else {
+            TextButton(onClick = choose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change") }
+            Switch(on, onChange)
+        }
+    }
+}
+
 /** The connection choices, used by the sheet and the first-start guide. `advanced` adds the server mode. */
 @Composable
 fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: () -> Unit) {
@@ -156,27 +173,20 @@ fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: 
         when (mode) {
             // The radio as a LoRa modem: one switch, or a way to choose the radio first.
             // Not on the first start: the radio is asked once, in the radio step after the account.
-            Mode.PHONE -> if (!first) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Use my radio as LoRa modem")
-                    Text(radio?.let { "$it · over Bluetooth" } ?: "Choose a radio first", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (radio == null) TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Choose") }
-                else {
-                    TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Scan") }
-                    Switch(modem, { modem = it })
-                }
-            }
+            Mode.PHONE -> if (!first) ModemRow(radio, modem, { modem = it }) { picking = true }
             Mode.BLE -> Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(radio?.let { "Radio: $it" } ?: "No radio chosen yet", Modifier.weight(1f))
-                TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (radio == null) "Choose radio" else "Scan for radios") }
+                TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (radio == null) "Choose radio" else "Change radio") }
             }
             Mode.REMOTE -> PairComputer(remote, key, advanced,
                 onAddress = { remote = it; Node.prefs.remoteAddr = it },
                 onKey = { key = it; Node.prefs.remoteKey = it },
                 onPaired = { remote = Node.prefs.remoteAddr; key = Node.prefs.remoteKey })
-            Mode.SERVER -> Text("Needs Wi-Fi and a charger, a port opened in the router and a public address (under Internet link and post office). Admin dashboard on port 8080.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Mode.SERVER -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModemRow(radio, modem, { modem = it }) { picking = true }
+                Text("Needs Wi-Fi and a charger. The phone's own Wi-Fi address is used unless you set another under Internet and sharing. For people outside your home network, open port 4242 in the router. Admin dashboard on port 8080.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         val ready = when (mode) { Mode.BLE -> radio != null; Mode.REMOTE -> remote.isNotBlank(); else -> true }
         Button(
@@ -184,7 +194,7 @@ fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: 
                 refusal = null
                 if (mode == Mode.SERVER && !HostFiles.serverConditionsMet(ctx)) { refusal = "Server mode needs Wi-Fi and a charger."; return@Button }
                 // The host reads the modem setting at start: set it first.
-                val changed = mode == Mode.PHONE && radio != null && ModemBridge.enabled(ctx) != modem
+                val changed = (mode == Mode.PHONE || mode == Mode.SERVER) && radio != null && ModemBridge.enabled(ctx) != modem
                 if (changed) ModemBridge.configure(ctx, modem)
                 Node.start(mode)
                 if (changed) Node.restartHost()
@@ -250,7 +260,7 @@ private fun PairComputer(address: String, key: String, advanced: Boolean, onAddr
                     Text(f.name, fontWeight = if (address == f.address) FontWeight.Bold else FontWeight.Normal)
                     Text(f.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (address == f.address) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "Chosen")
+                if (address == f.address) Icon(Icons.Filled.Check, contentDescription = "Chosen")
             }
         }
         if (address.isNotBlank() && !paired || found.any { it.address == address }) {
@@ -363,7 +373,9 @@ private fun MeSimple(nav: Nav) {
         Group { GroupRow("Phone, computer and radio", "Link another device, or remove one", last = true, leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) } }
         GroupTitle("Messages and sound")
         Group { GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) } }
-        Hint("Need more control? Choose Advanced in the ⋮ menu at the top.")
+        Row(Modifier.fillMaxWidth().clickable { SettingsView.set(true) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Need more control? Show all settings", color = MaterialTheme.colorScheme.primary)
+        }
         Hint("Må:rse " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
     }
 }
@@ -418,7 +430,7 @@ fun MeScreen(nav: Nav) {
             }, leading = { RowIcon(Icons.Outlined.Person) }) { nav.go(Screen.Page(MePage.ACCOUNT)) }
             GroupRow("How this phone connects", connectionSummary(), leading = { RowIcon(Icons.Outlined.Wifi) }) { nav.sheet = true }
             if (hostPage) GroupRow("Internet and sharing", "Backbone, peers, mail for others, keys", leading = { RowIcon(Icons.Outlined.Dns) }) { nav.go(Screen.Page(MePage.HOST)) }
-            GroupRow("Share pages", "Pages others can open from this phone (repeater or anchor only)", last = true, leading = { RowIcon(Icons.Outlined.Public) }) { nav.go(Screen.Page(MePage.SHARE_PAGES)) }
+            GroupRow("Your pages", "Pages others can open from this phone (repeater or anchor only)", last = true, leading = { RowIcon(Icons.Outlined.Public) }) { nav.go(Screen.Page(MePage.SHARE_PAGES)) }
         }
 
         GroupTitle("My radio")

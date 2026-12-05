@@ -274,7 +274,7 @@ private fun RecordingPlayer(r: SweepRec.Recording, name: String) {
     Card2 {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ if (!playing && t >= total - 0.05) t = 0.0; playing = !playing }, Modifier.size(40.dp)) {
-                androidx.compose.material3.Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play")
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play")
             }
             Slider(value = (t / total).toFloat().coerceIn(0f, 1f), onValueChange = { t = it * total }, Modifier.weight(1f))
             TextButton({ speedIdx = (speedIdx + 1) % SPEEDS.size }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text("${SPEEDS[speedIdx]}×") }

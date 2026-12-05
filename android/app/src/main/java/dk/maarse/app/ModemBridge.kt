@@ -101,7 +101,7 @@ object ModemBridge {
             val done = java.util.concurrent.CountDownLatch(1)
             // Radio data arrives on the main thread, where Android forbids socket writes.
             val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
-            var link: BleLink? = null
+            var link: Link? = null
             // Only watched for the radio's answer about its Bluetooth code.
             val frames = FrameDecoder()
             var asked = false
@@ -109,7 +109,7 @@ object ModemBridge {
                 override fun onOpen(link: Link) {
                     connected = true
                     Node.note("Radio connected as the phone node's LoRa modem")
-                    link.send(Cmd.getBlePin())
+                    if (!UsbRadio.isUsb(radio)) link.send(Cmd.getBlePin())
                 }
                 override fun onFrame(link: Link, frame: ByteArray) {
                     for (ev in frames.push(frame).map(::decodeEvent).filterIsInstance<Ev.BlePin>()) {
@@ -133,7 +133,7 @@ object ModemBridge {
                     done.countDown()
                 }
             }
-            Node.post { link = runCatching { BleLink(ctx, radio, listener, raw = true) }.getOrNull().also { if (it == null) done.countDown() } }
+            Node.post { link = runCatching { if (UsbRadio.isUsb(radio)) UsbLink(ctx, radio, listener, raw = true) else BleLink(ctx, radio, listener, raw = true) }.getOrNull().also { if (it == null) done.countDown() } }
             val reader = Thread({
                 val buf = ByteArray(512)
                 try {

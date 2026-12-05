@@ -356,7 +356,7 @@ fun SpectrumPage(go: (MePage) -> Unit) {
         // Playback in one thin row: pause, wind back, speed.
         if (rows.size > 2) Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton({ paused = !paused; if (paused) following = false }, Modifier.size(40.dp)) {
-                androidx.compose.material3.Icon(if (paused) androidx.compose.material.icons.Icons.Filled.PlayArrow else androidx.compose.material.icons.Icons.Filled.Pause, if (paused) "Play" else "Pause")
+                Icon(if (paused) androidx.compose.material.icons.Icons.Filled.PlayArrow else androidx.compose.material.icons.Icons.Filled.Pause, if (paused) "Play" else "Pause")
             }
             val lo = dropped.toDouble() + 1; val hi = dropped + rows.size - 1.0
             androidx.compose.material3.Slider(

@@ -34,7 +34,8 @@ class HostService : Service() {
             return START_NOT_STICKY
         }
         Notify.channels(this)
-        server = intent?.getBooleanExtra(EXTRA_SERVER, false) ?: server
+        // Android restarts a stopped service with no intent: then the saved mode says what this host is.
+        server = intent?.getBooleanExtra(EXTRA_SERVER, false) ?: (Prefs(this).mode == Mode.SERVER)
         I18n.init(this)
         val n = Notify.service(this, server)
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notify.SERVICE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -118,8 +119,29 @@ object HostFiles {
         // dashboard (admin login) on port 8080.
         if (!server) a += listOf("--http", "127.0.0.1:$PORT", "--require-key")
         // The radio over Bluetooth as this node's LoRa modem (ModemBridge).
-        if (!server && File(dir, "modem-bridge.txt").exists()) a += listOf("--modem-tcp", "127.0.0.1:${ModemBridge.PORT}")
+        // A server needs an address others reach it on. Without one set in the settings, use this phone's own address
+        // on the Wi-Fi (enough inside the home network; from outside the router must forward the port).
+        if (server) {
+            val saved = settingsFile(ctx, true).readText()
+            if (!saved.contains("--public-addr")) localAddress(ctx)?.let { a += listOf("--public-addr", "$it:4242") }
+            // A server is there to be reached: the dashboard (admin login) and the backbone port listen on the network.
+            if (!saved.contains("--http")) a += listOf("--http", "0.0.0.0:8080")
+            if (!saved.contains("--listen")) a += listOf("--listen", "0.0.0.0:4242")
+        }
+        // The flag and key live with the phone node's files; a server phone gets a copy of the key.
+        val modemDir = dataDir(ctx, false)
+        if (File(modemDir, "modem-bridge.txt").exists()) {
+            if (server) runCatching { File(modemDir, "modem-tcp-key.txt").copyTo(File(dir, "modem-tcp-key.txt"), overwrite = true) }
+            a += listOf("--modem-tcp", "127.0.0.1:${ModemBridge.PORT}")
+        }
         return a
+    }
+
+    /** This phone's IPv4 address on the network it is using (the Wi-Fi), or null. */
+    fun localAddress(ctx: Context): String? {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val props = cm.getLinkProperties(cm.activeNetwork) ?: return null
+        return props.linkAddresses.map { it.address }.firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }?.hostAddress
     }
 
     fun serverConditionsMet(ctx: Context): Boolean {

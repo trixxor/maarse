@@ -149,6 +149,9 @@ object Node : LinkListener {
         return if (k == "ch") "#" + (channels.value[a] ?: shortAddr(a)) else label(a)
     }
 
+    /** Is a LoRa radio in use right now: as the node itself, or as the modem of this phone's node or server. */
+    fun hasRadio(): Boolean = prefs.mode == Mode.BLE || ((prefs.mode == Mode.PHONE || prefs.mode == Mode.SERVER) && ModemBridge.enabled(app))
+
     fun note(s: String) {
         val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
         log.update { (it + "$t  $s").takeLast(300) }
@@ -160,14 +163,22 @@ object Node : LinkListener {
     /** Connect in the chosen mode, and keep doing so until [stop]. */
     fun start(mode: Mode) {
         stopLink()
+        val before = prefs.mode
         prefs.mode = mode
         prefs.running = true
         retryMs = 2000
         NodeService.start(app)
-        if (mode == Mode.PHONE || mode == Mode.SERVER) HostService.start(app, mode == Mode.SERVER)
-        else HostService.stop(app)
+        // Page files a computer put in the USB folder are copied into the live pages folder before the host starts.
+        runCatching { PagesImport.syncInbox(app) }
+        if (mode == Mode.PHONE || mode == Mode.SERVER) {
+            // The host process starts once and keeps its mode: from the phone node to the server (or back) it must end first.
+            if ((before == Mode.PHONE || before == Mode.SERVER) && before != mode) {
+                HostService.stop(app)
+                main.postDelayed({ if (prefs.running && prefs.mode == mode) HostService.start(app, mode == Mode.SERVER) }, 1500)
+            } else HostService.start(app, mode == Mode.SERVER)
+        } else HostService.stop(app)
         val radio = prefs.bleAddress
-        if (mode == Mode.PHONE && radio != null && ModemBridge.enabled(app)) { ModemBridge.stop(); ModemBridge.start(app, radio) } else ModemBridge.stop()
+        if ((mode == Mode.PHONE || mode == Mode.SERVER) && radio != null && ModemBridge.enabled(app)) { ModemBridge.stop(); ModemBridge.start(app, radio) } else ModemBridge.stop()
         connect()
     }
 
@@ -240,8 +251,8 @@ object Node : LinkListener {
             Mode.BLE -> {
                 val a = prefs.bleAddress
                 if (a == null) { conn.value = Conn(mode, Conn.State.OFF, "Choose a radio in Settings"); prefs.running = false; null }
-                else runCatching { BleLink(app, a, this) }.getOrElse {
-                    conn.value = Conn(mode, Conn.State.OFF, "Bluetooth: ${it.message}"); null
+                else runCatching { if (UsbRadio.isUsb(a)) UsbLink(app, a, this) else BleLink(app, a, this) }.getOrElse {
+                    conn.value = Conn(mode, Conn.State.OFF, (if (UsbRadio.isUsb(a)) "USB: " else "Bluetooth: ") + it.message); null
                 }
             }
             Mode.PHONE -> {
@@ -297,7 +308,7 @@ object Node : LinkListener {
         if (prefs.mode == Mode.BLE) link.send(Cmd.getRadio())
         if (prefs.mode == Mode.BLE) link.send(Cmd.otaStatus())
         // A radio says whether it still has the factory Bluetooth code.
-        if (prefs.mode == Mode.BLE) { link.send(Cmd.getBlePin()); link.send(Cmd.getBleName()) }
+        if (prefs.mode == Mode.BLE && !UsbRadio.isUsb(prefs.bleAddress)) { link.send(Cmd.getBlePin()); link.send(Cmd.getBleName()) }
         person.value = null
         if (prefs.mode != Mode.BLE) link.send(Cmd.getPerson())
         // The radio bridge may have stopped (e.g. app process restarted): bring it back.
@@ -1245,7 +1256,7 @@ object Node : LinkListener {
             is Ev.Admins -> admins.value = ev.list
             is Ev.BlePin -> {
                 blePin.value = ev.own
-                if (conn.value.mode == Mode.BLE) {
+                if (conn.value.mode == Mode.BLE && !UsbRadio.isUsb(prefs.bleAddress)) {
                     if (!ev.own) codeNeeded.value = { pin -> send(Cmd.setBlePin(pin)) }
                     else if (codeNeeded.value != null) {
                         codeNeeded.value = null

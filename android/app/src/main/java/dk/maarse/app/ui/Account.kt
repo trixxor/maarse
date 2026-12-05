@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import dk.maarse.app.Node
+import dk.maarse.app.tr
 import dk.maarse.app.PersonOp
 import dk.maarse.app.PersonState
 import dk.maarse.app.shortAddr
@@ -176,7 +177,7 @@ private fun Member() {
             }
             OutlinedButton(onClick = { copy(ctx, "Account address", pp.person); copied = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (copied) "Copied" else "Copy") }
         }
-        Text(if (pp.master) "This is the master device (device ${pp.index})." else "This is device ${pp.index}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (pp.master) "This is your main device." else "This is one of your other devices.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     GroupTitle("Devices")
@@ -187,7 +188,7 @@ private fun Member() {
                 Column(Modifier.weight(1f)) {
                     Text(name?.let { "~$it" } ?: shortAddr(d), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        buildList { add(shortAddr(d)); if (d == me?.addr) add("this device"); if (revoked) add("removed") }.joinToString(" · "),
+                        buildList { add(shortAddr(d)); if (d == me?.addr) add(tr("this device")); if (revoked) add(tr("removed")) }.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -287,7 +288,7 @@ fun FollowersSection() {
         val l = list
         when {
             l == null -> GroupRow("Fetching…", last = true) {}
-            l.isEmpty() -> GroupRow("No device has been linked yet", last = true) {}
+            l.isEmpty() -> GroupRow("No phone or computer follows this phone yet", last = true) {}
             else -> l.forEachIndexed { i, c -> GroupRow(c.second, "Last used ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(c.third * 1000))}", last = i == l.lastIndex) { removing = c } }
         }
     }

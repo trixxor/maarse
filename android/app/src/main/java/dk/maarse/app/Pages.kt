@@ -80,7 +80,7 @@ object Pages {
 
     /** Over LoRa pictures wait for a tap. A route not known yet counts as LoRa
      *  until the page has come; then it is asked again. */
-    private fun askRoute(addr: String) = Node.queryFileLimit(addr) { l -> lora[addr] = l == null || l.viaLora || l.mailbox; bump() }
+    private fun askRoute(addr: String) = Node.queryFileLimit(addr) { l -> lora[addr] = (l == null && Node.hasRadio()) || l?.viaLora == true || l?.mailbox == true; bump() }
 
     fun markup(u: Url): String? = cache[u.key]
 
@@ -106,7 +106,7 @@ object Pages {
         bump()
     }
     fun picture(key: String): Pic? = pics[key]
-    fun overLora(addr: String) = lora[addr] != false
+    fun overLora(addr: String) = lora[addr] ?: Node.hasRadio()
 
     fun open(input: String, push: Boolean = true) {
         val u = parse(input, url) ?: run { status = "Invalid address. Write maarse://<32 hex characters>/path"; bump(); return }

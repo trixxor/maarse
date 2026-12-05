@@ -107,7 +107,7 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
         val person by Node.person.collectAsState()
         val online = conn.state == Conn.State.ONLINE
         // Radios heard: only with a radio (over Bluetooth, or as the phone's modem).
-        val hasRadio = conn.mode == Mode.BLE || (conn.mode == Mode.PHONE && dk.maarse.app.ModemBridge.enabled(androidx.compose.ui.platform.LocalContext.current))
+        val hasRadio = conn.mode == Mode.BLE || ((conn.mode == Mode.PHONE || conn.mode == Mode.SERVER) && dk.maarse.app.ModemBridge.enabled(androidx.compose.ui.platform.LocalContext.current))
         val near = if (hasRadio) s[83] ?: 0 else 0
         val off by Node.offline.collectAsState()
         val links = s[5] ?: 0
@@ -131,7 +131,7 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
                 else if (hasRadio) add(tr("No radio heard nearby yet"))
                 if (!hasRadio) add(tr("LoRa is not used. Add a radio to reach people nearby without internet"))
                 if (links == 0 && near == 0) add(tr("No internet link and no radio heard yet. Messages wait and go when someone is in reach"))
-                role?.let { add(tr("This node works as {0}", it)) }
+                if (SettingsView.advanced) role?.let { add(tr("This node works as {0}", it)) }
             }.joinToString(". ") + "."
         }
         Card2 {
@@ -196,9 +196,12 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
         GroupTitle("Details")
         Group {
             GroupRow("Neighbours and routes", "Who you hear, and how well") { onPage(NetPage.NEIGHBOURS) }
-            GroupRow("Alerts", if (alerts.isEmpty()) "None received" else "${alerts.size} received") { onPage(NetPage.ALERTS) }
-            GroupRow("All numbers", "Every counter the node keeps") { onPage(NetPage.NUMBERS) }
-            GroupRow("Log", "What happened, live", last = true) { onPage(NetPage.LOG) }
+            GroupRow("Alerts", if (alerts.isEmpty()) "None received" else "${alerts.size} received", last = !SettingsView.advanced) { onPage(NetPage.ALERTS) }
+            // Counters and the live log are for people who read them: only in the Advanced view.
+            if (SettingsView.advanced) {
+                GroupRow("All numbers", "Every counter the node keeps") { onPage(NetPage.NUMBERS) }
+                GroupRow("Log", "What happened, live", last = true) { onPage(NetPage.LOG) }
+            }
         }
     }
 }

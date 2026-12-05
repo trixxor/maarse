@@ -1419,7 +1419,7 @@ ol.words3 li { height: 1.5em; }
         <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
         <button class="si adv" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
         <button class="si adv" id="btn-mcgw" data-view="mcgateway" disabled title="A Wi-Fi radio that reaches MeshCore for this computer"><svg class="i"><use href="#i-radio"/></svg><span>MeshCore gateway</span></button>
-        <button class="si adv" id="btn-sharepages" data-view="sharepages" disabled title="Pages this computer shares with the network (only as repeater or anchor)"><svg class="i"><use href="#i-globe"/></svg><span>Share pages</span></button>
+        <button class="si adv" id="btn-sharepages" data-view="sharepages" disabled title="Pages this computer shares with the network (only as repeater or anchor)"><svg class="i"><use href="#i-globe"/></svg><span>Your pages</span></button>
         <button class="si adv" id="btn-batch" data-view="batch" disabled title="One setting on up to 10 repeaters, one at a time"><svg class="i"><use href="#i-status"/></svg><span>Change several repeaters</span></button>
         <button class="si adv" id="btn-traffic" data-view="traffic" disabled title="Every packet in and out, with the reason for each choice"><svg class="i"><use href="#i-status"/></svg><span>Traffic and debugging<small>Which way packets go, and why</small></span></button>
         <h3 class="grp mc adv">MeshCore</h3>
@@ -10879,7 +10879,7 @@ function renderAccount(box) {
       el("p", { textContent: "Check words: " + p.words }), cancel);
   } else {
     w.append(el("p", { textContent: "Your account address — give this to friends:" }), el("p", { className: "me", textContent: p.person }),
-      el("p", { className: "hint", textContent: p.master ? `This is the master device (device ${p.index}).` : `This is device ${p.index}.` }),
+      el("p", { className: "hint", textContent: p.master ? "This is your main device." : "This is one of your other devices." }),
       el("h3", { textContent: "Devices" }),
       el("ul", {}, ...p.devices.map(d => {
         const li = el("li", { textContent: short(d.addr) + (d.addr === state.me ? " · this device" : "") + (d.revoked ? " · removed" : "") + " " });
@@ -11609,7 +11609,7 @@ function spEdit(path) {
   save.onclick = async () => { try { await spCall("PUT", "/api/pages/file?path=" + encodeURIComponent(path), ta.value); close(); spLoad(); } catch (e) { msg.textContent = "Not saved: " + e.message; } };
 }
 function renderSharePages(box) {
-  $("chat-title").textContent = t("Share pages");
+  $("chat-title").textContent = t("Your pages");
   $("chat-sub").textContent = t("Pages this computer shares with the network");
   const wrap = el("div", { className: "secure" });
   box.append(wrap);
@@ -11621,6 +11621,28 @@ function renderSharePages(box) {
     const words = { sharing: st.index ? "Sharing pages. The front page is index.mu." : "Ready to share, but there is no front page yet: create index.mu.", needs_role: "Not sharing: this node is a client. Give it the role Repeater or Anchor (Settings > Radios, role and regions) and pages are shared.", off: "Switched off with --no-pages.", unknown: "Not known yet." };
     wrap.append(el("div", { className: "row" + (st.state === "sharing" ? "" : " bad") }, el("b", { textContent: words[st.state] || words.unknown })));
   }
+  // Files and whole folders from this computer. Same rules as the host: letters, digits, - _ . in names, page files and pictures, at most 2 MB.
+  const spOk = rel => rel.split("/").every(s => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(s)) && /\.(mu|png|jpe?g|webp|gif|txt)$/i.test(rel);
+  const spImport = async (list, folder) => {
+    let done = 0; const bad = [];
+    for (const f of list) {
+      const rel = folder ? f.webkitRelativePath.split("/").slice(1).join("/") : f.name;
+      if (!spOk(rel)) { bad.push(rel + ": " + t("name or type not allowed")); continue; }
+      if (f.size > 2 * 1024 * 1024) { bad.push(rel + ": " + t("larger than 2 MB")); continue; }
+      try { await spCall("PUT", "/api/pages/file?path=" + encodeURIComponent(rel), f); done++; } catch (e) { bad.push(rel + ": " + e.message); }
+    }
+    tell((done ? t("{0} files added.", done) + " " : "") + bad.slice(0, 3).join("; "));
+    spLoad();
+  };
+  const pick = (label, folder) => {
+    const inp = el("input", { type: "file", multiple: true, style: "display:none" });
+    if (folder) inp.setAttribute("webkitdirectory", "");
+    inp.onchange = () => { if (inp.files.length) spImport([...inp.files], folder); inp.value = ""; };
+    const b = el("button", { textContent: label, type: "button" }); b.onclick = () => inp.click();
+    return el("span", {}, inp, b);
+  };
+  wrap.append(el("h3", { textContent: "Add files" }), el("div", { className: "row" }, pick("Import files", false), pick("Import a folder", true)));
+  wrap.append(el("p", { className: "hint", textContent: "Or put the files in the pages folder inside the host's data folder." }));
   const nn = el("input", { placeholder: "New page, e.g. index.mu or news/today.mu", "aria-label": "New page" });
   const add = el("button", { textContent: "New page", type: "button" });
   add.onclick = () => { let n = nn.value.trim().replace(/^\/+/, ""); if (!n) return; if (!/\.[a-z0-9]+$/i.test(n)) n += ".mu"; spEdit(n); nn.value = ""; };

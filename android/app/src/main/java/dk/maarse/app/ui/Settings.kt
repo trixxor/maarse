@@ -66,6 +66,7 @@ import dk.maarse.app.Names
 import dk.maarse.app.Node
 import dk.maarse.app.Nus
 import dk.maarse.app.PRECISION
+import dk.maarse.app.UsbRadio
 
 private fun blePerms() = if (Build.VERSION.SDK_INT >= 31)
     arrayOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
@@ -86,6 +87,9 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
     }
     // Bumped by "Scan again": the scan restarts and the list starts empty, so a radio switched on a moment ago shows up.
     var round by remember { mutableStateOf(0) }
+    // Radios on the USB cable show at once and follow plugging in and out.
+    var usbRadios by remember { mutableStateOf(UsbRadio.devices(ctx)) }
+    LaunchedEffect(round) { while (true) { usbRadios = UsbRadio.devices(ctx); kotlinx.coroutines.delay(1500) } }
     DisposableEffect(granted, round) {
         if (!granted) { ask.launch(blePerms()); return@DisposableEffect onDispose {} }
         found.clear(); error = null
@@ -110,7 +114,17 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
         title = { Text("Choose a Må:rse radio") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (!granted) Text("To find your radio over Bluetooth, Android asks for access to \"devices nearby\". Må:rse uses it only to find the radio.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (usbRadios.isNotEmpty()) {
+                    Text("On the USB cable", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    usbRadios.forEach { d ->
+                        ListItem(headlineContent = { Text(UsbRadio.labelOf(d)) }, supportingContent = { Text("Cable · tap to use it") },
+                            modifier = Modifier.clickable { onDone(UsbRadio.addressOf(d), UsbRadio.labelOf(d)) })
+                    }
+                    Text("Over Bluetooth", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (usbRadios.isEmpty()) Text("Plugged in with a cable? Use an OTG cable and the radio shows up here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (error == null && found.isEmpty()) Text("Searching… The radio must be switched on and close by.")
                 else if (error == null) Text(tr("Searching… Found {0}. Tap a radio to use it.", found.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 found.sortedByDescending { it.third }.forEach { (a, n, rssi) ->

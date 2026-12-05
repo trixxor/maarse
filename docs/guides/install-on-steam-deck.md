@@ -11,7 +11,7 @@ SteamOS has a read-only system and no `pacman` for ordinary use, so the installe
    curl -fsSL https://raw.githubusercontent.com/trixxor/maarse/main/scripts/install-steamdeck.sh | bash
    ```
 
-3. Open **Må:rse** from the desktop shortcut or the application menu, or go to `http://127.0.0.1:8080`. The shortcut starts the host if it is not running and opens the browser on that address. To use it in Game Mode, right-click the menu entry and choose *Add to Steam*.
+3. Open **Må:rse** from the desktop shortcut or the application menu, or go to the address the installer prints (`http://127.0.0.1:8765`, or the next free port: 8080 is often taken on a Steam Deck). To choose a port yourself, run the installer with `MAARSE_PORT=9000` in front; an update keeps the port. The shortcut starts the host if it is not running and opens the browser on it. To use it in Game Mode, right-click the menu entry and choose *Add to Steam*.
 
 What it does: downloads the newest release, checks the SHA-256 checksum, installs `~/.local/share/maarse/maarse-host`, keeps data in `~/.local/share/maarse/data`, and starts the host as a systemd user service (`maarse-host`) when you log in.
 

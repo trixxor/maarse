@@ -15,7 +15,9 @@
 #    ~/.local/share/applications/maarse.desktop   "Må:rse" in the application menu
 #    ~/Desktop/maarse.desktop                     the same shortcut on the desktop
 #
-#  The web client opens at http://127.0.0.1:8080.
+#  The web client opens at http://127.0.0.1:<port>. Port 8080 is often taken on a Steam Deck, so the
+#  installer uses 8765, or the next free port; an update keeps the port of the earlier install.
+#  To choose one yourself: MAARSE_PORT=9000 bash install-steamdeck.sh
 # =============================================================================
 set -euo pipefail
 
@@ -57,6 +59,16 @@ curl -fsSL "$BASE/SHA256SUMS-linux" -o "$TMP/SHA256SUMS" || die "could not downl
 info "ok: downloaded and checksum verified"
 
 bold "2/4  Installing"
+# Web client port: the one chosen before (update), MAARSE_PORT, or the first free one from 8765.
+port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+PORT=${MAARSE_PORT:-}
+if [ -z "$PORT" ] && [ -f "$UNIT" ]; then PORT=$(sed -n 's/.*--http 127\.0\.0\.1:\([0-9]*\).*//p' "$UNIT" | head -n1); fi
+if [ -z "$PORT" ]; then
+  PORT=8765
+  while ! port_free "$PORT" && [ "$PORT" -lt 8800 ]; do PORT=$((PORT + 1)); done
+fi
+URL="http://127.0.0.1:$PORT"
+info "web client port: $PORT"
 mkdir -p "$APP" "$DATA" "$UNIT_DIR" "$(dirname "$DESKTOP")"
 tar -xzf "$TMP/maarse-linux-x64.tar.gz" -C "$TMP" maarse-host
 install -m 0755 "$TMP/maarse-host" "$BIN.new" && mv -f "$BIN.new" "$BIN"
@@ -70,7 +82,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=$BIN --service --data $DATA
+ExecStart=$BIN --service --data $DATA --http 127.0.0.1:$PORT
 # Restart on crashes and on the settings restart (exit code 75).
 Restart=on-failure
 RestartSec=3
@@ -92,13 +104,13 @@ cat >"$DESKTOP" <<DESKEOF
 Type=Application
 Name=Må:rse
 Comment=LoRa mesh messenger
-Exec=sh -c 'systemctl --user start maarse-host; sleep 1; xdg-open http://127.0.0.1:8080'
+Exec=sh -c 'systemctl --user start maarse-host; sleep 1; xdg-open $URL'
 Terminal=false
 Categories=Network;Chat;
 DESKEOF
 update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
 info "\"Må:rse\" is in the application menu (Add to Steam works from there)"
-# The same shortcut on the desktop: starts the host if needed and opens http://127.0.0.1:8080.
+# The same shortcut on the desktop: starts the host if needed and opens $URL.
 DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
 if [ -d "$DESKTOP_DIR" ]; then
   cp -f "$DESKTOP" "$DESKTOP_DIR/maarse.desktop"
@@ -117,6 +129,6 @@ if ! id -nG | tr ' ' '\n' | grep -qxE 'uucp|dialout'; then
 fi
 
 echo
-bold "Done. Open http://127.0.0.1:8080 or start Må:rse from the menu."
+bold "Done. Open $URL or start Må:rse from the menu."
 info "Log:    journalctl --user -u maarse-host -f"
 info "Update: run the install line again.   Remove: bash install-steamdeck.sh --uninstall"

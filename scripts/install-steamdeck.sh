@@ -74,6 +74,48 @@ tar -xzf "$TMP/maarse-linux-x64.tar.gz" -C "$TMP" maarse-host
 install -m 0755 "$TMP/maarse-host" "$BIN.new" && mv -f "$BIN.new" "$BIN"
 info "program: $BIN"
 
+# First install: the same defaults as the Windows app. The host is a client (the radio, if any, is only its
+# modem) and joins the open backbone (nj01) so that it reaches the internet part of the network. Done once
+# per data folder (marker file), so a later choice in Settings sticks; a person who already chose --peer or
+# --public is left alone.
+SETTINGS=$DATA/settings.txt
+if [ ! -f "$DATA/.installer-defaults" ]; then
+  touch "$SETTINGS"
+  grep -q '^--role' "$SETTINGS" || echo "--role client" >>"$SETTINGS"
+  grep -qE '^--(public|peer)' "$SETTINGS" || echo "--public" >>"$SETTINGS"
+  echo "role client and the open backbone chosen at first install" >"$DATA/.installer-defaults"
+  info "settings: client role, connected to the open backbone (change it under Settings)"
+fi
+
+# Opens the web client in a real web browser. xdg-open alone is not enough on SteamOS: with no browser
+# installed it offers the Discover store instead.
+cat >"$APP/open-maarse.sh" <<'OPENEOF'
+#!/usr/bin/env bash
+URL=${1:?address missing}
+systemctl --user start maarse-host 2>/dev/null
+# Wait until the web client answers (up to 20 s).
+HOSTPORT=${URL#http://}
+for _ in $(seq 1 40); do
+  (exec 3<>"/dev/tcp/${HOSTPORT%%:*}/${HOSTPORT##*:}") 2>/dev/null && break
+  sleep 0.5
+done
+# Flatpak browsers (what the Discover store installs on a Steam Deck), then browsers on the PATH.
+if command -v flatpak >/dev/null; then
+  APPS=$(flatpak list --app --columns=application 2>/dev/null)
+  for id in org.mozilla.firefox com.google.Chrome org.chromium.Chromium com.brave.Browser com.microsoft.Edge com.vivaldi.Vivaldi io.gitlab.librewolf-community; do
+    if grep -qx "$id" <<<"$APPS"; then exec flatpak run "$id" "$URL"; fi
+  done
+fi
+for b in firefox google-chrome-stable chromium brave vivaldi; do
+  command -v "$b" >/dev/null && exec "$b" "$URL"
+done
+MSG="Må:rse is running at $URL, but no web browser was found. Install Firefox from Discover (Desktop Mode), then open Må:rse again."
+if command -v kdialog >/dev/null; then kdialog --title "Må:rse" --msgbox "$MSG"; else echo "$MSG"; fi
+OPENEOF
+chmod +x "$APP/open-maarse.sh"
+# The Må:rse icon for the shortcuts (the same artwork as the Android launcher icon).
+curl -fsSL "https://raw.githubusercontent.com/$REPO/main/maarse-client/icon-512.png" -o "$APP/maarse.png" || warn "could not download the icon (the shortcut gets a plain icon)"
+
 bold "3/4  Service (starts when you log in)"
 cat >"$UNIT" <<UNITEOF
 [Unit]
@@ -104,7 +146,8 @@ cat >"$DESKTOP" <<DESKEOF
 Type=Application
 Name=Må:rse
 Comment=LoRa mesh messenger
-Exec=sh -c 'systemctl --user start maarse-host; sleep 1; xdg-open $URL'
+Exec=$APP/open-maarse.sh $URL
+Icon=$APP/maarse.png
 Terminal=false
 Categories=Network;Chat;
 DESKEOF

@@ -21,6 +21,10 @@ on:
         description: "Only rebuild the Windows files for an existing release (skips firmware and Pages)"
         type: boolean
         default: false
+      linux_only:
+        description: "Only build and attach the Linux files to an existing release (skips firmware, Pages and Windows)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,7 +39,7 @@ env:
 
 jobs:
   firmware:
-    if: ${{ !inputs.windows_only }}
+    if: ${{ !inputs.windows_only && !inputs.linux_only }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -203,7 +207,7 @@ jobs:
   # the service installs an update only if the signature matches MAARSE_RELEASE_PUBKEY (built into it).
   windows:
     needs: publish
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
+    if: ${{ !cancelled() && !inputs.linux_only && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: windows-latest
     permissions:
       contents: write

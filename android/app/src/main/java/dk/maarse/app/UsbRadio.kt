@@ -63,6 +63,39 @@ object UsbRadio {
         (ctx.getSystemService(Context.USB_SERVICE) as? UsbManager)?.deviceList?.values.orEmpty().filter { portOf(it) != null }
 
     fun find(ctx: Context, address: String): UsbDevice? = devices(ctx).firstOrNull { addressOf(it) == address }
+
+    /**
+     * The name the radio's owner gave it, asked over the cable for a moment (the same command the app uses over Bluetooth).
+     * Blocking, about a second at most. Null when Android has not given us access to the radio yet, when the app is already
+     * using it (then the interface is taken), or when nothing answers.
+     */
+    fun probeName(ctx: Context, d: UsbDevice): String? {
+        val usb = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
+        if (!usb.hasPermission(d)) return null
+        val port = portOf(d) ?: return null
+        val c = usb.openDevice(d) ?: return null
+        try {
+            port.control?.let { c.claimInterface(it, false) }
+            if (!c.claimInterface(port.data, false)) return null
+            val ctl = port.control?.id ?: 0
+            c.controlTransfer(0x21, 0x20, 0, ctl, byteArrayOf(0x00, 0xC2.toByte(), 0x01, 0x00, 0x00, 0x00, 0x08), 7, 300)
+            // DTR on, RTS off: the radio only talks to an open port, and RTS could reset some boards.
+            c.controlTransfer(0x21, 0x22, 0x01, ctl, null, 0, 300)
+            val q = Cmd.getName()
+            if (c.bulkTransfer(port.write, q, q.size, 500) < 0) return null
+            val dec = FrameDecoder()
+            val buf = ByteArray(maxOf(port.read.maxPacketSize, 64) * 4)
+            val end = System.currentTimeMillis() + 1200
+            while (System.currentTimeMillis() < end) {
+                val n = c.bulkTransfer(port.read, buf, buf.size, 150)
+                if (n > 0) for (f in dec.push(buf.copyOf(n))) if (f.isNotEmpty() && (f[0].toInt() and 0xff) == 0xa4) return String(f, 1, f.size - 1, Charsets.UTF_8).trim().ifBlank { null }
+            }
+            return null
+        } finally {
+            runCatching { c.releaseInterface(port.data) }
+            c.close()
+        }
+    }
 }
 
 /** The connection itself. Frames in and out are the same as over Bluetooth. */

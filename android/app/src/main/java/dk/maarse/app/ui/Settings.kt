@@ -90,6 +90,16 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
     // Radios on the USB cable show at once and follow plugging in and out.
     var usbRadios by remember { mutableStateOf(UsbRadio.devices(ctx)) }
     LaunchedEffect(round) { while (true) { usbRadios = UsbRadio.devices(ctx); kotlinx.coroutines.delay(1500) } }
+    // The name each cable radio's owner gave it (asked over the cable, for radios Android has let us open).
+    val usbNames = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    LaunchedEffect(usbRadios.map { UsbRadio.addressOf(it) }) {
+        for (d in usbRadios) {
+            val a = UsbRadio.addressOf(d)
+            if (a in usbNames) continue
+            val n = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { UsbRadio.probeName(ctx, d) }.getOrNull() }
+            if (n != null) usbNames[a] = n
+        }
+    }
     DisposableEffect(granted, round) {
         if (!granted) { ask.launch(blePerms()); return@DisposableEffect onDispose {} }
         found.clear(); error = null
@@ -118,8 +128,9 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
                 if (usbRadios.isNotEmpty()) {
                     Text("On the USB cable", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     usbRadios.forEach { d ->
-                        ListItem(headlineContent = { Text(UsbRadio.labelOf(d)) }, supportingContent = { Text("Cable · tap to use it") },
-                            modifier = Modifier.clickable { onDone(UsbRadio.addressOf(d), UsbRadio.labelOf(d)) })
+                        val shown = usbNames[UsbRadio.addressOf(d)] ?: UsbRadio.labelOf(d)
+                        ListItem(headlineContent = { Text(shown) }, supportingContent = { Text("Cable · tap to use it") },
+                            modifier = Modifier.clickable { onDone(UsbRadio.addressOf(d), shown) })
                     }
                     Text("Over Bluetooth", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }

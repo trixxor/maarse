@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text as RawText
+import dk.maarse.app.AtakBridge
 import dk.maarse.app.I18n
 import dk.maarse.app.tr
 import androidx.compose.material3.OutlinedTextField
@@ -596,6 +597,38 @@ internal fun AppSection() {
         }
         Hint("Alerts always notify. Severe, actual alerts use their own loud channel; change it in Android's notification settings.")
         SoundPickers()
+    }
+}
+
+/** ATAK on this phone (see [AtakBridge]). It lives in the app's own settings because it needs no radio connection. */
+@Composable
+internal fun AtakSection() {
+    val atak by AtakBridge.state.collectAsState()
+    var on by remember { mutableStateOf(Node.prefs.atak) }
+    GroupTitle("ATAK")
+    Group {
+        SwitchRow("Connect to ATAK", atak.note.ifEmpty { "Off" }, on, last = !on) { on = it; AtakBridge.setEnabled(it) }
+        if (on) GroupRow(
+            if (atak.atakUid != null) "ATAK is connected" else "Waiting for ATAK",
+            if (atak.atakUid != null || atak.received + atak.objectsOut + atak.objectsIn > 0) "%d messages sent to ATAK, %d from ATAK. Map objects: %d sent, %d received.".format(atak.sent, atak.received, atak.objectsOut, atak.objectsIn)
+            else "It is heard as soon as ATAK sends its position or a message.",
+            last = true,
+        ) {}
+    }
+    Hint("Shows your Må:rse contacts on ATAK's map and lets you read and write direct messages from ATAK. Everything stays on this phone. Group channels are not shown in ATAK.")
+    if (on) Hint("In ATAK, open Settings > Network Preferences > Network Connection Preferences > Manage Outputs, add an output named Må:rse with address 127.0.0.1, tick Advanced Options, choose TCP and set the server port to %d. Keep the input on UDP %d (ATAK has it already). Details: docs/guides/atak.md.".format(Node.prefs.atakListenPort, Node.prefs.atakInPort))
+    if (on && Node.prefs.settingsAdvanced) {
+        var inPort by remember { mutableStateOf(Node.prefs.atakInPort.toString()) }
+        var listenPort by remember { mutableStateOf(Node.prefs.atakListenPort.toString()) }
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(inPort, { inPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), label = { Text("ATAK input port") }, singleLine = true)
+            OutlinedTextField(listenPort, { listenPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f).padding(start = 8.dp), label = { Text("Må:rse listens on") }, singleLine = true)
+            TextButton(onClick = {
+                val a = inPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+                val b = listenPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+                if (a != null && b != null) { Node.prefs.atakInPort = a; Node.prefs.atakListenPort = b; AtakBridge.restart() }
+            }) { Text("Save") }
+        }
     }
 }
 

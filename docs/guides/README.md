@@ -10,6 +10,7 @@
 | Link a phone or another browser to my computer | [How to link a phone to a computer](link-a-phone-to-a-computer.md) | working copy; host tested with curl and unit tests, apps not tried on real devices |
 | Run a dedicated server (backbone, post office, dashboard) | [How to run a server](run-a-server.md) | released |
 | Install the host on a Steam Deck (no root) | [How to install on a Steam Deck](install-on-steam-deck.md) | script written; not run on a Deck, release job not run yet |
+| Use Må:rse with ATAK on Android (map and direct messages) | [How to use Må:rse with ATAK](atak.md) | working copy; translation unit-tested, not tried against a real ATAK |
 | Build and run the tests | [How to build and test](build-and-test.md) | released |
 | See which way packets go, and why (Traffic and debugging) | [How to see the traffic](see-the-traffic.md) | working copy; unit-tested, not tried with real radios |
 | Measure range, loss and power outdoors | [Field test](../FIELD-TEST.md) | procedure only; no results yet |

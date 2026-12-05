@@ -40,6 +40,7 @@ Each page says which type it is.
 | Android phone | [User guide](user/README.md) |
 | Heltec V4, XIAO ESP32-S3, XIAO nRF52840, WisMesh Tag | [How to flash a board](guides/flash-a-board.md) |
 | Steam Deck (or any Linux PC), host + web client | [How to install on a Steam Deck](guides/install-on-steam-deck.md) |
+| ATAK on Android (contacts on the map, direct messages) | [How to use Må:rse with ATAK](guides/atak.md) |
 | Debian / Ubuntu / Arch Linux server (backbone, post office) | [How to run a server](guides/run-a-server.md) |
 | Browser only, no install | [Denmark simulator](https://trixxor.github.io/maarse/denmark/) |
 

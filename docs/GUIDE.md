@@ -278,6 +278,10 @@ Files and pictures (pictures are made small enough for LoRa), voice messages (Co
 
 **Not in the app yet** (use the web client): the range test and the alert issuing form. Remote administration of another Må:rse node (status, neighbours, radio settings) is on the contact page under **Manage this node**. Firmware updates for the radios attached to the phone's node or a home computer are in **Settings > Firmware**; updating a radio that is only connected over Bluetooth (no host) is still done in the web client or over USB.
 
+### ATAK on Android (2026-12-05, working copy, not released)
+
+Me > ATAK (under "Other apps") switches on a bridge between the app and ATAK on the same phone (loopback UDP in, TCP out, Cursor on Target). Contacts with a position, favourites and nicknamed contacts appear on ATAK's map; direct messages go both ways; ATAK's position can be the shared position. Group channels are not bridged, and CoT is never sent over LoRa. Steps and limits: [How to use Må:rse with ATAK](guides/atak.md). Android only; tried against ATAK-CIV 5.6.0.12 on one phone.
+
 ### Android Auto (2026-11-29, working copy, not released)
 
 - **Car screen: a map.** Må:rse is registered as a point-of-interest app (and as a messaging app for its message list). The app draws the map itself (roads, the car, repeaters that share a position, coverage cells) and one bar along the bottom: scale, legend, connection, radio battery, airtime, strongest radio signal, next repeater ahead, and the map's credit. Android Auto draws a one-line panel (a map app must have a panel), the buttons for messages, war driving and the menu, and zoom and recentre buttons. A light or dark map follows the car.

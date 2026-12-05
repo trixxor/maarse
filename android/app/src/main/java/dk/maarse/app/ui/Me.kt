@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Person
@@ -373,6 +374,8 @@ private fun MeSimple(nav: Nav) {
         Group { GroupRow("Phone, computer and radio", "Link another device, or remove one", last = true, leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) } }
         GroupTitle("Messages and sound")
         Group { GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) } }
+        GroupTitle("Other apps")
+        Group { GroupRow("ATAK", if (Node.prefs.atak) "On" else "Off", last = true, leading = { RowIcon(Icons.Outlined.Map) }) { nav.go(Screen.Page(MePage.ATAK)) } }
         Row(Modifier.fillMaxWidth().clickable { SettingsView.set(true) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Need more control? Show all settings", color = MaterialTheme.colorScheme.primary)
         }
@@ -461,6 +464,9 @@ fun MeScreen(nav: Nav) {
         Group {
             GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) }
         }
+
+        GroupTitle("Other apps")
+        Group { GroupRow("ATAK", if (Node.prefs.atak) "On" else "Off", last = true, leading = { RowIcon(Icons.Outlined.Map) }) { nav.go(Screen.Page(MePage.ATAK)) } }
 
         GroupTitle("This phone")
         Group {
@@ -573,6 +579,7 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.NODE -> if (me != null) NodeSection() else Hint("Connect first.")
             MePage.RADIO -> if (me != null) NodeSection(radioPart = true) else Hint("Connect first.")
             MePage.APP -> AppSection()
+            MePage.ATAK -> AtakSection()
             MePage.FIRMWARE -> FirmwareSection()
             MePage.EXPERIMENTAL -> ExperimentalMenu(go)
             MePage.WARDRIVING -> WarDrivingPage(onFound = { go(MePage.WAR_FOUND) })

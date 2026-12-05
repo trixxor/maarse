@@ -137,6 +137,7 @@ object Node : LinkListener {
         conn.value = Conn(prefs.mode, Conn.State.OFF, "Not connected")
         Notify.channels(app)
         Calls.init(app)
+        AtakBridge.init()
         // Placeholders an older version imported from the host's history.
         runCatching { db.writableDatabase.delete("msg", "text = ? AND file IS NULL", arrayOf("📎 file (not kept in the history)")) }
     }
@@ -470,6 +471,18 @@ object Node : LinkListener {
             }
             return
         }
+        // ATAK on this phone knows where the person is, often better than the phone's own fix.
+        AtakBridge.fix()?.let { g ->
+            lastPosition = System.currentTimeMillis()
+            positionRequest++
+            val lat = (g.lat * 1e7).toInt()
+            val lon = (g.lon * 1e7).toInt()
+            if (lat != (sh.lat * 1e7).toInt() || lon != (sh.lon * 1e7).toInt()) {
+                send(Cmd.setSharing(sh.prec, lat, lon, sh.telemetry))
+                send(Cmd.getSharing())
+            }
+            return
+        }
         if (!prefs.usePhoneGps || !hasLocation(ctx)) return
         lastPosition = System.currentTimeMillis()
         val request = ++positionRequest
@@ -565,11 +578,21 @@ object Node : LinkListener {
         return null
     }
 
+    /** A file with no row in any chat (for the ATAK bridge): to one person, only when online, no status kept. */
+    fun sendSilentFile(dest: String, data: ByteArray, mime: String, name: String) {
+        if (offline.value || conn.value.state != Conn.State.ONLINE || data.size > fileMax()) return
+        val r = req()
+        send(Cmd.fileBegin(r, dest, data.size, mime, name))
+        var o = 0
+        while (o < data.size) { send(Cmd.fileData(r, o, data.copyOfRange(o, minOf(data.size, o + 240)))); o += 240 }
+        send(Cmd.fileEnd(r))
+    }
+
     private fun onFileEvent(ev: Ev) {
         when (ev) {
             is Ev.FileStarted -> pendingFiles.remove(ev.req)?.let { row -> fileOut[ev.fileId] = row; setStatus(row, "sending 0/${ev.chunks}") }
             // Pages and pictures we asked for go to the Pages screen, not a chat.
-            is Ev.FileIncoming -> if (RadioRec.expecting(ev.mime)) {
+            is Ev.FileIncoming -> if (AtakBridge.onIncoming(ev)) Unit else if (RadioRec.expecting(ev.mime)) {
                 if (ev.size in 1..65536) recIn[ev.fileId] = Incoming(0, ByteArray(ev.size), ev.mime, ev.name, ev.from)
             } else if (!Pages.onIncoming(ev)) {
                 if (ev.size <= 0 || ev.size > 16 * 1024 * 1024) return
@@ -583,7 +606,7 @@ object Node : LinkListener {
                 fileIn[ev.fileId] = Incoming(row, ByteArray(ev.size), ev.mime, ev.name, ev.from)
                 bump()
             }
-            is Ev.FileChunk -> if (recIn.containsKey(ev.fileId)) recIn[ev.fileId]?.let { f ->
+            is Ev.FileChunk -> if (AtakBridge.onChunk(ev)) Unit else if (recIn.containsKey(ev.fileId)) recIn[ev.fileId]?.let { f ->
                 val n = minOf(ev.data.size, f.buf.size - ev.offset)
                 if (ev.offset >= 0 && n > 0) System.arraycopy(ev.data, 0, f.buf, ev.offset, n)
             } else if (!Pages.onChunk(ev)) fileIn[ev.fileId]?.let { f ->
@@ -596,7 +619,7 @@ object Node : LinkListener {
                 }
             // A file kept in the node's file mailbox keeps its file id (in the
             // msgId column), so it can be cancelled and marked delivered later.
-            is Ev.FileDone -> if (!ev.outgoing && recIn.containsKey(ev.fileId)) recIn.remove(ev.fileId)?.let { f ->
+            is Ev.FileDone -> if (!ev.outgoing && AtakBridge.onDone(ev)) Unit else if (!ev.outgoing && recIn.containsKey(ev.fileId)) recIn.remove(ev.fileId)?.let { f ->
                 if (ev.ok) RadioRec.received(f.from, f.buf) else RadioRec.failed(ev.text)
             } else if (!ev.outgoing && Pages.onDone(ev)) Unit else if (ev.outgoing) (fileOut.remove(ev.fileId) ?: db.byMsgId(ev.fileId))?.let { row ->
                 when {
@@ -1241,6 +1264,7 @@ object Node : LinkListener {
             is Ev.Direct -> {
                 heard(ev.from) { it.copy(hops = ev.hops) }
                 incoming("dm:${ev.from}", ev.from, ev.text, ev.hops, label(ev.from))
+                AtakBridge.onDirect(ev.from, ev.text)
             }
             is Ev.Channel -> incoming("ch:${ev.channel}", ev.from, ev.text, ev.hops,
                 "#${channels.value[ev.channel] ?: "channel"} · ${label(ev.from)}")

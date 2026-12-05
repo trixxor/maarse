@@ -207,6 +207,12 @@ class Prefs(ctx: Context) {
     var equipment: WarDrive.Equipment?
         get() = p.getString("wardrivingEquipment", null)?.let { s -> runCatching { WarDrive.parseEquipment(org.json.JSONObject(s)) }.getOrNull() }
         set(v) = p.edit().putString("wardrivingEquipment", v?.let { WarDrive.equipmentJson(it).toString() }).apply()
+    /** ATAK on this phone: the bridge is off until the person turns it on (see [AtakBridge]). */
+    var atak: Boolean get() = p.getBoolean("atak", false); set(v) = p.edit().putBoolean("atak", v).apply()
+    /** The UDP port ATAK reads CoT from (ATAK's default input is 4242). */
+    var atakInPort: Int get() = p.getInt("atakIn", 4242); set(v) = p.edit().putInt("atakIn", v).apply()
+    /** The loopback UDP port Må:rse listens on for ATAK's output and chat. */
+    var atakListenPort: Int get() = p.getInt("atakListen", 4243); set(v) = p.edit().putInt("atakListen", v).apply()
     var notifyMessages: Boolean get() = p.getBoolean("notifyMsg", true); set(v) = p.edit().putBoolean("notifyMsg", v).apply()
     /** MeshCore nodes in the node list outside their own filter. */
     var showMeshcoreNodes: Boolean get() = p.getBoolean("showMcNodes", true); set(v) = p.edit().putBoolean("showMcNodes", v).apply()

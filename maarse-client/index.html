@@ -1263,6 +1263,9 @@
 .wz-pin { fill: var(--accent); filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); pointer-events: none; } .wz-area { fill: var(--accent); opacity: .18; pointer-events: none; }
 .wz-chk li.run .wz-st, .wz-chk li.ask .wz-st { border-top-color: transparent; }
 .wz-dlg ol.words { columns: 3; padding-left: 28px; }
+ol.words3 { columns: 3; column-fill: auto; height: 12.5em; padding-left: 28px; margin: 8px 0; font-family: ui-monospace, Consolas, monospace; }
+ol.words3 li { height: 1.5em; }
+.wordspanel .qr { max-width: 280px; margin: 8px auto; }
 @media (max-width: 700px) { .wz-first { width: 100%; height: 100%; border-radius: 0; } .wz-two { flex-wrap: wrap; } }
   /* Settings: Simple shows a few things, Advanced everything (the menu at the top of Settings). */
   .snav.simple .adv { display: none; }
@@ -6227,10 +6230,10 @@ function fsDraw() {
     }
     case "phrase": {
       if (!acct.phrase) { wrap.append(el("h3", { textContent: "Making your account…" }), el("p", { className: "wz-sub", textContent: "This takes a few seconds." })); break; }
-      wrap.append(el("h3", { textContent: "Write down these 24 words" }),
+      wrap.append(el("h3", { textContent: "Your 24 words" }),
         el("p", { className: "wz-sub", textContent: "They are your account. With them you can make a new master device if this one is lost. They are shown only now; anyone who has them owns the account." }),
-        el("ol", { className: "words" }, ...acct.phrase.split(" ").map(x => el("li", { textContent: x }))));
-      foot(btn("I have written them down", () => { acct.phrase = null; fsGo("radioask"); })); break;
+        wordsPanel(acct.phrase));
+      foot(btn("I have saved them", () => { acct.phrase = null; fsGo("radioask"); })); break;
     }
     case "radioask": {
       wrap.append(el("h3", { textContent: "Do you have a Må:rse radio?" }), el("p", { className: "wz-sub", textContent: "A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet." }),
@@ -9125,6 +9128,25 @@ function qrBox(text) {
   try { w.innerHTML = QR.svg(text); } catch (e) { w.textContent = "(The QR code could not be made: " + e.message + ")"; }
   return w;
 }
+// The 24 words of a new account: all on screen at once (three columns of eight), as a QR code, or saved as a file.
+function wordsPanel(phrase) {
+  const wrap = el("div", { className: "wordspanel" });
+  const grid = el("ol", { className: "words3" }, ...phrase.split(" ").map(x => el("li", { textContent: x })));
+  const qr = qrBox(phrase); qr.hidden = true;
+  const toggle = el("button", { type: "button", textContent: "Show as QR" });
+  toggle.onclick = () => { qr.hidden = !qr.hidden; grid.hidden = !qr.hidden; toggle.textContent = qr.hidden ? "Show as QR" : "Show words"; };
+  const save = el("button", { type: "button", textContent: "Save as file" });
+  const note = el("p", { className: "hint" });
+  save.onclick = () => {
+    const url = URL.createObjectURL(new Blob([phrase + "\n"], { type: "text/plain" }));
+    const link = el("a", { href: url, download: "maarse-account-words.txt" });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    note.textContent = "Saved. Keep the file somewhere safe: anyone who has it owns the account.";
+  };
+  wrap.append(grid, qr, el("div", { className: "row" }, toggle, save), note);
+  return wrap;
+}
 function copyRow(text) {
   const t = el("div", { className: "linktext", textContent: text });
   const b = el("button", { textContent: "Copy" });
@@ -10704,11 +10726,10 @@ function renderAccount(box) {
   if (p?.state === 2) appendMeshcoreAccess(w);
   if (acct.err) w.append(el("p", { className: "warn", textContent: acct.err }));
   if (acct.phrase) {
-    const words = acct.phrase.split(" ");
-    const grid = el("ol", { className: "words" }, ...words.map(x => el("li", { textContent: x })));
-    const done = el("button", { className: "primary", textContent: "I have written them down" });
+    const grid = wordsPanel(acct.phrase);
+    const done = el("button", { className: "primary", textContent: "I have saved them" });
     done.onclick = () => { acct.phrase = null; renderChat(); };
-    w.append(el("h3", { textContent: "Write down these 24 words" }),
+    w.append(el("h3", { textContent: "Your 24 words" }),
       el("p", { textContent: "They are your account. With them you can make a new master device if this one is lost. They are shown only now; anyone who has them owns the account." }), grid, done);
     return;
   }
@@ -10751,6 +10772,8 @@ function renderAccount(box) {
     wait.onclick = () => send(Cmd.personSetup(r(), 3));
     const ta = el("textarea", { placeholder: "The 24 words, separated by spaces", rows: 3 });
     ta.style.width = "100%";
+    const wf = el("input", { type: "file", accept: ".txt,text/plain" });
+    wf.onchange = async () => { const f = wf.files?.[0]; if (f) ta.value = (await f.text()).trim().toLowerCase().split(/\s+/).join(" "); };
     const rs = el("button", { textContent: "Restore from the 24 words (this becomes the master device)" });
     rs.onclick = () => send(Cmd.personSetup(r(), 2, ta.value.trim().toLowerCase().split(/\s+/).join(" ")));
     const file = el("input", { type: "file", accept: ".maarse" });
@@ -10770,7 +10793,7 @@ function renderAccount(box) {
     };
     const restore = el("details", {}, el("summary", { textContent: "Restore an account from a backup" }),
       el("p", { className: "hint", textContent: "From a backup file and its 6-word code:" }), file, code, rb,
-      el("p", { className: "hint", textContent: "Or from the 24 words:" }), ta, rs);
+      el("p", { className: "hint", textContent: "Or from the 24 words (type them, or open the words file you saved):" }), ta, wf, rs);
     w.append(el("div", { className: "row" }, mk, wait),
       el("p", { className: "hint", textContent: "Already have an account on your phone or another computer? Choose \"Link this device to my account\": two accounts would mean two addresses." }),
       restore);

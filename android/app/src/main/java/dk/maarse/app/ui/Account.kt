@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import dk.maarse.app.Node
 import dk.maarse.app.PersonOp
@@ -133,6 +135,18 @@ private fun NoAccount() {
         }
         Text("Or from the 24 words", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
         OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), label = { Text("The 24 words, separated by spaces") })
+        val pickWords = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+                ?.let { words = it.trim().lowercase().split(Regex("\\s+")).joinToString(" ") }
+        }
+        val scanWords = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+            r.contents?.let { words = it.trim().lowercase().split(Regex("\\s+")).joinToString(" ") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { pickWords.launch(arrayOf("text/*")) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Open words file") }
+            OutlinedButton(onClick = { scanWords.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("Scan the QR code of your 24 words").setBeepEnabled(false).setOrientationLocked(false)) },
+                Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Scan QR") }
+        }
         Button(onClick = { Node.personSetup(PersonOp.RESTORE, words.trim().lowercase()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = words.trim().split(Regex("\\s+")).size == 24) {
             Text("Restore from the words")
         }
@@ -337,18 +351,41 @@ private fun Dialogs() {
     val phrase by Node.phrase.collectAsState()
     val linked by Node.linked.collectAsState()
     phrase?.let { words ->
+        var showQr by remember { mutableStateOf(false) }
+        var savedWords by remember { mutableStateOf<String?>(null) }
+        val saveWords = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) savedWords = if (runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write((words + "\n").toByteArray()) } }.isSuccess)
+                "Saved. Keep the file somewhere safe: anyone who has it owns the account." else "Could not save the file."
+        }
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Write down these 24 words") },
+            title = { Text("Your 24 words") },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("They are your account. With them you can make a new master device if this one is lost. They are shown only now; anyone who has them owns the account.")
-                    words.split(" ").chunked(2).forEachIndexed { row, ws ->
-                        Text(ws.mapIndexed { i, w -> "%2d. %-10s".format(row * 2 + i + 1, w) }.joinToString(" "), fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("They are your account. With them you can make a new master device if this one is lost. They are shown only now; anyone who has them owns the account.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (showQr) {
+                        androidx.compose.foundation.Image(qrBitmap(words).asImageBitmap(), "QR code of the 24 words", Modifier.fillMaxWidth().aspectRatio(1f))
+                    } else {
+                        // All 24 at once: three columns of eight, numbered down the columns.
+                        val list = words.split(" ")
+                        Row(Modifier.fillMaxWidth()) {
+                            for (col in 0 until 3) Column(Modifier.weight(1f)) {
+                                for (row in 0 until 8) {
+                                    val n = col * 8 + row
+                                    Text("%2d %s".format(n + 1, list.getOrElse(n) { "" }), fontFamily = FontFamily.Monospace, fontSize = 13.sp, softWrap = false, modifier = Modifier.padding(vertical = 2.dp))
+                                }
+                            }
+                        }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showQr = !showQr }, Modifier.weight(1f)) { Text(if (showQr) "Show words" else "Show as QR") }
+                        OutlinedButton(onClick = { saveWords.launch("maarse-account-words.txt") }, Modifier.weight(1f)) { Text("Save as file") }
+                    }
+                    savedWords?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             },
-            confirmButton = { TextButton(onClick = { Node.phrase.value = null }) { Text("I have written them down") } },
+            confirmButton = { TextButton(onClick = { Node.phrase.value = null }) { Text("I have saved them") } },
         )
     }
     linked?.let { l ->

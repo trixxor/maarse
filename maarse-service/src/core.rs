@@ -114,6 +114,7 @@ fn init_first_run() -> Result<(), String> {
         }
         fs::write(&marker, "role client chosen at first start\n").map_err(|e| e.to_string())?;
     }
+    choose_web_port(&settings)?;
     // Every client joins the open backbone (nj01) unless the person chose otherwise. Done once, also for
     // installs that already started: removing `--public` later in Settings sticks.
     let public = data_dir().join(".public-default");
@@ -134,6 +135,39 @@ fn init_first_run() -> Result<(), String> {
         fs::write(&public, "the open backbone is on by default\n").map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Port 8080 is often taken by another program. When the settings name no `--http` address and 8080
+/// cannot be used, the first free port from 8765 is written to the settings, so the host, the tray app
+/// and "Open Må:rse" all use the same address from then on. A port the person chose is never changed.
+fn choose_web_port(settings: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(settings).unwrap_or_default();
+    if text.lines().any(|l| l.trim().starts_with("--http")) {
+        return Ok(());
+    }
+    let free = |port: u16| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok();
+    // A host from before a restart can still be letting go of 8080: look for a few seconds.
+    for _ in 0..6 {
+        if free(8080) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let Some(port) = first_free_port(8765, 8800, free) else {
+        return Ok(());
+    };
+    let mut text = text;
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("--http 127.0.0.1:{port}\n"));
+    fs::write(settings, text).map_err(|e| format!("Could not write the settings: {e}"))?;
+    log_line(&format!("Port 8080 is in use: the web client uses 127.0.0.1:{port}"));
+    Ok(())
+}
+
+fn first_free_port(from: u16, to: u16, free: impl Fn(u16) -> bool) -> Option<u16> {
+    (from..=to).find(|p| free(*p))
 }
 
 /// Removes the `.old` files an update leaves behind.
@@ -496,4 +530,27 @@ pub fn handle(command: &str) -> Status {
         _ => {}
     }
     status()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_first_free_port() {
+        assert_eq!(first_free_port(8765, 8800, |_| true), Some(8765));
+        assert_eq!(first_free_port(8765, 8800, |p| p >= 8768), Some(8768));
+        assert_eq!(first_free_port(8765, 8767, |_| false), None);
+    }
+
+    #[test]
+    fn a_chosen_port_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("maarse-port-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let settings = dir.join("settings.txt");
+        fs::write(&settings, "--http 127.0.0.1:9999\n").unwrap();
+        choose_web_port(&settings).unwrap();
+        assert_eq!(fs::read_to_string(&settings).unwrap(), "--http 127.0.0.1:9999\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

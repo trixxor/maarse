@@ -62,7 +62,7 @@ bold "2/4  Installing"
 # Web client port: the one chosen before (update), MAARSE_PORT, or the first free one from 8765.
 port_free() { ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 PORT=${MAARSE_PORT:-}
-if [ -z "$PORT" ] && [ -f "$UNIT" ]; then PORT=$(sed -n 's/.*--http 127\.0\.0\.1:\([0-9]*\).*//p' "$UNIT" | head -n1); fi
+if [ -z "$PORT" ] && [ -f "$UNIT" ]; then PORT=$(sed -n 's/.*--http 127\.0\.0\.1:\([0-9]*\).*/\1/p' "$UNIT" | head -n1); fi
 if [ -z "$PORT" ]; then
   PORT=8765
   while ! port_free "$PORT" && [ "$PORT" -lt 8800 ]; do PORT=$((PORT + 1)); done

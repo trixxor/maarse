@@ -6308,9 +6308,9 @@ function fsDraw() {
     }
     case "radioask": {
       wrap.append(el("h3", { textContent: "Do you have a Må:rse radio?" }), el("p", { className: "wz-sub", textContent: "A small LoRa radio, for example a Heltec or a WisMesh. With one, Må:rse also works where there is no internet." }),
-        opt("yes", "radio", "Yes, set it up now", "Plug it in or switch it on. The guide finds it and sets it up in a few steps.", "Recommended", "radio"),
+        opt("yes", "radio", transport instanceof WsTransport ? "Yes, use it with this computer" : "Yes, set it up now", transport instanceof WsTransport ? "Recommended. The radio becomes this computer's antenna and the computer stays the node. Plug it in; its port is chosen in the settings next." : "Plug it in or switch it on. The guide finds it and sets it up in a few steps.", "Recommended", "radio"),
         opt("no", "radio", "Not now", "Start with chats. You can set up a radio later under Mesh › Radios.", "", "chat"));
-      foot(btn("Back", () => fsGo(fsOrder()[fsOrder().indexOf("radioask") - 1]), true, "wz-btn"), btn("Continue", () => { if (FS.radio === "yes") { fsClose(); wzOpen(); } else fsGo("ready"); }));
+      foot(btn("Back", () => fsGo(fsOrder()[fsOrder().indexOf("radioask") - 1]), true, "wz-btn"), btn("Continue", () => { if (FS.radio === "yes") { fsClose(); /* A host is the node: the radio is only its antenna, so no role to choose. */ if (transport instanceof WsTransport) setView("computer"); else wzOpen(); } else fsGo("ready"); }));
       break;
     }
     case "share": {

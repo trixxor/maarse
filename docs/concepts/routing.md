@@ -63,6 +63,6 @@ These were tried and dropped; the numbers are in the decision log.
 Meshtastic floods everything; MeshCore routes along learned paths but has no
 built-in internet link; Reticulum routes globally but announces cost a lot of
 airtime on LoRa. A table with strengths and weaknesses is in the
-[README](../../README.md#why-another-mesh) and the long form in
+[README](../../README.md#where-mårse-is-better-than-meshcore) and the long form in
 [compare.md](../../compare.md). These comparisons come from documentation and the
 simulator, not from field measurements.

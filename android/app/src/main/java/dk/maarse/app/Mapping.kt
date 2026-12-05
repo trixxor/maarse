@@ -41,6 +41,10 @@ object Mapping {
         val noRadio: Boolean = false,
         /** The route driven this trip, one position about every 15 m; stays after stopping until the next trip. */
         val track: List<CarMap.Geo> = emptyList(),
+        /** What the trip found, per repeater. */
+        val found: Map<String, WarFound.Found> = emptyMap(),
+        /** Repeaters this phone had heard before this trip started: the others are new to it. */
+        val before: Set<String> = emptySet(),
         /** Places of this trip where nothing answered (snr is [CarMap.SILENT]). */
         val quiet: List<History.Spot> = emptyList(),
         /** Metres along [track]. */
@@ -96,6 +100,23 @@ object Mapping {
     /** Scan while war driving (uses a little airtime). On unless switched off. */
     fun scanning(context: Context) = prefs(context).getBoolean("scan", true)
     fun setScanning(context: Context, on: Boolean) = prefs(context).edit().putBoolean("scan", on).apply()
+
+    /** Every repeater this phone has heard on a trip, kept so that a trip can say which ones are new. */
+    fun ever(context: Context): Set<String> = prefs(context).getStringSet("ever", null)?.toSet() ?: emptySet()
+    private fun remember(addr: String) {
+        if (addr !in ever(app)) prefs(app).edit().putStringSet("ever", ever(app) + addr).apply()
+    }
+
+    /** Where a repeater stands, from what the radio heard or what the shared server knows. */
+    private fun repeaterAt(addr: String): CarMap.Geo? =
+        Node.nodes.value[addr]?.let { n -> if (n.lat != null && n.lon != null) CarMap.Geo(n.lat!!, n.lon!!) else null }
+            ?: KnownNodes.list.value.firstOrNull { it.addr == addr }?.let { CarMap.Geo(it.lat, it.lon) }
+
+    private fun found(s: State, addr: String, snr: Int?, from: CarMap.Geo, now: Long, point: Boolean): State {
+        val to = repeaterAt(addr)
+        remember(addr)
+        return s.copy(found = WarFound.record(s.found, addr, snr, to?.let { History.distanceM(from.lat, from.lon, it.lat, it.lon) }, now, point))
+    }
 
     /** Our own repeaters: what they answer is not coverage. */
     fun own(context: Context): Set<String> = prefs(context).getStringSet("own", null)?.toSet() ?: emptySet()
@@ -191,7 +212,7 @@ object Mapping {
             s.copy(
                 spots = s.spots + 1, saved = s.saved + if (kept) 1 else 0, heard = s.heard + node.addr,
                 newest = if (node.addr in s.heard) s.newest else node.addr,
-            )
+            ).let { found(it, node.addr, e.snr, at.at, now, kept) }
         }
     }
 
@@ -241,7 +262,7 @@ object Mapping {
         alias = WarDrive.newId()
         moving.clear()
         location = null
-        state.value = State(active = true, trip = WarDrive.newId(), startedAt = System.currentTimeMillis())
+        state.value = State(active = true, trip = WarDrive.newId(), startedAt = System.currentTimeMillis(), before = ever(app))
         val m = app.getSystemService(LocationManager::class.java)
         manager = m
         val have = m.getProviders(true)
@@ -277,7 +298,9 @@ object Mapping {
         val repeaters = fixed.filterKeys { it.rssi != 0 && it.ageS <= Drive.FRESH_S }.values
         state.update { s ->
             val fresh = repeaters.firstOrNull { it !in s.heard }
-            s.copy(spots = s.spots + 1, saved = s.saved + if (kept) 1 else 0, heard = s.heard + repeaters, newest = fresh ?: s.newest)
+            var next = s.copy(spots = s.spots + 1, saved = s.saved + if (kept) 1 else 0, heard = s.heard + repeaters, newest = fresh ?: s.newest)
+            for ((n, addr) in fixed) if (n.rssi != 0 && n.ageS <= Drive.FRESH_S) next = found(next, addr, n.snr, at.at, now, kept && addr == fixed.getValue(best))
+            next
         }
     }
 

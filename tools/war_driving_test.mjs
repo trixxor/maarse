@@ -9,7 +9,8 @@ const m = html.match(/\/\/ <war-driving>([\s\S]*?)\/\/ <\/war-driving>/);
 if (!m) throw new Error("could not find the <war-driving> block in index.html");
 const W = new Function(m[1] + `
 return { WD, wdNewId, wdMetres, wdCell, wdKeep, wdFixed, wdFixedNeighbours, wdRecord, wdPosition, wdScanDue, wdKeepFor, wdSilence, wdCounts,
-  wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete, wdCells, wdCellCentre, wdQuality };`)();
+  wdEquipment, wdPoint, wdServer, wdNickOk, wdBatch, wdSync, wdDelete, wdCells, wdCellCentre, wdQuality,
+  wdFoundRecord, wdFoundSorted, wdFoundSummary, wdKm, wdDb };`)();
 
 let checks = 0;
 const test = async (name, fn) => { await fn(); checks++; console.log("OK  " + name); };
@@ -342,6 +343,24 @@ await test("trip cells: the best signal of a cell wins, silence loses to any ans
 
 await test("trip cell quality: strong from 0 dB, medium to -10 dB, weak below, silent without an answer (as in the app)", () => {
   assert.deepEqual([5, 0, -1, -10, -11, null].map(W.wdQuality), ["strong", "strong", "medium", "medium", "weak", "silent"]);
+});
+
+
+await test("what a trip found: points add up, best signal and farthest distance stay, passers-by have no point (as WarFound.kt)", () => {
+  const f = new Map();
+  W.wdFoundRecord(f, "a", -5, 1000, 100); W.wdFoundRecord(f, "a", 8, 4200, 200); W.wdFoundRecord(f, "a", 2, 900, 300);
+  assert.deepEqual(f.get("a"), { addr: "a", points: 3, best: 8, far: 4200, first: 100 });
+  W.wdFoundRecord(f, "b", 11, 4200, 10); W.wdFoundRecord(f, "c", 2, 6200, 20); W.wdFoundRecord(f, "z", 3, null, 5, false);
+  assert.equal(f.get("z").points, 0); assert.equal(f.get("z").far, null);
+  f.delete("z");
+  W.wdFoundRecord(f, "d", -9, 11400, 30);
+  assert.deepEqual(W.wdFoundSorted(f, "newest").map(x => x.addr), ["d", "a", "c", "b"].sort((x, y) => f.get(y).first - f.get(x).first));
+  assert.deepEqual(W.wdFoundSorted(f, "strongest").map(x => x.addr), ["b", "a", "c", "d"]);
+  assert.deepEqual(W.wdFoundSorted(f, "farthest").map(x => x.addr), ["d", "c", "a", "b"].sort((x, y) => f.get(y).far - f.get(x).far));
+  const sum = W.wdFoundSummary(f, new Set(["c"]));
+  assert.deepEqual(sum, { found: 4, fresh: 3, points: 6, best: 11, far: 11400 });
+  assert.equal(W.wdKm(850), "850 m"); assert.equal(W.wdKm(4200), "4.2 km"); assert.equal(W.wdKm(null), "–");
+  assert.equal(W.wdDb(11), "+11 dB"); assert.equal(W.wdDb(-6), "-6 dB"); assert.equal(W.wdDb(null), "–");
 });
 
 console.log(`\n${checks} war driving checks passed`);

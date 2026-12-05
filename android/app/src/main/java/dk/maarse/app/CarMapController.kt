@@ -62,6 +62,7 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
                 // stay black. The car answers with the surface it has now.
                 askForSurface()
                 startLocation()
+                KnownNodes.refresh(carContext)
                 job = owner.lifecycleScope.launch {
                     launch {
                         // Ask the node who it hears, often enough for a moving car (nothing is sent on the air).
@@ -76,7 +77,7 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
                         delay(2000)
                         if (surface == null) askForSurface()
                     }
-                    combine(listOf(Node.nodes, Node.neighbors, Node.stats, Node.conn, Node.unread, History.spots, OfflineMap.state, Mapping.state)) { it.toList() }
+                    combine(listOf(Node.nodes, KnownNodes.list, Node.neighbors, Node.stats, Node.conn, Node.unread, History.spots, OfflineMap.state, Mapping.state)) { it.toList() }
                         .conflate().collect {
                             draw()
                             delay(1000) // several changes at once make one redraw
@@ -128,13 +129,20 @@ class CarMapController(private val carContext: CarContext, owner: LifecycleOwner
 
     fun repeaters(): List<CarMapRenderer.Repeater> {
         val heard = Node.neighbors.value.filter { CarMap.strongest(listOf(it)) != null }.map { it.prefix }
-        return Node.nodes.value.values.mapNotNull { n ->
+        val own = Node.nodes.value.values.mapNotNull { n ->
             val lat = n.lat ?: return@mapNotNull null
             val lon = n.lon ?: return@mapNotNull null
             if (kindOf(n) != NodeKind.REPEATER) return@mapNotNull null
             val point = CarMap.Point(n.addr, CarInbox.spokenName(Node.label(n.addr)), CarMap.Geo(lat, lon))
             CarMapRenderer.Repeater(point, heard.any { n.addr.startsWith(it) })
         }
+        // Fixed repeaters the shared server knows a position for, when our own list has none for them.
+        val ownAddr = own.map { it.point.id }.toSet()
+        val shared = KnownNodes.list.value.filter { it.addr !in ownAddr && Node.nodes.value[it.addr]?.lat == null }.map { k ->
+            val point = CarMap.Point(k.addr, CarInbox.spokenName(k.name.ifBlank { Node.label(k.addr) }), CarMap.Geo(k.lat, k.lon))
+            CarMapRenderer.Repeater(point, heard.any { k.addr.startsWith(it) })
+        }
+        return own + shared
     }
 
     private fun canDrive() = CarMap.warDriving(Node.prefs.mode, ModemBridge.enabled(carContext))

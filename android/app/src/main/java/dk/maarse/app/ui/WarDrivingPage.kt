@@ -96,7 +96,7 @@ fun WarDriveStartStop(modifier: Modifier = Modifier, onSetUp: () -> Unit) {
 
 /** Settings > War driving: the equipment, what the radio reports, ping, and start and stop. */
 @Composable
-fun WarDrivingPage() {
+fun WarDrivingPage(onFound: () -> Unit = {}) {
     val context = LocalContext.current
     val saved = remember { Node.prefs.equipment }
     var antenna by remember { mutableStateOf(saved?.antenna) }
@@ -154,6 +154,8 @@ fun WarDrivingPage() {
         Text(tr("{0} repeaters and anchors known. Only they are counted.", repeaters), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+
+    WarFoundCard(onFound)
 
     GroupTitle("Trip")
     Card2 {

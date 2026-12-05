@@ -3119,6 +3119,29 @@ async function wdDelete({ fetcher, server, queue, account, trip }) {
     return { state: "offline", error: String(e?.message || e) };
   }
 }
+
+// What a trip found, per repeater: points, best signal, farthest distance, first heard. Same rules as the Android app (WarFound.kt).
+// `point` says whether a point of the trip was saved for it just now (a repeater heard only in passing is found, with no point).
+function wdFoundRecord(found, addr, snr, distM, now, point = true) {
+  const old = found.get(addr);
+  const best = [old?.best, snr].filter(v => v != null);
+  const far = [old?.far, distM].filter(v => v != null);
+  found.set(addr, { addr, points: (old?.points || 0) + (point ? 1 : 0), best: best.length ? Math.max(...best) : null,
+    far: far.length ? Math.max(...far) : null, first: old?.first ?? now });
+  return found;
+}
+function wdFoundSorted(found, order) {
+  const all = [...found.values()];
+  if (order === "strongest") return all.sort((a, b) => (b.best ?? -1e9) - (a.best ?? -1e9) || b.points - a.points);
+  if (order === "farthest") return all.sort((a, b) => (b.far ?? -1) - (a.far ?? -1) || b.points - a.points);
+  return all.sort((a, b) => b.first - a.first);
+}
+function wdFoundSummary(found, before) {
+  const all = [...found.values()], max = key => { const v = all.map(f => f[key]).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+  return { found: all.length, fresh: all.filter(f => !before.has(f.addr)).length, points: all.reduce((n, f) => n + f.points, 0), best: max("best"), far: max("far") };
+}
+const wdKm = m => m == null ? "–" : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+const wdDb = snr => snr == null ? "–" : `${snr > 0 ? "+" : ""}${snr} dB`;
 // </war-driving>
 
 // The points waiting to be uploaded, in the browser's database so that they survive a reload. Without one (some
@@ -3160,6 +3183,7 @@ const wd = {
   upload: "", busy: false, sent: 0, top: null, problem: "", message: "", shareMessage: "",
   // The trip as seen on the map: the route, the places where something answered (snr) or nothing did (snr null), and when it began.
   trail: [], spots: [], dist: 0, startedAt: 0, heard: new Set(),
+  found: new Map(), before: new Set(),   // what the trip found per repeater, and the repeaters earlier trips had heard
 };
 const wdRadioNode = () => !!transport && !(transport instanceof WsTransport);
 // Through the program on this computer, whose radio is where we are: only answers to scans count, as scans travel by
@@ -3269,6 +3293,18 @@ async function wdTick() {
 
 // Saves one measurement, unless the trip already has enough of this node (or of silence) here. True when saved.
 async function wdSave(at, t, node, snr, rssi, snrUp) {
+  const kept = await wdSaveOne(at, t, node, snr, rssi, snrUp);
+  if (node) wdFound(node, snr, at, t, kept);
+  return kept;
+}
+// A repeater heard: where it stands comes from what we heard of it, or from the shared server's public map.
+function wdFound(addr, snr, at, t, point) {
+  const p = state.nodeInfo.get(addr)?.position || KNOWN.list.find(k => k.addr === addr);
+  wdFoundRecord(wd.found, addr, snr, p ? wdMetres(at, p) : null, t, point);
+  const ever = new Set(store.get("wd-ever", []));
+  if (!ever.has(addr)) { ever.add(addr); store.set("wd-ever", [...ever]); }
+}
+async function wdSaveOne(at, t, node, snr, rssi, snrUp) {
   // Through a program, only the radio that sent the scan is known.
   wd.spots.push({ lat: at.lat, lon: at.lon, snr: node ? snr : null });
   if (node) wd.heard.add(node);
@@ -3324,6 +3360,9 @@ async function wdOnNeighbours(list) {
   const own = wdOwn();
   const best = wdRecord(wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()).filter(n => wdCounts(n.addr, wd.moving.has(n.addr), own)), wd.seen);
   if (best) await wdSave(at, Date.now(), best.addr, best.snr, best.rssi);
+  // The others heard just now are found too, with no point of their own.
+  for (const n of wdFixedNeighbours(list, state.nodeInfo, state.contacts.keys()).filter(n => wdCounts(n.addr, wd.moving.has(n.addr), own)))
+    if (n.rssi !== 0 && n.age <= WD.FRESH_S && n !== best) wdFound(n.addr, n.snr, at, Date.now(), false);
 }
 
 // What the radio says about itself; only this connection's answers are used.
@@ -3371,7 +3410,7 @@ async function wdStartPressed() {
   if (wd.active) return;
   if (wdNotReady()) { wd.problem = "War driving could not start"; return wdRefresh(); }
   Object.assign(wd, { active: true, trip: wdNewId(), saved: 0, seen: new Map(), fields: new Map(), asked: null, silence: wdSilence(),
-    alias: wdNewId(), moving: new Set(), noRadio: false, shareMessage: "", trail: [], spots: [], dist: 0, startedAt: Date.now(), heard: new Set() });
+    alias: wdNewId(), moving: new Set(), noRadio: false, shareMessage: "", trail: [], spots: [], dist: 0, startedAt: Date.now(), heard: new Set(), found: new Map(), before: new Set(store.get("wd-ever", [])) });
   store.set("wd-last-trip", wd.trip); store.set("wd-refused", {});
   devGpsApply();
   wdWake();
@@ -3527,8 +3566,10 @@ function renderWarDriving(box) {
     row(button("wd-delete", "Delete my data", () => { wdDeletePressed(); }, "danger")),
     note("wd-share-message"));
 
+
+  const foundCard = el("div", { className: "card", id: "wd-found-card" });
   const tripMap = el("div", { className: "wdmap", id: "wd-map-card" }, el("div", { className: "wdm", id: "wd-mgl" }), el("div", { className: "wdnone", id: "wd-none", textContent: "Your route and the cells you have covered show here once you start a trip." }), el("div", { className: "wdbar", id: "wd-bar" }));
-  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", tripMap, trip, equipment, radio, sharing);
+  const page = setPage(box, "War driving", "Where your radio hears the network, shared as open data", tripMap, trip, foundCard, equipment, radio, sharing);
   page.id = "wd-page";
   wdMapStart();
   if (devGpsOn()) devGpsApply();
@@ -3654,6 +3695,35 @@ function wdMapUpdate() {
   if (wd.active) WD_MAP.fittedTrip = false;
 }
 
+
+// The list of what the trip found, with statistics: drawn again at every refresh of the page.
+let wdFoundOrder = "newest";
+function wdFoundDraw() {
+  const card = $("wd-found-card");
+  if (!card) return;
+  card.hidden = !wd.found.size;
+  if (!wd.found.size) return card.replaceChildren();
+  const sum = wdFoundSummary(wd.found, wd.before);
+  const stat = (v, l) => el("div", { style: "text-align:center;background:var(--raised);border-radius:12px;padding:8px 4px" }, el("div", { style: "font-size:20px;font-weight:700;color:var(--accent)", textContent: v }), el("div", { className: "cardnote", style: "margin:0", textContent: l }));
+  const chips = el("div", { className: "row" }, ...[["newest", "Newest"], ["strongest", "Strongest"], ["farthest", "Farthest"]].map(([k, label]) =>
+    el("button", { type: "button", textContent: label, className: wdFoundOrder === k ? "primary" : "", onclick: () => { wdFoundOrder = k; wdFoundDraw(); } })));
+  const head = ["Name", "Points", "Best signal", "Distance", "First heard"];
+  const rows = wdFoundSorted(wd.found, wdFoundOrder).map(f => el("tr", {},
+    el("td", {}, el("b", { textContent: wdFoundName(f.addr) }), wd.before.has(f.addr) ? "" : el("b", { textContent: " NEW", style: "color:var(--accent);font-size:12px" })),
+    el("td", { textContent: String(f.points) }), el("td", { textContent: wdDb(f.best) }), el("td", { textContent: wdKm(f.far) }),
+    el("td", { textContent: new Date(f.first).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })));
+  card.replaceChildren(el("h4", { textContent: "Found on this trip" }),
+    el("div", { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px" },
+      stat(String(sum.found), "Repeaters found"), stat(String(sum.fresh), "New to you"), stat(String(sum.points), "Points"),
+      stat(wdDb(sum.best), "Best signal"), stat(wdKm(sum.far), "Farthest heard"), stat(wdKm(wd.dist), "Driven")),
+    chips,
+    el("div", { style: "overflow-x:auto" }, el("table", { style: "width:100%;border-collapse:collapse;text-align:left" },
+      el("thead", {}, el("tr", {}, ...head.map(h => el("th", { textContent: h, style: "font-size:12px;color:var(--muted);padding:4px 6px" })))), el("tbody", {}, ...rows))),
+    el("p", { className: "cardnote", style: "margin:0", textContent: "NEW means this is the first time this browser has heard it on a trip." }));
+}
+function wdFoundName(addr) {
+  return state.nodeInfo.get(addr)?.name || KNOWN.list.find(k => k.addr === addr)?.name || label(addr);
+}
 function wdRefresh() {
   chip("st-wd", wd.active ? `War driving · ${wd.saved} points` : null);
   if (!$("wd-page")) return;
@@ -3689,6 +3759,7 @@ function wdRefresh() {
   set("wd-radio", r ? `${(r.freq / 1e6).toFixed(3)} MHz · SF${r.sf} · ${(r.bw / 1e3).toFixed(1)} kHz · ${r.power} dBm` : "");
   set("wd-repeaters", `${[...state.nodeInfo.values()].filter(wdFixed).length} repeaters and anchors known. Only they are counted.`);
   set("wd-share-message", wd.shareMessage);
+  wdFoundDraw();
   wdMapUpdate();
 }
 
@@ -12696,6 +12767,22 @@ function devGpsShare() {
 // (red ring = alarm, amber = quiet). Positions are rounded by their owners (10 km or 1 km), shown as a faint circle.
 const MAPV = { cx: 0, cy: 0, s: 3, fitted: false };
 const kmOf = (lat, lon, lat0) => ({ x: (lon) * 111.32 * Math.cos(lat0 * Math.PI / 180), y: -lat * 110.57 });
+// Fixed repeaters the shared server knows a position for (its public map), so the map has them also without a radio.
+const KNOWN = { list: [], at: 0, busy: false };
+async function knownRefresh() {
+  if (KNOWN.busy || Date.now() - KNOWN.at < 600000) return;
+  KNOWN.busy = true; KNOWN.at = Date.now();
+  try {
+    const r = await fetch(wdServerNow().replace(/\/$/, "") + "/api/public/map", { cache: "no-store" });
+    if (r.ok) {
+      const j = await r.json();
+      KNOWN.list = (j.nodes || []).filter(n => !n.mobile && ["Repeater", "Relay", "Anchor"].includes(n.role) && n.lat != null && n.lon != null && /^[0-9a-f]{32}$/.test(String(n.addr).toLowerCase()))
+        .map(n => ({ addr: String(n.addr).toLowerCase(), name: String(n.name || "").trim(), lat: n.lat, lon: n.lon, at: (n.last_seen || 0) * 1000 }));
+      if (state.view === "map") renderChat();
+    }
+  } catch (e) { /* no internet: the nodes we hear ourselves are still shown */ }
+  KNOWN.busy = false;
+}
 function mapPoints() {
   devGpsApply();
   const pts = [];
@@ -12709,6 +12796,11 @@ function mapPoints() {
     if (!k.position) continue;
     pts.push({ id: k.addr, name: label(k.addr), kind: nodeKindOf(k.addr), lat: k.position.lat, lon: k.position.lon, prec: k.position.prec, hops: k.hops, at: k.at });
   }
+  for (const k of KNOWN.list) {
+    if (state.nodeInfo.get(k.addr)?.position) continue;
+    pts.push({ id: k.addr, name: k.name || label(k.addr), kind: "Repeater", lat: k.lat, lon: k.lon, prec: 3, at: k.at });
+  }
+  knownRefresh();
   for (const p of pts) Object.assign(p, kmOf(p.lat, p.lon, 56));
   return pts;
 }

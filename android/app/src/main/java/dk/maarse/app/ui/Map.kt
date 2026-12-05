@@ -24,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import dk.maarse.app.KnownNodes
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +100,9 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     var showRoute by rememberSaveable { mutableStateOf(true) }
     val sensorNodes = (sensors ?: emptyList()).map { it.node }.toSet()
 
+    val known by KnownNodes.list.collectAsState()
+    val knownContext = LocalContext.current
+    LaunchedEffect(Unit) { KnownNodes.refresh(knownContext) }
     val stats by Node.stats.collectAsState()
     val phone = rememberPhonePosition()?.let { CarMap.Geo(it.latitude, it.longitude) }
     val all = buildList {
@@ -110,6 +115,11 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
             if (n.lat == null || n.lon == null || n.addr in sensorNodes) continue
             add(MapPoint(n.addr, friendlyName(Node.label(n.addr)), when (kindOf(n)) { NodeKind.PERSON -> PKind.PERSON; NodeKind.REPEATER -> PKind.REPEATER; NodeKind.UNKNOWN -> PKind.NODE }, n.lat!!, n.lon!!, n.hops, n.lastHeard,
                 value = if (kindOf(n) == NodeKind.PERSON) sharedHow(n.prec) else "", radiusM = shareRadius(n.prec)))
+        }
+        // Fixed repeaters the shared server knows a position for, when our own list has none for them.
+        for (k in known) {
+            if (nodes[k.addr]?.lat != null) continue
+            add(MapPoint(k.addr, k.name.ifBlank { friendlyName(Node.label(k.addr)) }, PKind.REPEATER, k.lat, k.lon, null, k.lastSeenMs))
         }
         for (s in sensors ?: emptyList()) {
             val e = nodes[s.node] ?: continue

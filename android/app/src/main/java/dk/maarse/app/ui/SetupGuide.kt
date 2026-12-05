@@ -135,7 +135,7 @@ private class Guide {
     var owner by mutableStateOf("")
     var contact by mutableStateOf("")
     val admins = mutableStateMapOf<String, Boolean>()
-    var place by mutableStateOf("around")
+    var place by mutableStateOf("hidden")
     var lat by mutableStateOf("")
     var lon by mutableStateOf("")
     var ht by mutableStateOf("8")

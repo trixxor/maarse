@@ -80,7 +80,6 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
         run {
             var guide by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
             var skipped by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            val wifiNow by Node.wifi.collectAsState()
             val myName = Node.me.collectAsState().value?.name.orEmpty()
             if (guide) SetupGuideDialog { guide = false }
             // "Yes, set it up now" in the first start asks for the guide; it opens as soon as the radio is connected.
@@ -89,7 +88,8 @@ fun NetworkScreen(onPage: (NetPage) -> Unit, onConnect: (() -> Unit)? = null) {
             }
             if (conn.mode == Mode.BLE && conn.state == Conn.State.ONLINE) {
                 androidx.compose.runtime.LaunchedEffect(Unit) { Node.send(Cmd.getWifi()) }
-                if (!skipped && !(myName.isNotBlank() && wifiNow?.enabled == true)) {
+                // A radio that already has a name has been set up; only a nameless one is "new".
+                if (!skipped && myName.isBlank()) {
                     androidx.compose.material3.Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                         border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary), color = MaterialTheme.colorScheme.surface) {
                         Column(Modifier.padding(14.dp)) {

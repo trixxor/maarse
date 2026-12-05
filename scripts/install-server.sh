@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Installs (or updates) maarse-server on Debian / Ubuntu.
+#  Installs (or updates) maarse-server on Debian / Ubuntu and on Arch Linux.
 #
 #  Builds the server from the source code, asks for the settings it needs,
 #  installs it as a systemd service that starts at boot, and optionally sets
@@ -23,7 +23,7 @@
 #    /var/lib/maarse-server-state          a counter that notices a restored old data folder
 #                                          (do not back it up or restore it with the data)
 #    /opt/maarse/src                       the source code it was built from
-#    user "maarse" (system user, in the "dialout" group for a USB LoRa modem)
+#    user "maarse" (system user, in the serial group - "dialout" on Debian, "uucp" on Arch - for a USB LoRa modem)
 # =============================================================================
 set -euo pipefail
 
@@ -115,7 +115,16 @@ migrate_args() {
 UPDATE=0
 [ "${1:-}" = "--update" ] && UPDATE=1
 [ "$(id -u)" -eq 0 ] || die "run as root, e.g.: sudo bash $0"
-command -v apt-get >/dev/null || die "this script is for Debian or Ubuntu (apt-get not found)"
+if command -v apt-get >/dev/null; then PKG=apt
+elif command -v pacman >/dev/null; then PKG=pacman
+else die "this script is for Debian, Ubuntu or Arch Linux (neither apt-get nor pacman found)"; fi
+# Installs packages quietly with the distribution's package manager.
+pkg_install() {
+  if [ "$PKG" = apt ]; then apt-get install -y -qq "$@" >/dev/null
+  else pacman -S --needed --noconfirm "$@" >/dev/null; fi
+}
+# The group that owns the USB serial ports.
+if [ "$PKG" = pacman ]; then SERIAL_GROUP=uucp; else SERIAL_GROUP=dialout; fi
 command -v systemctl >/dev/null || die "systemd is needed"
 
 bold "Må:rse server installer"
@@ -124,9 +133,15 @@ echo
 
 # ---------------------------------------------------------------- packages
 bold "1/6  System packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ca-certificates curl git build-essential pkg-config >/dev/null
+if [ "$PKG" = apt ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  pkg_install ca-certificates curl git build-essential pkg-config
+else
+  # Arch is rolling: refresh the whole system first (a partial upgrade is not supported).
+  pacman -Syu --noconfirm >/dev/null
+  pkg_install ca-certificates curl git base-devel pkgconf
+fi
 info "ok: git, compiler, curl"
 
 # ---------------------------------------------------------------- rust
@@ -179,7 +194,7 @@ fi
 if ! id "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
 fi
-usermod -aG dialout "$SVC_USER" 2>/dev/null || true
+usermod -aG "$SERIAL_GROUP" "$SVC_USER" 2>/dev/null || true
 mkdir -p "$DATA" "$STATE"
 chown -R "$SVC_USER:$SVC_USER" "$DATA" "$STATE"
 chmod 0700 "$DATA" "$STATE"
@@ -299,7 +314,7 @@ fi
 bold "6/6  Service"
 DEVICES=""
 if [ -n "${MODEM:-}" ]; then
-  DEVICES="SupplementaryGroups=dialout
+  DEVICES="SupplementaryGroups=$SERIAL_GROUP
 DeviceAllow=$MODEM rw"
 fi
 cat >"$UNIT" <<EOF
@@ -356,7 +371,7 @@ fi
 
 # ---------------------------------------------------------------- https
 if [ -n "$HTTPS_DOMAIN" ]; then
-  apt-get install -y -qq caddy >/dev/null || die "could not install caddy"
+  pkg_install caddy || die "could not install caddy"
   mkdir -p /etc/caddy
   if ! grep -q "maarse-server" /etc/caddy/Caddyfile 2>/dev/null; then
     [ -f /etc/caddy/Caddyfile ] && cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-maarse

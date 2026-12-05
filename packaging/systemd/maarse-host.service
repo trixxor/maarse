@@ -35,6 +35,7 @@ StateDirectoryMode=0700
 Environment=MAARSE_STATE_DIR=/var/lib/maarse-host-state
 WorkingDirectory=/var/lib/maarse-host
 # Serial access to LoRa / MeshCore nodes.
+# On Arch Linux the serial group is "uucp": change it here (systemctl edit maarse-host).
 SupplementaryGroups=dialout
 
 # Hardening.

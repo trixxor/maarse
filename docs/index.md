@@ -39,7 +39,7 @@ Each page says which type it is.
 | Windows PC (host + web client) | [Tutorial: your first node](tutorials/first-node.md) |
 | Android phone | [User guide](user/README.md) |
 | Heltec V4, XIAO ESP32-S3, XIAO nRF52840, WisMesh Tag | [How to flash a board](guides/flash-a-board.md) |
-| Debian / Ubuntu server (backbone, post office) | [How to run a server](guides/run-a-server.md) |
+| Debian / Ubuntu / Arch Linux server (backbone, post office) | [How to run a server](guides/run-a-server.md) |
 | Browser only, no install | [Denmark simulator](https://trixxor.github.io/maarse/denmark/) |
 
 ## What exists today

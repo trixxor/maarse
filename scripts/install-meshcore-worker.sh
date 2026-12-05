@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  Builds and installs the MeshCore radio worker (meshcore-host) on a maarse-server
-#  (Debian / Ubuntu).
+#  (Debian / Ubuntu / Arch Linux).
 #
 #  You normally do not run this yourself: install-server.sh (also with --update)
 #  runs it. maarse-server starts the worker and keeps it running when the
@@ -25,13 +25,17 @@ info() { printf '  %s\n' "$*"; }
 die() { printf '\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "run as root, e.g.: sudo bash $0"
-command -v apt-get >/dev/null || die "this script is for Debian or Ubuntu (apt-get not found)"
+command -v apt-get >/dev/null || command -v pacman >/dev/null || die "this script is for Debian, Ubuntu or Arch Linux (neither apt-get nor pacman found)"
 [ -d "$SRC/tools/meshcore-host" ] || die "$SRC/tools/meshcore-host not found: install or update the server first with install-server.sh"
 
 bold "MeshCore radio worker: packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ca-certificates git cmake g++ make >/dev/null
+if command -v apt-get >/dev/null; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq ca-certificates git cmake g++ make >/dev/null
+else
+  pacman -S --needed --noconfirm ca-certificates git cmake gcc make >/dev/null
+fi
 
 bold "MeshCore radio worker: building (a minute or two)"
 BUILD_OUT="$SRC/tools/meshcore-host/build/meshcore-host"

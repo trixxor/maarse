@@ -13,6 +13,7 @@
 #    ~/.local/share/maarse/data             identity, settings, messages
 #    ~/.config/systemd/user/maarse-host.service   starts the host when you log in
 #    ~/.local/share/applications/maarse.desktop   "Må:rse" in the application menu
+#    ~/Desktop/maarse.desktop                     the same shortcut on the desktop
 #
 #  The web client opens at http://127.0.0.1:8080.
 # =============================================================================
@@ -38,7 +39,7 @@ command -v systemctl >/dev/null || die "systemd is needed"
 if [ "${1:-}" = "--uninstall" ]; then
   bold "Removing Må:rse"
   systemctl --user disable --now maarse-host 2>/dev/null || true
-  rm -f "$UNIT" "$DESKTOP" "$BIN"
+  rm -f "$UNIT" "$DESKTOP" "$BIN" "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")/maarse.desktop"
   systemctl --user daemon-reload 2>/dev/null || true
   info "Program and service removed. Your data is kept in $DATA (delete it by hand if you want it gone)."
   exit 0
@@ -97,6 +98,15 @@ Categories=Network;Chat;
 DESKEOF
 update-desktop-database "$(dirname "$DESKTOP")" 2>/dev/null || true
 info "\"Må:rse\" is in the application menu (Add to Steam works from there)"
+# The same shortcut on the desktop: starts the host if needed and opens http://127.0.0.1:8080.
+DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+if [ -d "$DESKTOP_DIR" ]; then
+  cp -f "$DESKTOP" "$DESKTOP_DIR/maarse.desktop"
+  chmod +x "$DESKTOP_DIR/maarse.desktop"
+  # GNOME needs the shortcut marked as trusted; KDE (SteamOS) does not. Harmless if gio is missing.
+  gio set "$DESKTOP_DIR/maarse.desktop" metadata::trusted true 2>/dev/null || true
+  info "desktop shortcut: $DESKTOP_DIR/maarse.desktop"
+fi
 
 # A USB radio needs access to the serial port. On SteamOS the group is "uucp".
 if ! id -nG | tr ' ' '\n' | grep -qxE 'uucp|dialout'; then

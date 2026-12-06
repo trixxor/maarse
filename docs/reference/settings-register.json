@@ -16,6 +16,90 @@
    "settings_txt_only": true,
    "web": null
   },
+  "--aprs-call": {
+   "android": "Your call sign",
+   "argument": "<CALL[-SSID]>",
+   "description": "the amateur radio callsign the gateway uses",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "text",
+    "label": "Your call sign"
+   }
+  },
+  "--aprs-channel": {
+   "android": "Channel for APRS messages",
+   "argument": "<name>",
+   "description": "the MÃ¥:rse channel that APRS messages for the callsign go into; text in it that starts with '@CALL ' goes to that APRS station",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "text",
+    "label": "Channel for APRS messages"
+   }
+  },
+  "--aprs-filter": {
+   "android": "What to listen for",
+   "argument": "<filter>",
+   "description": "APRS-IS server filter for what is received (e.g. m/50)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "text",
+    "label": "What to listen for"
+   }
+  },
+  "--aprs-finest": {
+   "android": "Position detail",
+   "argument": "<precise|1km|10km>",
+   "description": "the finest position that may go out (default: 1km)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "select",
+    "label": "Position detail"
+   }
+  },
+  "--aprs-is": {
+   "android": "APRS internet server",
+   "argument": "<host:port>",
+   "description": "APRS gateway: connect to an APRS-IS server (e.g. rotate.aprs2.net:14580). Positions the person shares go out as APRS objects, never a hidden one",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "text",
+    "label": "APRS internet server"
+   }
+  },
+  "--aprs-kiss": {
+   "android": "Also use my radio TNC (KISS)",
+   "argument": "",
+   "description": "also use the attached KISS TNC (--kiss, --kiss-tcp) as an APRS port",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "bool",
+    "label": "Also use my radio TNC (KISS)"
+   }
+  },
+  "--aprs-passcode": {
+   "android": "Passcode",
+   "argument": "<N>",
+   "description": "APRS-IS passcode for that callsign; without it the gateway only receives",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "APRS (amateur radio)",
+    "kind": "password",
+    "label": "Passcode"
+   }
+  },
   "--baud": {
    "android": null,
    "argument": "<rate>",
@@ -570,6 +654,18 @@
     "group": "Routing role",
     "kind": "select",
     "label": "Role"
+   }
+  },
+  "--satellite": {
+   "android": "Satellite modem",
+   "argument": "<driver>[:args]",
+   "description": "satellite link: a slow, delayed link that is never backbone and carries only priority traffic. Drivers: sim:<key=value,...> (a test satellite), trillium (not available yet)",
+   "server_page": null,
+   "settings_txt_only": false,
+   "web": {
+    "group": "Satellite link",
+    "kind": "text",
+    "label": "Satellite modem"
    }
   },
   "--seed-dns": {

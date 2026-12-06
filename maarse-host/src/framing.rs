@@ -123,36 +123,7 @@ impl Unstuffer {
     }
 }
 
-/// An AX.25 callsign with SSID, e.g. `OZ1ABC-7`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Callsign {
-    pub call: String,
-    pub ssid: u8,
-}
-
-impl Callsign {
-    pub fn parse(s: &str) -> Result<Callsign, String> {
-        let s = s.trim().to_ascii_uppercase();
-        let (call, ssid) = match s.split_once('-') {
-            Some((c, n)) => (c.to_string(), n.parse::<u8>().map_err(|_| format!("invalid SSID in '{s}'"))?),
-            None => (s.clone(), 0),
-        };
-        if call.is_empty() || call.len() > 6 || !call.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(format!("invalid callsign '{s}' (1-6 letters/digits)"));
-        }
-        if ssid > 15 {
-            return Err(format!("invalid SSID in '{s}' (0-15)"));
-        }
-        Ok(Callsign { call, ssid })
-    }
-
-    fn encode(&self, last: bool, out: &mut Vec<u8>) {
-        let mut c = [b' '; 6];
-        c[..self.call.len()].copy_from_slice(self.call.as_bytes());
-        out.extend(c.iter().map(|b| b << 1));
-        out.push(0x60 | (self.ssid << 1) | last as u8);
-    }
-}
+pub use maarse_hostrules::aprs::Callsign;
 
 /// AX.25 UI header length without digipeaters: two addresses, control, PID.
 const AX25_HEADER: usize = 16;

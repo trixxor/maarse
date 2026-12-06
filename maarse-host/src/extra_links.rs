@@ -47,6 +47,35 @@ pub struct KissOptions {
     pub slottime: Option<u8>,
     /// Wrap packets in AX.25 UI frames from this callsign.
     pub callsign: Option<Callsign>,
+    /// Also pass APRS frames (anything not addressed to QST) to the APRS
+    /// gateway and let the gateway send on this TNC (`--aprs-kiss`).
+    pub aprs: bool,
+}
+
+/// Marks a packet on a link's queue as a ready AX.25 frame for the APRS
+/// gateway, not a Må:rse packet. No Må:rse packet starts with this.
+const APRS_MARK: &[u8] = b"\x01APRS\x01";
+
+/// Writers of the KISS links that carry APRS.
+static APRS_KISS: std::sync::Mutex<Vec<Sender<Vec<u8>>>> = std::sync::Mutex::new(Vec::new());
+
+/// Sends an AX.25 UI frame (without KISS framing) on every KISS TNC that carries APRS.
+pub fn aprs_kiss_send(frame: Vec<u8>) {
+    let mut marked = APRS_MARK.to_vec();
+    marked.extend(frame);
+    if let Ok(mut v) = APRS_KISS.lock() {
+        v.retain(|tx| tx.send(marked.clone()).is_ok());
+    }
+}
+
+/// An APRS packet in a KISS data frame body, if it is one (Må:rse's own
+/// frames are addressed to QST).
+fn aprs_packet(body: &[u8]) -> Option<maarse_hostrules::aprs::Packet> {
+    let (&cmd, data) = body.split_first()?;
+    if cmd != KISS_DATA {
+        return None;
+    }
+    maarse_hostrules::aprs::ax25_decode(data).filter(|p| p.dest != "QST")
 }
 
 impl KissOptions {
@@ -76,11 +105,12 @@ pub fn parse_port_baud(s: &str, default: u32) -> Result<(String, u32), String> {
     }
 }
 
-fn spawn_serial_framed(port: String, baud: u32, name: String, kind: &'static str, framing: Framing, init: Vec<u8>, tx: Sender<In>) {
+#[allow(clippy::too_many_arguments)]
+fn spawn_serial_framed(port: String, baud: u32, name: String, kind: &'static str, framing: Framing, init: Vec<u8>, aprs: bool, tx: Sender<In>) {
     thread::spawn(move || {
         loop {
             match serialport::new(&port, baud).timeout(Duration::from_millis(10)).open() {
-                Ok(p) => run_framed(p, name.clone(), kind, &framing, &init, &tx),
+                Ok(p) => run_framed(p, name.clone(), kind, &framing, &init, aprs, &tx),
                 Err(e) => eprintln!("[{kind}] could not open {port}: {e}"),
             }
             thread::sleep(Duration::from_secs(3));
@@ -91,13 +121,13 @@ fn spawn_serial_framed(port: String, baud: u32, name: String, kind: &'static str
 /// Direct host-to-host link over a serial line (`--serial-link`).
 pub fn spawn_serial_link(port: String, baud: u32, tx: Sender<In>) {
     let name = serial_link_name(&port, baud);
-    spawn_serial_framed(port, baud, name, "serial-link", Framing::SerialLink, Vec::new(), tx);
+    spawn_serial_framed(port, baud, name, "serial-link", Framing::SerialLink, Vec::new(), false, tx);
 }
 
 /// A KISS TNC on a serial port (`--kiss`).
 pub fn spawn_kiss(port: String, baud: u32, opts: KissOptions, tx: Sender<In>) {
     let name = format!("kiss {port}");
-    spawn_serial_framed(port, baud, name, "kiss", opts.framing(), opts.init(), tx);
+    spawn_serial_framed(port, baud, name, "kiss", opts.framing(), opts.init(), opts.aprs, tx);
 }
 
 /// A KISS TNC over TCP, e.g. Direwolf on port 8001 (`--kiss-tcp`).
@@ -109,7 +139,7 @@ pub fn spawn_kiss_tcp(addr: String, opts: KissOptions, tx: Sender<In>) {
                 Ok(s) => {
                     let _ = s.set_nodelay(true);
                     let _ = s.set_read_timeout(Some(Duration::from_millis(10)));
-                    run_framed(s, format!("kiss-tcp {addr}"), "kiss-tcp", &opts.framing(), &opts.init(), &tx);
+                    run_framed(s, format!("kiss-tcp {addr}"), "kiss-tcp", &opts.framing(), &opts.init(), opts.aprs, &tx);
                 }
                 Err(e) => eprintln!("[kiss-tcp] could not connect to {addr}: {e}"),
             }
@@ -133,13 +163,16 @@ fn incoming(id: u32, data: Vec<u8>) -> In {
 /// Runs one byte-stream link with KISS-style framing until the stream
 /// fails. Reads and writes in one thread (the serial port is deliberately
 /// not cloned, see `links::run_serial`); `io` must have a short read timeout.
-fn run_framed<S: Read + Write>(mut io: S, name: String, kind: &'static str, framing: &Framing, init: &[u8], tx: &Sender<In>) {
+fn run_framed<S: Read + Write>(mut io: S, name: String, kind: &'static str, framing: &Framing, init: &[u8], aprs: bool, tx: &Sender<In>) {
     if !init.is_empty() && io.write_all(init).is_err() {
         return;
     }
     let id = next_id();
     let (wtx, wrx) = channel::<Vec<u8>>();
     register(id, &name, kind);
+    if aprs && let Ok(mut v) = APRS_KISS.lock() {
+        v.push(wtx.clone());
+    }
     if tx.send(In::LinkUp { id, name, tx: wtx.into() }).is_err() {
         unregister(id);
         return;
@@ -152,6 +185,12 @@ fn run_framed<S: Read + Write>(mut io: S, name: String, kind: &'static str, fram
             Ok(n) => {
                 dec.push(&buf[..n]);
                 while let Some(body) = dec.next_body() {
+                    if aprs && let Some(p) = aprs_packet(&body) {
+                        if tx.send(In::Aprs(Box::new(p))).is_err() {
+                            break 'link;
+                        }
+                        continue;
+                    }
                     // Damaged frames and frames not for us are dropped.
                     if let Some(data) = framing.decode(&body)
                         && tx.send(incoming(id, data)).is_err()
@@ -165,6 +204,13 @@ fn run_framed<S: Read + Write>(mut io: S, name: String, kind: &'static str, fram
         }
         loop {
             match wrx.try_recv() {
+                Ok(pkt) if pkt.starts_with(APRS_MARK) => {
+                    let mut body = vec![KISS_DATA];
+                    body.extend_from_slice(&pkt[APRS_MARK.len()..]);
+                    if io.write_all(&stuff(&body)).is_err() {
+                        break 'link;
+                    }
+                }
                 Ok(pkt) => {
                     if io.write_all(&framing.encode(&pkt)).is_err() {
                         break 'link;
@@ -386,8 +432,8 @@ mod tests {
         let (atx, arx) = channel();
         let (btx, brx) = channel();
         let fa = framing.clone();
-        thread::spawn(move || run_framed(a, "serial-link A".into(), "serial-link", &fa, &[], &atx));
-        thread::spawn(move || run_framed(b, "serial-link B".into(), "serial-link", &framing, &[], &btx));
+        thread::spawn(move || run_framed(a, "serial-link A".into(), "serial-link", &fa, &[], false, &atx));
+        thread::spawn(move || run_framed(b, "serial-link B".into(), "serial-link", &framing, &[], false, &btx));
         let (_, to_b) = up(&arx);
         let (_, to_a) = up(&brx);
         let p1: Vec<u8> = (0..200u8).collect(); // includes FEND and FESC
@@ -435,7 +481,7 @@ mod tests {
                 }
             }
         });
-        let opts = KissOptions { txdelay: Some(30), persist: Some(63), slottime: Some(10), callsign: None };
+        let opts = KissOptions { txdelay: Some(30), persist: Some(63), slottime: Some(10), callsign: None, aprs: false };
         let (tx, rx) = channel();
         spawn_kiss_tcp(addr, opts, tx);
         let (name, out) = up(&rx);

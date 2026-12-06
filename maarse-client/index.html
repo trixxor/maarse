@@ -9506,6 +9506,19 @@ const HS_FIELDS = [
     ["--mqtt-user", "text", "User name", ""],
     ["--mqtt-pass", "password", "Password", "Stored unencrypted in the data folder."],
   ]],
+  ["APRS (amateur radio)", [
+    ["--aprs-call", "text", "Your call sign", "Your amateur radio call sign, for example OZ1ABC-7. APRS is for licensed radio amateurs."],
+    ["--aprs-is", "text", "APRS internet server", "host:port, for example rotate.aprs2.net:14580. Empty = APRS is off."],
+    ["--aprs-channel", "text", "Channel for APRS messages", "Messages sent to your call sign appear in this channel. Text you write in it that starts with @CALL goes out to that station."],
+    ["--aprs-passcode", "password", "Passcode", "Needed to send anything to APRS. Without it Må:rse only listens."],
+    ["--aprs-finest", "select", "Position detail", "How exactly a position may be shown on APRS. A position you hide in Må:rse is never sent.",
+      [["", "About 1 km (default)"], ["10km", "About 10 km (rougher)"], ["precise", "Exact (about 1 m)"]]],
+    ["--aprs-filter", "text", "What to listen for", "A server filter, for example m/50 for stations within 50 km. Empty = only messages to your call sign."],
+    ["--aprs-kiss", "bool", "Also use my radio TNC (KISS)", "Uses the KISS TNC set up under Connections (--kiss or --kiss-tcp) as an APRS radio port as well."],
+  ]],
+  ["Satellite link", [
+    ["--satellite", "text", "Satellite modem", "Leave empty if you have none. A satellite link is slow and costs money per message, so only urgent things cross it: alerts, direct messages and their acknowledgements. Files and channel chat never do."],
+  ]],
   ["Regions", [
     ["--region", "list", "Regions", "E.g. dk or nordjylland, one per line (at most 8)."],
     ["--strict-region", "bool", "Only messages without a region", "When no regions are selected."],
@@ -10992,7 +11005,26 @@ function renderApprovedDevices(w) {
 // setting has one home: Regions are set on the Radio page (SetRegions) and are
 // not shown here; the serial port of the LoRa radio sits with the radios.
 const HS_PART = { "VPN / IP tunnel": "connections", "Routing role": "connections", "Backbone (TCP)": "connections",
-  "MQTT / Home Assistant": "connections", "LoRa radio (serial)": "radio", "Storage and mailbox": "computer", "Web client": "computer" };
+  "MQTT / Home Assistant": "connections", "APRS (amateur radio)": "connections", "Satellite link": "connections", "LoRa radio (serial)": "radio", "Storage and mailbox": "computer", "Web client": "computer" };
+// Settings that sit behind "More" (technical), and the technical text of a group.
+const HS_MORE = new Set(["--aprs-passcode", "--aprs-finest", "--aprs-filter", "--aprs-kiss"]);
+const HS_DETAILS = {
+  "APRS (amateur radio)": "APRS-IS is the internet network of amateur radio position and message reports. Each Må:rse node that shares a position becomes an APRS object under your call sign (name M plus the first 8 characters of its address), at most once every 10 minutes. Messages to your call sign go into the channel above and are acknowledged on APRS. Text is limited to 67 ASCII characters per APRS message. With a KISS TNC the packets are AX.25 UI frames to APZMRS.",
+  "Satellite link": "Driver and options, as driver:key=value,... . Available: sim (a test satellite between two hosts: one host has role=ground,listen=host:port, the other role=device,connect=host:port; other keys period, length, offset, latency, loss, seed, budget as messages/seconds, up, down). trillium is reserved for the Trillium modem and gives an error until its driver exists. The link is never a backbone link.",
+};
+// One plain sentence about a gateway: what it is doing now (from the host's status).
+function hsGatewayStatus(title, s) {
+  if (s === undefined) return "";
+  if (s === null) return title === "Satellite link" ? "Not in use." : "APRS is off.";
+  if (title === "Satellite link") {
+    const pass = s.pass_open === null ? "" : s.pass_open ? " A satellite is in view now." : " No satellite in view; messages wait for the next pass.";
+    return (s.connected ? "Connected." : "Not connected.") + pass + ` Waiting: ${s.queued}. Sent: ${s.sent}. Received: ${s.received}.` + (s.dropped ? ` Dropped (queue full): ${s.dropped}.` : "");
+  }
+  const last = s.last_report_unix ? new Date(s.last_report_unix * 1000).toLocaleString() : "none yet";
+  return (s.connected ? "Connected to the APRS server." : "Not connected to the APRS server.") +
+    ` Positions sent: ${s.reports_out}` + (s.hidden ? ` (${s.hidden} kept back: too exact for your setting)` : "") +
+    `. Last position: ${last}. Messages in: ${s.messages_in}, out: ${s.messages_out}.`;
+}
 function renderSettings(box, part = "connections") {
   const titles = { connections: ["Connections", "Everything that is not the radio. Stored in settings.txt; the host restarts on save"],
     computer: ["This computer", "Storage, mailbox and web access. Stored in settings.txt; the host restarts on save"],
@@ -11013,7 +11045,10 @@ function renderSettings(box, part = "connections") {
   for (const [title, fields] of HS_FIELDS) {
     if ((HS_PART[title] || "hidden") !== part) continue;
     wrap.append(el("h3", { textContent: title }));
+    const status = hsGatewayStatus(title, title === "Satellite link" ? d.satellite : title.startsWith("APRS") ? d.aprs : undefined);
+    if (status) wrap.append(el("p", { className: "hint", textContent: status }));
     const f = el("div", { className: "form" });
+    const fm = el("div", { className: "form" });
     for (const [flag, kind, label, hint, choices] of fields) {
       const cur = vals.get(flag) || [];
       let inp;
@@ -11033,11 +11068,18 @@ function renderSettings(box, part = "connections") {
       const lab = el("label", { textContent: label + (cliFlags.has(flag) ? " *" : ""), title: hint });
       const def = hint.match(/Standard ([^ .,]+(?:\.[0-9]+)*(?::[0-9]+)?)/);
       if (def && "placeholder" in inp) inp.placeholder = def[1];
-      f.append(lab, inp);
-      if (hint) { const h = el("div", { className: "hint", textContent: hint }); h.style.cssText = "grid-column:2;margin:-6px 0 4px"; f.append(h); }
+      const to = HS_MORE.has(flag) ? fm : f;
+      to.append(lab, inp);
+      if (hint) { const h = el("div", { className: "hint", textContent: hint }); h.style.cssText = "grid-column:2;margin:-6px 0 4px"; to.append(h); }
       inputs.push([flag, kind, inp]);
     }
     wrap.append(f);
+    if (fm.children.length || HS_DETAILS[title]) {
+      const more = el("details", {}, el("summary", { textContent: "More" }));
+      if (HS_DETAILS[title]) more.append(el("p", { className: "hint", textContent: HS_DETAILS[title] }));
+      more.append(fm);
+      wrap.append(more);
+    }
   }
   // Other options (raw lines) are advanced: shown under This computer only.
   const extra = el("textarea", { rows: 3, value: other.join("\n"), spellcheck: false, placeholder: "One command-line option per line" });
@@ -12805,6 +12847,28 @@ async function knownRefresh() {
   } catch (e) { /* no internet: the nodes we hear ourselves are still shown */ }
   KNOWN.busy = false;
 }
+// ----- APRS stations heard by this host's gateway (read only; nothing is sent because of this layer) -----
+// The same layer, colour and wording are in the Android app (Map.kt). Host: GET /api/aprs/stations.
+var APRS = { list: [], gw: false, at: 0, busy: false, timer: null };
+const aprsOn = () => snHasHost() && store.get("map-aprs", APRS.gw);   // off by default unless the gateway is on
+const aprsVia = v => v === "vhf" ? "Heard over amateur radio" : "Heard on the APRS internet";
+const aprsAge = s => s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
+async function aprsLoad() {
+  if (!snHasHost() || APRS.busy) return;
+  APRS.busy = true;
+  try {
+    const st = await snApi("GET", "/api/settings");
+    APRS.gw = st.aprs != null;
+    APRS.list = APRS.gw || store.get("map-aprs", false) ? ((await snApi("GET", "/api/aprs/stations")).stations || []) : [];
+    APRS.at = Date.now();
+  } catch { APRS.list = []; }
+  APRS.busy = false;
+  if (state.view === "map") { paintMap(); paintMapChips(); paintMapCard(); }
+}
+function aprsPoints() {
+  if (!aprsOn()) return [];
+  return APRS.list.map(a => Object.assign({ id: "aprs:" + a.call, name: a.call, a }, kmOf(a.lat, a.lon, 56), { lat: a.lat, lon: a.lon }));
+}
 function mapPoints() {
   devGpsApply();
   const pts = [];
@@ -12846,6 +12910,8 @@ function renderMap(box) {
   const wrap = MAPG.wrap;
   if (snHasHost() && !SN.list) snLoad().then(() => { if (state.view === "map") paintMap(); });
   mapStatusLoad();
+  aprsLoad();
+  if (!APRS.timer) APRS.timer = setInterval(() => { if (state.view === "map") aprsLoad(); }, 30000);
   if (!MAPG.gl && (!MAPV.fitted || state.mapRefit || (MAPV.nfit === 0 && mapPoints().length))) { requestAnimationFrame(() => { mapFit(wrap); state.mapRefit = false; paintMap(); }); }
   const pt = state.mapSel && mapPoints().find(p => p.id === state.mapSel);
   if (pt) { MAPV.cx = pt.x; MAPV.cy = pt.y; MAPV.s = Math.max(MAPV.s, 4); MAPV.fitted = true; }
@@ -12869,7 +12935,7 @@ function mapBuild() {
   const file = dbtn("Use without internet", mapOpenPanel, "", "Download the map of Denmark to use it without internet, or remove it"); file.id = "mfilebtn"; file.hidden = true;
   const tool = el("div", { className: "mtool" }, el("span", { className: "sc", id: "mapscale" }), fit, file);
   const legend = el("div", { className: "legend" });
-  legend.innerHTML = '<span><i></i>Person</span><span><i class="sq"></i>Repeater</span><span><i class="nd"></i>Node</span><span><i class="sn"></i>Sensor</span><span><i style="background:none;border:2px solid var(--accent)"></i>You</span>';
+  legend.innerHTML = '<span><i></i>Person</span><span><i class="sq"></i>Repeater</span><span><i class="nd"></i>Node</span><span><i class="sn"></i>Sensor</span><span><i style="background:none;border:2px solid var(--accent)"></i>You</span><span id="lg-aprs" hidden><i class="dia" style="background:#7c3aed"></i>APRS station</span>';
   wrap.append(mgl, mapc, tool, list, el("div", { id: "mcardslot" }), zoom, legend, el("div", { id: "mpromptslot" }), el("div", { id: "mpanelslot" }));
   MAPG.wrap = wrap;
   let drag = null;
@@ -12918,7 +12984,14 @@ function paintMap() {
     const lab = esc(p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16));
     s += `<g data-pt="${p.id}" style="cursor:pointer">${shape}${sel ? `<circle cx="${X}" cy="${Y}" r="13" class="ring"/>` : ""}<text x="${X + 10}" y="${Y + 4}" class="lb">${lab}</text></g>`;
   }
+  for (const p of aprsPoints()) {
+    const X = (p.x - MAPV.cx) * S + W / 2, Y = (p.y - MAPV.cy) * S + H / 2;
+    if (X < -40 || X > W + 40 || Y < -40 || Y > H + 40) continue;
+    const r = state.aprsSel === p.name ? 8 : 6;
+    s += `<g data-ap="${esc(p.name)}" style="cursor:pointer"><polygon points="${X},${Y - r - 2} ${X + r + 2},${Y} ${X},${Y + r + 2} ${X - r - 2},${Y}" fill="#7c3aed" stroke="#fff" stroke-width="2"/><text x="${X + 11}" y="${Y + 4}" class="lb">${esc(p.name)}</text></g>`;
+  }
   c.innerHTML = s + "</svg>";
+  for (const g2 of c.querySelectorAll("[data-ap]")) g2.onclick = () => { state.aprsSel = g2.dataset.ap; state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); };
   for (const g2 of c.querySelectorAll("[data-pt]")) { g2.onclick = () => { state.mapSel = g2.dataset.pt; paintMap(); paintMapList(); paintMapCard(); }; g2.ondblclick = () => { const id = g2.dataset.pt; if (id !== "me") messageNode({ net: "m", id, name: label(id) }); }; }
   const sc = $("mapscale"); if (sc) sc.textContent = "Offline grid · 1 square ≈ " + step + " km";
 }
@@ -12940,6 +13013,13 @@ function paintMapList() {
 function paintMapCard() {
   const slot = $("mcardslot"); if (!slot) return;
   slot.replaceChildren();
+  const ap = state.aprsSel && !state.mapSel && aprsPoints().find(x => x.name === state.aprsSel);
+  if (ap) {
+    const a = ap.a, x = el("button", { className: "ghost icon", title: "Close", type: "button" }); x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>'; x.onclick = () => { state.aprsSel = null; paintMap(); paintMapCard(); };
+    slot.append(el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px;background:#7c3aed;color:#fff", textContent: "A" }),
+      el("div", { className: "grow" }, el("b", { textContent: a.call, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: "APRS station · " + aprsVia(a.via) + " · " + aprsAge(a.age_s + Math.round((Date.now() - APRS.at) / 1000)) }), a.comment ? el("div", { style: "font-size:13px", textContent: a.comment, translate: false }) : ""), x)));
+    return;
+  }
   const p = state.mapSel && mapPoints().find(x => x.id === state.mapSel);
   if (!p) return;
   const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.kind === "Me" ? t("You") : p.name) }),
@@ -12981,11 +13061,17 @@ function mapShown(p) {
   return f === "all" || c === f || c === "me";
 }
 function paintMapChips() {
+  const lg = $("lg-aprs"); if (lg) lg.hidden = !aprsOn();
   const box = $("mchips"); if (!box) return;
   box.replaceChildren();
   for (const [k, text] of MAP_CHIPS) {
     const b = el("button", { type: "button", textContent: text, className: (state.mapFilter || "all") === k ? "on" : "", ariaPressed: String((state.mapFilter || "all") === k) });
     b.onclick = () => { state.mapFilter = k; paintMapList(); paintMap(); };
+    box.append(b);
+  }
+  if (snHasHost()) {
+    const on = aprsOn(), b = el("button", { type: "button", title: "Amateur radio stations heard by the APRS gateway. Only shown here, nothing is sent.", textContent: "APRS stations", className: on ? "on" : "", ariaPressed: String(on) });
+    b.onclick = () => { store.set("map-aprs", !aprsOn()); if (aprsOn() && !APRS.list.length) aprsLoad(); else state.aprsSel = aprsOn() ? state.aprsSel : null; paintMapChips(); paintMap(); paintMapCard(); };
     box.append(b);
   }
 }
@@ -13091,6 +13177,15 @@ function mapFeatures() {
   }
   return { type: "FeatureCollection", features: feats };
 }
+function mapDiamond() {
+  const c = document.createElement("canvas"); c.width = c.height = 40; const g = c.getContext("2d");
+  g.beginPath(); g.moveTo(20, 4); g.lineTo(36, 20); g.lineTo(20, 36); g.lineTo(4, 20); g.closePath();
+  g.fillStyle = "#7c3aed"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.stroke();
+  return g.getImageData(0, 0, 40, 40);
+}
+function aprsFeatures() {
+  return { type: "FeatureCollection", features: aprsPoints().map(p => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { call: p.name, sel: state.aprsSel === p.name ? 1 : 0 } })) };
+}
 function mapAddOverlay(map) {
   const accent = cssVar("--accent"), panel = cssVar("--panel"), ink = cssVar("--ink"), bg = cssVar("--bg");
   const add = (n, img) => { if (!map.hasImage(n)) map.addImage(n, img, { pixelRatio: 2 }); };
@@ -13108,13 +13203,22 @@ function mapAddOverlay(map) {
   map.addLayer({ id: "n-sel", type: "circle", source: "nodes", filter: ["==", ["get", "sel"], 1], paint: { "circle-radius": 14, "circle-color": accent, "circle-opacity": 0, "circle-stroke-color": accent, "circle-stroke-width": 2 } });
   map.addLayer({ id: "n-lab", type: "symbol", source: "nodes", layout: { "text-field": ["get", "lab"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-anchor": "left", "text-offset": [1.1, 0], "text-optional": true },
     paint: { "text-color": ink, "text-halo-color": bg, "text-halo-width": 1.6 } });
+  if (!map.hasImage("dm-aprs")) map.addImage("dm-aprs", mapDiamond(), { pixelRatio: 2 });
+  map.addSource("aprs", { type: "geojson", data: aprsFeatures() });
+  map.addLayer({ id: "aprs-d", type: "symbol", source: "aprs", layout: { "icon-image": "dm-aprs", "icon-size": ["case", ["==", ["get", "sel"], 1], 1.3, 1], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  map.addLayer({ id: "aprs-lab", type: "symbol", source: "aprs", minzoom: 8, layout: { "text-field": ["get", "call"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "left", "text-offset": [1, 0], "text-optional": true },
+    paint: { "text-color": ink, "text-halo-color": bg, "text-halo-width": 1.6 } });
   if (!MAPG.bound) {
     MAPG.bound = true;
     const hit = ["n-dot", "n-sq", "n-flag", "n-ring-me"];
     map.on("click", e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ["aprs-d"].filter(l => map.getLayer(l)) })[0];
+      if (f) { state.aprsSel = f.properties.call; state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); }
+    });
+    map.on("click", e => {
       const f = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) })[0];
       if (!f) return;
-      state.mapSel = f.properties.id; paintMap(); paintMapList(); paintMapCard();
+      state.aprsSel = null; state.mapSel = f.properties.id; paintMap(); paintMapList(); paintMapCard();
     });
     map.on("dblclick", e => {
       const f = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) })[0];
@@ -13122,12 +13226,14 @@ function mapAddOverlay(map) {
       e.preventDefault();
       const id = f.properties.id; if (id !== "me") messageNode({ net: "m", id, name: label(id) });
     });
-    map.on("mousemove", e => { map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) }).length ? "pointer" : ""; });
+    map.on("mousemove", e => { map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: hit.concat(["aprs-d"]).filter(l => map.getLayer(l)) }).length ? "pointer" : ""; });
   }
 }
 function mapGlUpdate() {
   const map = MAPG.map, src = map && map.getSource && map.getSource("nodes");
   if (src) src.setData(mapFeatures());
+  const as = map && map.getSource && map.getSource("aprs");
+  if (as) as.setData(aprsFeatures());
   const sc = $("mapscale"); if (sc) sc.textContent = "";
 }
 

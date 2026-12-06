@@ -12,7 +12,7 @@ depends on. For how the parts fit together at run time, see the
 | --- | --- | --- |
 | `maarse-core` | Protocol core, `no_std`, no heap, so it runs on the microcontrollers: addresses, packet format, duplicate filter, route table, airtime budget, the `Router`, send priorities (`qos`), announce stamps (`stamp`), companion protocol codec (`companion`). | none |
 | `maarse-crypto` | Identities (Ed25519 + X25519), signed announces, the static seal, the forward-secrecy ratchet, channel keys, signed bulletins, firmware signing, recovery phrase. | none |
-| `maarse-hostrules` | The host's pure rules (no I/O, no clock): shared by the real host and the simulator so both run the same decisions. | core, crypto |
+| `maarse-hostrules` | The host's pure rules (no I/O, no clock): shared by the real host and the simulator so both run the same decisions. Includes the APRS codec and gateway policy (`aprs`) and the satellite store-and-forward layer with a simulated sky (`satlink`). | core, crypto |
 | `maarse-voice` | Voice messages with Codec2. | none |
 | `maarse-uf2` | ELF to UF2 conversion and `maarse-sign` (signed firmware and releases). | crypto |
 
@@ -20,7 +20,7 @@ depends on. For how the parts fit together at run time, see the
 
 | Crate / directory | Responsibility | Depends on |
 | --- | --- | --- |
-| `maarse-host` | The host: gateway between LoRa radios, TCP backbone and clients, plus its own node. Library (also embedded in the Android app) and two programs: `maarse-host` (desktop) and `maarse-server` (dedicated server with an admin dashboard). Owns web server, WebSocket, history, post office, DHT, MeshCore access, page server, MQTT, firmware updates. | core, crypto, hostrules |
+| `maarse-host` | The host: gateway between LoRa radios, TCP backbone and clients, plus its own node. Library (also embedded in the Android app) and two programs: `maarse-host` (desktop) and `maarse-server` (dedicated server with an admin dashboard). Owns web server, WebSocket, history, post office, DHT, MeshCore access, page server, MQTT, the APRS gateway (APRS-IS client and KISS port), the satellite link (never backbone, priority traffic only), firmware updates. | core, crypto, hostrules |
 | `maarse-client` | The web client (static HTML/JS, also a PWA) and `flash.html`, the browser flasher. Served by the host. | (served by host) |
 | `maarse-service`, `maarse-tray`, `maarse-desktop` | Windows service with signed updates, tray app, the installed desktop app (`maarse.exe`). | crypto (service) |
 | `maarse-android` | JNI bridge that runs `maarse-host` inside the Android app. | host, voice |

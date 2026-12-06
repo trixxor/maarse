@@ -24,6 +24,8 @@ mod announce_freshness;
 mod reach;
 mod quiet;
 mod traffic;
+#[cfg(test)]
+mod satellite_aprs_tests;
 
 use crate::dht::{self, Contact, Record};
 use crate::filebox::{self, Boxed, FileBox, LORA_MAX_FILE, PathKind};
@@ -823,10 +825,14 @@ impl Node {
                 found: 0,
             },
             traffic: traffic::Traffic::default(),
-            ext: ext::Ext::load(
-                &cfg.data_dir,
-                cfg.mqtt.clone().map(|m| crate::mqtt::Mqtt::spawn(m, format!("maarse-{}", short(&addr)))),
-            ),
+            ext: {
+                let mut e = ext::Ext::load(
+                    &cfg.data_dir,
+                    cfg.mqtt.clone().map(|m| crate::mqtt::Mqtt::spawn(m, format!("maarse-{}", short(&addr)))),
+                );
+                e.aprs = cfg.aprs.clone().map(crate::aprs::Aprs::new);
+                e
+            },
             hist: hist::Hist::open(&cfg.data_dir, cfg.history_days),
             persons: person::Persons::load(&cfg.data_dir, &addr),
             mailkeys: mailkey::MailKeys::load(&cfg.data_dir),
@@ -938,6 +944,9 @@ impl Node {
     // ---------- main loop ----------
 
     pub fn run(mut self, rx: Receiver<In>, tx: Sender<In>) {
+        if let Some(a) = self.ext.aprs.as_mut() {
+            a.start(tx.clone());
+        }
         self.tx = Some(tx);
         self.schedule(Duration::from_secs(1), Timer::Announce);
         self.schedule(Duration::from_millis(500), Timer::Dht);
@@ -1008,6 +1017,7 @@ impl Node {
 
     fn handle(&mut self, msg: In) {
         match msg {
+            In::Aprs(p) => self.on_aprs(*p),
             In::LinkUp { id, name, tx } => {
                 self.log(format!("link up: {name}"));
                 self.link_up.insert(id, Instant::now());
@@ -1493,8 +1503,14 @@ impl Node {
             None
         };
         let mut open = None;
+        let (own, urgent) = (self.addr, bulletin::channel());
         for (id, (name, tx)) in &self.links {
             let mut skip = |why: &str| skipped.push((name.clone(), why.to_string()));
+            // A satellite link is very slow and costs money per message: only priority traffic crosses it.
+            if crate::satellite::is_satellite(name) && !maarse_hostrules::satlink::allowed(packet, &urgent, &own) {
+                skip("satellite: only acknowledgements, routed direct messages, alerts and our own announce cross it");
+                continue;
+            }
             if trunk_skip.contains(id) {
                 skip(if only == Only::Backbone { "trunk: internet links only" } else { "trunk: a backup link; only routed packets, alerts and needed searches cross it" });
                 continue;
@@ -2175,6 +2191,7 @@ impl Node {
                             return;
                         }
                         self.mqtt_channel(&dest, &from, hops, &out[..n]);
+                        self.aprs_outbound(&dest, &out[..n]);
                         self.lookup_sender_name(from);
                         self.broadcast(&Event::ChannelReceived {
                             channel: dest,
@@ -3323,7 +3340,16 @@ impl Node {
         })
     }
 
+    /// True when the recipient was last heard over a satellite link.
+    fn via_satellite(&self, dest: &Address) -> bool {
+        self.heard_via.get(dest).and_then(|(l, _, _)| self.links.get(l)).is_some_and(|(n, _)| crate::satellite::is_satellite(n))
+    }
+
     fn file_limit(&self, dest: &Address) -> filebox::Limit {
+        // Files never cross a satellite link (see `satlink::allowed`).
+        if self.via_satellite(dest) {
+            return filebox::Limit { max_bytes: 0, via_lora: true, mailbox: false, est_airtime_s: 0 };
+        }
         // The host does not know the modem's radio settings; the EU default
         // (SF9, 125 kHz, 10 % duty cycle) is used to estimate the airtime.
         let radio = maarse_core::companion::RadioConfig::EU_DEFAULT;
@@ -4354,6 +4380,7 @@ impl Node {
                         }));
                         self.send_client(id, &Event::Sent { req, msg_id: 0 });
                         self.hist_sent(id, crate::history::KIND_CHANNEL, channel, 0, &msg);
+                        self.aprs_outbound(&channel, &msg);
                         self.apply(actions.into_iter().collect());
                     }
                     None => self.send_client(id, &err_ev(req, error_code::TOO_LARGE, "The message is too long")),
@@ -4375,7 +4402,9 @@ impl Node {
             Command::FileBegin { req, dest, size, mime, name } => {
                 let l = self.file_limit(&dest);
                 if size > l.max_bytes {
-                    let m = if l.via_lora && !l.mailbox {
+                    let m = if self.via_satellite(&dest) {
+                        "Files cannot be sent over a satellite link: only short priority messages cross it".to_string()
+                    } else if l.via_lora && !l.mailbox {
                         format!(
                             "The file is too large: the recipient is only reached over LoRa, where the limit is {} KB",
                             l.max_bytes / 1024
@@ -5416,6 +5445,8 @@ pub(super) mod file_interop_tests {
             meshcore_gateway: None,
             meshcore_worker: std::net::SocketAddr::from(([127, 0, 0, 1], 5057)),
             mqtt: None,
+            aprs: None,
+            satellite: None,
             history_days: None,
             tun: false,
             wintun: None,

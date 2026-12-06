@@ -816,6 +816,8 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
                 Err(error) => reply(&mut stream, "400 Bad Request", "application/json; charset=utf-8", &serde_json::json!({"error": error}).to_string()),
             }
         }
+        // APRS stations heard (the map layer). Read only; the gateway sends nothing because of it.
+        ("GET", "/api/aprs/stations") => reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::aprs::stations_json()),
         // This host's page files (Settings > Share pages). A client-role node does not share them: see /api/pages/status.
         ("GET", "/api/pages/status") => {
             let name = ["unknown", "sharing", "needs_role", "off"][crate::node::pages_state().min(3) as usize];

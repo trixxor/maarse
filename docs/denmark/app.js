@@ -14,7 +14,7 @@
   const KIND_R = { handheld: 3, relay: 3.5, repeater: 5, anchor: 7, host: 6, wifi: 5, mobile: 5, server: 6, app: 3 };
   const PTYPES = ["PathRequest", "PathResponse", "Data", "Ack", "Datagram", "Channel", "Bulletin", "Announce", "Carry",
     "Fragment", "Hello", "KeyRequest", "MailSync", "Summary", "Deposit", "Control", "Probe", "Backbone", "Trunk"];
-  const PCOLOR = { Announce: "#a3a3a3", PathRequest: "#f59e0b", PathResponse: "#10b981", Data: "#3b82f6",
+  const PCOLOR = { Satellite: "#d97706", Announce: "#a3a3a3", PathRequest: "#f59e0b", PathResponse: "#10b981", Data: "#3b82f6",
     Ack: "#22c55e", Channel: "#8b5cf6", Bulletin: "#ef4444", Carry: "#ec4899", Fragment: "#0ea5e9", Datagram: "#eab308",
     Hello: "#a3a3a3", KeyRequest: "#a78bfa", MailSync: "#f472b6", Summary: "#94a3b8", Deposit: "#db2777",
     Control: "#f97316", Probe: "#d946ef", Lookup: "#eab308", Backbone: "#14b8a6", Trunk: "#38bdf8", Drop: "#dc2626", Event: "#64748b", DHT: "#14b8a6" };
@@ -129,6 +129,16 @@
         if (!a || !b) return;
         const ok = state && state.links_ok ? state.links_ok[k] : l.up;
         const lora = l.kind === "lora";
+        if (l.kind === "sat" && window.DKSat) {
+          // Satellite link (sat-aprs.js): colour and dashes follow the pass window.
+          const sv = window.DKSat.linkView(k, l, ok, esc(name(l.a)), esc(name(l.b)));
+          const sp = L.polyline([[a.lat, a.lon], [b.lat, b.lon]], sv.style);
+          sp.bindTooltip(sv.tip);
+          sp.on("click", (e) => { L.DomEvent.stopPropagation(e); toggleLink(k); });
+          sp.on("contextmenu", (e) => { L.DomEvent.stop(e); linkMenu(k, e); });
+          sp.addTo(linkLayer);
+          return;
+        }
         const pl = L.polyline([[a.lat, a.lon], [b.lat, b.lon]], {
           color: lora ? "#c084fc" : l.kind === "wifi" ? "#facc15" : "#14b8a6",
           weight: lora ? 3 : 2, opacity: ok ? (lora ? 0.85 : 0.55) : 0.25,
@@ -217,6 +227,7 @@
     clearJourney();
     if (window.DKTerrain) DKTerrain.syncHeights();
     updateClock(); renderStats(); renderTimeline(); fillSenders(); renderAlerts(); renderHud(); refreshTraffic(true);
+    if (window.DKSat) window.DKSat.rebuilt();
     $("sc-info").textContent = `${scenario.name || "scenario"}: ${scenario.nodes.length} nodes, ${scenario.links.length} backbone links, ${scenario.events.length} timeline events.${scenario.nodes.length > perf.maxNodes ? ` Over this browser's limit of ${perf.maxNodes} nodes (Build > Performance): it may run slowly.` : ""}`;
   }
   function edited() { rebuild(); fillFlood(); }
@@ -240,6 +251,7 @@
     },
     trafficVisibilityChanged(on) { if (on) refreshTraffic(true); else returnToLive(); },
     // A phone added in the Phones panel becomes a node: appended to the scenario, engine rebuilt.
+    redrawLinks: () => drawLinks(), setTool: (t, draft) => { setTool(t); if (draft !== undefined) linkDraft = draft; }, selected: () => selected, select: (i) => selectNode(i, true),
     edited: () => edited(), addNode(spec, links) { scenario.nodes.push(spec); for (const l of links || []) scenario.links.push(l); edited(); return scenario.nodes.length - 1; } };
   function showNote(text) { $("sc-info").textContent = text; }
 
@@ -622,6 +634,10 @@
         case "bb":
           it = feedPush({ ...e, kind: "bb", p: "Backbone", n: e.from, positions });
           break;
+        case "sat":
+          // Arrival over a satellite link (sat.rs): drawn like a backbone hop, in its own colour.
+          it = feedPush({ ...e, kind: "bb", p: "Satellite", n: e.from, positions });
+          break;
         case "trunk": {
           const sender = trunkSender(e);
           if (sender !== null) it = feedPush({ ...e, kind: "trunk", p: "Trunk", n: sender, positions });
@@ -802,7 +818,7 @@
       } else h += `<p class="hint">${it.end > cutoff ? "On air at this time." : "Reception outcome unavailable."}</p>`;
       h += `<div class="btns">${it.msg !== undefined ? `<button data-a="follow">Follow message #${it.msg}</button>` : ""}${flood && feed.cursor === null ? `<button data-a="reach">How far did it reach?</button>` : ""}<button data-a="sender">Inspect sender</button></div>`;
     } else if (it.kind === "bb" || it.kind === "trunk") {
-      h += `<p>${nameH(it.n)} ⇢ ${nameH(it.to)} over ${it.kind === "bb" ? "the TCP / Wi-Fi backbone" : "a dedicated LoRa trunk"}.</p>`;
+      h += `<p>${nameH(it.n)} ⇢ ${nameH(it.to)} over ${it.p === "Satellite" ? "a satellite link (it waited for a pass)" : it.kind === "bb" ? "the TCP / Wi-Fi backbone" : "a dedicated LoRa trunk"}.</p>`;
       if (it.msg !== undefined) h += `<div class="btns"><button data-a="follow">Follow message #${it.msg}</button></div>`;
     } else if (it.kind === "dht") {
       h += `<p>${nameH(it.n)} looked up ${it.dst >= 0 ? nameH(it.dst) : "the destination"} in the DHT: ${it.to >= 0 ? `gateway ${nameH(it.to)}; the path request goes there directly.` : "<b>no host with internet can reach it</b>."}</p>`;
@@ -1073,7 +1089,7 @@
     document.querySelectorAll("#tools button").forEach(x => x.classList.toggle("on", x.dataset.tool === t));
     $("person-opts").classList.toggle("hidden", t !== "person");
     document.querySelectorAll("[data-dtool]").forEach(x => x.classList.remove("on"));
-    const hints = { select: "Click a node to inspect it; drag to move.", delete: "Click a node to delete it (its links go too).", mobile: "Click route points; double-click to finish. The car starts at the first point.", person: "Click A, then waypoints, double-click at B. Set what they carry, speed and timing first.", server: "Click to place a server: a host on the internet without radio (backbone, DHT, post office).", app: "Click to place a phone with the app only: it needs a TCP link to a host (Link: TCP).", "link-tcp": "Click two hosts to link them over TCP (needs internet on both).", "link-wifi": "Click two nodes for a Wi-Fi point-to-point link (no internet needed)." };
+    const hints = { select: "Click a node to inspect it; drag to move.", delete: "Click a node to delete it (its links go too).", mobile: "Click route points; double-click to finish. The car starts at the first point.", person: "Click A, then waypoints, double-click at B. Set what they carry, speed and timing first.", server: "Click to place a server: a host on the internet without radio (backbone, DHT, post office).", app: "Click to place a phone with the app only: it needs a TCP link to a host (Link: TCP).", "link-tcp": "Click two hosts to link them over TCP (needs internet on both).", "link-wifi": "Click two nodes for a Wi-Fi point-to-point link (no internet needed).", "link-sat": "Click the satellite terminal (a host without internet), then the ground station (a host with internet). Set the modem under Build, Satellite and APRS.", "sat-terminal": "Click the map to place a satellite terminal: a host with a radio and no internet. Then click its ground station." };
     $("tool-hint").textContent = hints[t] || "Click on the map to place it. Edit its settings in the inspector.";
   }
   document.querySelectorAll("[data-dtool]").forEach(b => b.onclick = () => {
@@ -1093,6 +1109,15 @@
       routeDraft.push(ll);
       drawLayer.clearLayers();
       L.polyline(routeDraft, { color: KIND_COLOR.mobile, dashArray: "4 4" }).addTo(drawLayer);
+      return;
+    }
+    if (tool === "sat-terminal") {
+      const town = DK.nearestTown(window.DK_TOWNS, ll[0], ll[1]);
+      scenario.nodes.push({ kind: "host", lat: ll[0], lon: ll[1], region: town[4], internet: false, label: "Satellite terminal" });
+      const idx = scenario.nodes.length - 1;
+      selected = idx; edited(); renderInspector();
+      setTool("link-sat"); linkDraft = idx;
+      $("tool-hint").textContent = "Satellite terminal placed: click the ground station (a host with internet).";
       return;
     }
     if (KIND_COLOR[tool]) {
@@ -1138,8 +1163,9 @@
       return addEvent({ type: "host_internet", node: i, up }, up ? null : { type: "host_internet", node: i, up: true });
     }
     if (tool === "delete") return deleteNode(i);
-    if (tool === "link-tcp" || tool === "link-wifi") {
-      if (linkDraft < 0) { linkDraft = i; $("tool-hint").textContent = `Link from ${name(i)}: click the other end.`; return; }
+    if (tool === "link-tcp" || tool === "link-wifi" || tool === "link-sat") {
+      if (linkDraft < 0) { linkDraft = i; $("tool-hint").textContent = tool === "link-sat" ? `Satellite terminal ${name(i)}: click the ground station (a host with internet).` : `Link from ${name(i)}: click the other end.`; return; }
+      if (tool === "link-sat" && linkDraft !== i && window.DKSat) { scenario.links.push(window.DKSat.newLink(linkDraft, i)); linkDraft = -1; setTool("select"); edited(); return; }
       if (linkDraft !== i) { scenario.links.push({ a: linkDraft, b: i, kind: tool === "link-tcp" ? "tcp" : "wifi", up: true }); if (tool === "link-tcp") { scenario.nodes[linkDraft].internet = true; scenario.nodes[i].internet = true; } }
       linkDraft = -1; edited(); return;
     }
@@ -1274,6 +1300,7 @@
     // Remote admin: the phones' nodes become this node's admins (firmware @admins).
     const phoneNodes = (window.DKPhones && window.DKPhones.nodes ? window.DKPhones.nodes() : []).filter(p => p !== i);
     if (phoneNodes.length) items.push({ label: (n.admins || []).length ? "Phones may administer this node ✓ (again)" : "Let the phones administer this node", run: () => { n.admins = Array.from(new Set([...(n.admins || []), ...phoneNodes])); edited(); showNote(`${name(i)}: admins are now ${n.admins.map(name).join(", ")}. A phone can control it under Network › the node › Remote admin.`); } });
+    if (window.DKSat) items.push(...window.DKSat.nodeItems(i));
     items.push({ label: "Delete", danger: true, run: () => deleteNode(i) });
     showMenu(e, name(i), items);
   }
@@ -1801,6 +1828,7 @@
           }
         }
       }
+      if (e.ev === "sat") L.polyline([pos(e.from), pos(e.to)], { color: "#d97706", weight: 3, dashArray: "2 6", interactive: false }).addTo(hiLayer);
       if (e.ev === "bb") L.polyline([pos(e.from), pos(e.to)], { color: PCOLOR.Backbone, weight: 3, dashArray: "8 6", interactive: false }).addTo(hiLayer);
       if (e.ev === "trunk") {
         const sender = trunkSender(e);
@@ -1982,7 +2010,7 @@
       ${n.route && n.route.length >= 2 ? `<label>Route ${n.route.length} points · starts at <input id="in-start" type="number" min="0" style="width:60px" value="${((n.start_s || 0) / 60).toFixed(1)}"> min · end <select id="in-end">${["back", "stay", "repeat"].map(x => `<option ${x === (n.route_end || "back") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <label>Pause per waypoint (min, comma) <input id="in-pauses" size="16" value="${(n.pauses_s || []).map(x => +(x / 60).toFixed(1)).join(",")}"></label>` : ""}
       <label>Region <input id="in-region" value="${esc(n.region || "")}" size="12"></label>
-      <button id="in-apply">Apply (restarts)</button>`;
+      <button id="in-apply">Apply (restarts)</button><div id="in-ext">${window.DKSat ? window.DKSat.inspectorHtml(selected, n) : ""}</div>`;
     if (ins) {
       h += `<p class="hint">Role ${ins.role} · ${ins.state}${ins.on_battery ? " · on battery " + ins.battery_wh.toFixed(1) + "/" + ins.battery_max_wh + " Wh" : ""} · energy ${ins.energy} · internet ${ins.internet ? "yes" : "no"} · slot ${ins.slot_ms} ms${ins.gateway >= 0 ? " · DHT gateway " + ins.gateway : ""}<br>
         Airtime ${ins.airtime_s.toFixed(2)} s · duty budget used ${ins.duty_budget_used_pct.toFixed(1)} % · duty hits ${ins.duty_hits} · carried ${ins.carried}/${ins.carry_copies} copies · ${ins.radio_neighbors.length} radio neighbours</p>
@@ -2002,6 +2030,7 @@
       }, () => {});
     }
     box.querySelectorAll("tr[data-n]").forEach(r => r.onclick = () => selectNode(+r.dataset.n, true));
+    if (window.DKSat) window.DKSat.inspectorBind($("in-ext"), selected, n);
     $("in-apply").onclick = () => {
       n.kind = $("in-kind").value; n.label = $("in-label").value;
       const sf = $("in-sf").value; n.sf = sf === "default" ? 0 : +sf;
@@ -2025,7 +2054,7 @@
   }
 
   // ---------- log ----------
-  ["tx", "rx", "send", "deliver", "ack", "cancel", "drop", "defer", "route", "bb", "trunk", "dht", "repair", "carry", "retry", "alert", "alert_rx", "announce", "event", "dead", "revive"].forEach(e => $("lg-ev").insertAdjacentHTML("beforeend", `<option>${e}</option>`));
+  ["tx", "rx", "send", "deliver", "ack", "cancel", "drop", "defer", "route", "bb", "sat", "trunk", "dht", "repair", "carry", "retry", "alert", "alert_rx", "announce", "event", "dead", "revive"].forEach(e => $("lg-ev").insertAdjacentHTML("beforeend", `<option>${e}</option>`));
   PTYPES.forEach(p => $("lg-type").insertAdjacentHTML("beforeend", `<option>${p}</option>`));
   function logFilter() {
     const f = {};

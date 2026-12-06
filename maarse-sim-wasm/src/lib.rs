@@ -114,7 +114,8 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 /// step {ms, max_events?} | run_to_end | summary | state | inspect {node} |
 /// events {since, max, node?, ptype?, msg?} | reach {pid} | announce {node} |
 /// send {from, to} | inject {event} | msgs {from?, max?} | follow {msg} |
-/// alert {index} | components | phone_cmd {node, frame} |
+/// sat (satellite links) | aprs | aprs_log {since, max} | aprs_say {call, to?, text} |
+/// aprs_chat {node, gateway, text} | phone_aprs {node} | alert {index} | components | phone_cmd {node, frame} |
 /// phone_events {node} | phone_detach {node} (see phone.rs) |
 /// content (see engine/transfer.rs): send_file {from, to, bytes?, kind:
 /// file|voice|picture, secs?, quality?} | page {from, host, path, bytes?} |
@@ -137,6 +138,12 @@ pub fn call(e: &mut Engine, cmd: &Value) -> Value {
             e.summary()
         }
         "summary" => e.summary(),
+        "sat" => e.sat_state(),
+        "aprs" => e.aprs_state(),
+        "phone_aprs" => e.phone_aprs(u("node")),
+        "aprs_log" => e.aprs_log(cmd["since"].as_u64().unwrap_or(0), cmd["max"].as_u64().unwrap_or(500) as usize),
+        "aprs_say" => e.aprs_say(cmd["call"].as_str().unwrap_or(""), cmd["to"].as_str().unwrap_or(""), cmd["text"].as_str().unwrap_or("")),
+        "aprs_chat" => e.aprs_chat(u("node"), u("gateway"), cmd["text"].as_str().unwrap_or("")),
         "state" => e.node_state(),
         "components" => json!(e.components()),
         "inspect" if u("node") < e.nodes.len() => e.inspect(u("node")),
@@ -300,6 +307,9 @@ pub extern "C" fn sim_free(h: u32) {
         }
     });
 }
+
+#[cfg(test)]
+mod sat_aprs_tests;
 
 #[cfg(test)]
 mod tests {

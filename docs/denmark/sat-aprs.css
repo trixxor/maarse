@@ -1,0 +1,65 @@
+/* Satellite links and APRS (sat-aprs.js). Colours come from the page's theme variables. */
+#sa-dock, #sa-log { padding:8px 10px 10px; font-size:12px; color:var(--ink); }
+#sa-dock .dock-head, #sa-log .dock-head { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:13px; margin-bottom:6px; }
+#sa-dock .dock-head button, #sa-log .dock-head button { border:0; background:transparent; font-size:16px; line-height:1; padding:0 4px; color:var(--mute); }
+.sa-sec { border-top:1px solid var(--ovline); padding:7px 0 4px; }
+.sa-sec:first-of-type { border-top:0; }
+.sa-row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px; }
+.sa-row b { font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sa-chip { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600; white-space:nowrap; background:var(--soft2); color:var(--ink); }
+.sa-chip.open { background:color-mix(in srgb, #16a34a 24%, transparent); color:#15803d; }
+.sa-chip.closed { background:color-mix(in srgb, #d97706 20%, transparent); color:#b45309; }
+.sa-chip.down { background:color-mix(in srgb, #dc2626 20%, transparent); color:#b91c1c; }
+:root[data-theme="dark"] .sa-chip.open { color:#4ade80; }
+:root[data-theme="dark"] .sa-chip.closed { color:#fbbf24; }
+:root[data-theme="dark"] .sa-chip.down { color:#f87171; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .sa-chip.open { color:#4ade80; }
+  :root:not([data-theme="light"]) .sa-chip.closed { color:#fbbf24; }
+  :root:not([data-theme="light"]) .sa-chip.down { color:#f87171; }
+}
+.sa-pass { pointer-events:none; }
+.sa-pass .sa-chip { position:absolute; transform:translate(-50%, -50%); box-shadow:0 1px 4px rgba(0,0,0,.25); border:1px solid var(--ovline); background-color:var(--panel); }
+.sa-pass .sa-chip.open { background-image:linear-gradient(color-mix(in srgb, #16a34a 24%, transparent), color-mix(in srgb, #16a34a 24%, transparent)); }
+.sa-pass .sa-chip.closed { background-image:linear-gradient(color-mix(in srgb, #d97706 20%, transparent), color-mix(in srgb, #d97706 20%, transparent)); }
+.sa-pass .sa-chip.down { background-image:linear-gradient(color-mix(in srgb, #dc2626 20%, transparent), color-mix(in srgb, #dc2626 20%, transparent)); }
+.sa-strip { display:block; width:100%; height:16px; }
+.sa-rail { fill:var(--soft2); }
+.sa-win { fill:#d97706; opacity:.85; }
+.sa-now { stroke:var(--ink); stroke-width:1.5; vector-effect:non-scaling-stroke; }
+.sa-nums { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; color:var(--mute); font-variant-numeric:tabular-nums; }
+.sa-foot { margin-top:6px; }
+/* APRS log */
+.sa-lines { max-height:260px; min-height:90px; overflow:auto; white-space:normal; border:1px solid var(--ovline); border-radius:8px; background:var(--soft); padding:4px 6px; margin:6px 0; }
+.sa-l { display:grid; grid-template-columns:44px 52px 1fr; column-gap:6px; padding:1px 0; font:11px/1.35 ui-monospace, Consolas, monospace; border-bottom:1px dotted var(--ovline); }
+.sa-l .sa-t { color:var(--mute); } .sa-l .sa-d { font-weight:600; }
+.sa-l .sa-x { word-break:break-all; } .sa-l .sa-n { grid-column:3; color:var(--mute); font-family:inherit; font-style:italic; }
+.sa-l.in .sa-d { color:#2563eb; } .sa-l.out .sa-d { color:#a855f7; } .sa-l.miss .sa-d, .sa-l.miss .sa-x { color:var(--mute); }
+:root[data-theme="dark"] .sa-l.in .sa-d { color:#7aa2ff; } :root[data-theme="dark"] .sa-l.out .sa-d { color:#c9a0ff; }
+.sa-try { margin-top:6px; } .sa-try summary { cursor:pointer; font-weight:600; }
+.sa-try label { display:block; margin:4px 0; }
+/* map markers */
+.sa-icon { background:none; border:0; }
+.sa-icon .sa-sta { display:block; width:14px; height:14px; transform:rotate(45deg); border-radius:3px; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.45); }
+.sa-icon .sa-sta.is { background:#7c3aed; } .sa-icon .sa-sta.rf { background:#f59e0b; }
+.sa-icon .sa-sta i { display:block; width:100%; height:100%; }
+.sa-icon .sa-obj { display:block; width:15px; height:15px; border-radius:50%; border:2px solid #0d9488; background:var(--panel); color:#0d9488; font:700 9px/11px Inter, sans-serif; text-align:center; box-shadow:0 0 0 1px rgba(0,0,0,.25); }
+.sa-icon .sa-call { position:absolute; left:16px; top:-2px; font:600 10px/12px Inter, sans-serif; color:var(--ink); background:var(--ov); border-radius:4px; padding:0 3px; white-space:nowrap; pointer-events:none; }
+.sa-tag { font-size:10px; font-weight:600; padding:0 5px; border-radius:6px; background:var(--soft2); }
+.sa-tag.is { background:color-mix(in srgb, #7c3aed 22%, transparent); } .sa-tag.rf { background:color-mix(in srgb, #f59e0b 28%, transparent); } .sa-tag.obj { background:color-mix(in srgb, #0d9488 22%, transparent); }
+.sa-raw { display:block; margin-top:4px; max-width:260px; white-space:normal; word-break:break-all; font:10.5px/1.3 ui-monospace, Consolas, monospace; }
+/* Build card */
+.sa-edit { border:1px solid var(--ovline); border-radius:10px; padding:8px; margin:8px 0; background:var(--soft); }
+.sa-grid { display:grid; grid-template-columns:1fr; gap:4px; margin:6px 0; }
+.sa-grid label { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.sa-grid input[type=number] { width:70px; }
+#sa-body h4, #sa-stats h4 { margin:10px 0 4px; font-size:12.5px; }
+#sa-stats { margin:6px 0; }
+.danger { color:var(--bad, #b91c1c); }
+/* legend */
+#sa-legend i { display:inline-block; width:12px; height:12px; margin-right:6px; vertical-align:-2px; border-radius:3px; }
+#sa-legend .sa-lg-sat { height:0; width:16px; border-top:3px solid #d97706; border-radius:0; vertical-align:3px; }
+#sa-legend .sa-lg.is { background:#7c3aed; transform:rotate(45deg) scale(.8); } #sa-legend .sa-lg.rf { background:#f59e0b; transform:rotate(45deg) scale(.8); }
+#sa-legend .sa-lg.obj { border:2px solid #0d9488; border-radius:50%; background:transparent; }
+/* With the panel and a card on the right both open, the status line gives way. */
+body.panel-open.dock-on #hud { max-width:calc(100% - 464px - 392px); }

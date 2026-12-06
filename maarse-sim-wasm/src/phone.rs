@@ -401,7 +401,7 @@ impl Engine {
                 let l = &self.links[k];
                 let peer = if l.a == node { l.b } else { l.a };
                 let p = &self.nodes[peer];
-                let kind = if l.lora { "lora" } else if l.wifi { "wifi" } else { "tcp" };
+                let kind = if l.sat { "sat" } else if l.lora { "lora" } else if l.wifi { "wifi" } else { "tcp" };
                 let name = format!("{kind} {}", if p.label.is_empty() { format!("node {peer}") } else { p.label.clone() });
                 let server = p.kind == Kind::Host && !p.radio;
                 let flags = server as u8 | (p.radio as u8) << 1 | ((p.kind == Kind::Host) as u8) << 2;

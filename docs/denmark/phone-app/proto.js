@@ -170,15 +170,17 @@ function decodeEvent(f) {
 
 /** App data fields as in maarse-core::appdata (0x03 position, 0x04 telemetry, 0x05 name, 0x07 caps). */
 function nodeInfo(addr, hops, b) {
-  const ev = { t: "NodeInfo", addr, hops, name: null, mv: null, usb: null, lat: null, lon: null, caps: null };
+  const ev = { t: "NodeInfo", addr, hops, name: null, mv: null, usb: null, lat: null, lon: null, caps: null, role: null, person: false, prec: null };
   let i = 0;
   while (i + 1 < b.length) {
     const t = b[i], n = b[i + 1];
     const d = new Rd(b.subarray(i + 2, Math.min(i + 2 + n, b.length)));
-    if (t === 0x03 && n >= 9) { ev.lat = d.i32(1) / 1e7; ev.lon = d.i32(5) / 1e7; }
+    if (t === 0x03 && n >= 9) { ev.prec = d.u8(0); ev.lat = d.i32(1) / 1e7; ev.lon = d.i32(5) / 1e7; }
     if (t === 0x04 && n >= 10) { ev.mv = d.u16(0); ev.usb = (d.u8(2) & 1) !== 0; }
     if (t === 0x05 && n > 0) ev.name = d.txt(0).replace(/[\x00-\x1f\x7f]/g, "").trim();
+    if (t === 0x06 && n >= 1) ev.role = d.u8(0);
     if (t === 0x07 && n >= 1) ev.caps = d.u8(0);
+    if (t === 0x08 && n >= 17) ev.person = true;
     i += 2 + n;
   }
   return ev;

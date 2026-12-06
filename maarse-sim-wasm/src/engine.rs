@@ -53,6 +53,12 @@ pub mod phone;
 // Files, voice, pictures, Pages, calls and the IP tunnel; see transfer.rs.
 #[path = "transfer.rs"]
 pub mod transfer;
+// Satellite links (maarse_hostrules::satlink) and the APRS gateway
+// (maarse_hostrules::aprs) in the simulator; see sat.rs and aprs_sim.rs.
+#[path = "sat.rs"]
+pub mod sat;
+#[path = "aprs_sim.rs"]
+pub mod aprs_sim;
 use crate::terrain;
 
 /// Projection centre (Denmark).
@@ -279,7 +285,10 @@ struct Link {
     wifi: bool,
     up: bool,
     /// LoRa trunk (see `LinkSpec`): airtime, duty cycle and loss apply.
+    /// Also set for satellite links, so every "not TCP / Wi-Fi" test skips them.
     lora: bool,
+    /// A satellite link (sat.rs): not a radio link, not backbone.
+    sat: bool,
     sf: u8,
     snr: i8,
     loss: f64,
@@ -399,6 +408,10 @@ enum Ev {
     Announce { node: usize },
     /// Give up on a message whose recipient's key never came (key request).
     KeyWait { msg: usize },
+    /// The satellite links are driven one step (sat.rs).
+    SatTick,
+    /// Fake APRS stations move and beacon, the gateways report nodes (aprs_sim.rs).
+    AprsTick,
     /// A packet arrives over a LoRa trunk (sent from `start`).
     Trunk { link: usize, to: usize, packet: Buf, start: u64 },
     /// 45 s after a message: drop it at a post office if not acknowledged.
@@ -789,6 +802,9 @@ pub struct Engine {
     pinned: Vec<HashSet<u32>>,
     flash_writes: Vec<u32>,
     friends: Vec<Vec<usize>>,
+    /// Satellite links (sat.rs) and the APRS gateway with its fake world (aprs_sim.rs).
+    pub sat: sat::SatSim,
+    pub aprs: aprs_sim::AprsSim,
 }
 
 /// A location lookup of the home routing model (one per message).
@@ -954,19 +970,21 @@ impl Engine {
                 nodes[l.a].links.push(k);
                 nodes[l.b].links.push(k);
             }
-            let lora = l.kind == "lora";
+            let sat = l.kind == "sat";
+            let lora = l.kind == "lora" || sat;
             links.push(Link {
                 a: l.a,
                 b: l.b,
                 wifi: l.kind == "wifi",
                 up: l.up,
                 lora,
+                sat,
                 sf: if (7..=12).contains(&l.sf) { l.sf } else { 9 },
                 snr: if l.snr_db != 0.0 { l.snr_db.clamp(-20.0, 20.0) as i8 } else { 5 },
                 loss: l.loss.clamp(0.0, 1.0),
                 duty: if l.duty_permille > 0 { l.duty_permille.min(1000) } else { 100 },
                 busy_until: 0,
-                label: if l.label.is_empty() && lora { format!("LoRa trunk {}-{}", l.a, l.b) } else { l.label.clone() },
+                label: if l.label.is_empty() && sat { format!("Satellite link {}-{}", l.a, l.b) } else if l.label.is_empty() && lora { format!("LoRa trunk {}-{}", l.a, l.b) } else { l.label.clone() },
                 group: l.group.clone(),
                 packets: 0,
                 airtime_ms: 0,
@@ -1081,6 +1099,8 @@ impl Engine {
             pinned: Vec::new(),
             flash_writes: Vec::new(),
             friends: Vec::new(),
+            sat: Default::default(),
+            aprs: Default::default(),
             sc,
         };
         for (k, n) in e.nodes.iter().enumerate() {
@@ -1102,6 +1122,8 @@ impl Engine {
             .collect();
         e.terrain = if e.sc.terrain { terrain::get() } else { None };
         e.build_links();
+        e.sat_init();
+        e.aprs_init();
         e.seed_neighbors();
         // Timeline, sorted by time (stable).
         let mut order: Vec<usize> = (0..e.sc.events.len()).collect();
@@ -1463,6 +1485,8 @@ impl Engine {
                 self.apply(to, actions.into_iter().collect(), tag);
                 self.bb_ctx = false;
             }
+            Ev::SatTick => self.sat_tick(),
+            Ev::AprsTick => self.aprs_tick(),
             Ev::Traffic => {
                 self.traffic_tick();
                 self.schedule(self.now + 1000, Ev::Traffic);
@@ -1711,7 +1735,11 @@ impl Engine {
                         // LoRa trunks are handled apart: they cost airtime.
                         let trunks: Vec<usize> = self.nodes[node].links.iter().copied().filter(|&k| self.links[k].lora && self.link_ok(k)).collect();
                         for k in trunks {
-                            self.trunk_send(k, node, &p, &packet, delay_ms as u64);
+                            if self.links[k].sat {
+                                self.sat_send(k, node, &p, &packet);
+                            } else {
+                                self.trunk_send(k, node, &p, &packet, delay_ms as u64);
+                            }
                         }
                         let mut peers: Vec<(usize, bool)> = self.nodes[node]
                             .links
@@ -1833,7 +1861,7 @@ impl Engine {
     }
 
     /// Is node `i` on the TCP backbone: internet and at least one TCP link up?
-    fn on_backbone(&self, i: usize) -> bool {
+    pub(crate) fn on_backbone(&self, i: usize) -> bool {
         self.has_internet(i) && self.nodes[i].links.iter().any(|&k| !self.links[k].lora && !self.links[k].wifi && self.link_ok(k))
     }
 
@@ -1861,6 +1889,7 @@ impl Engine {
         if self.xfer_on_deliver(node, ptype, payload, hops) {
             return;
         }
+        self.aprs_on_deliver(node, ptype, dest, payload);
         self.phone_on_deliver(node, ptype, dest, payload, hops);
         if ptype == PacketType::Announce
             && self.sc.person_fresh
@@ -3886,6 +3915,18 @@ impl Engine {
         }
     }
 
+    /// A person writes `text` on the public channel from `node`.
+    pub fn say_public(&mut self, node: usize, text: &str) -> bool {
+        let ch = self.public_channel;
+        match self.nodes[node].router.send_channel(ch, text.as_bytes()) {
+            Ok(actions) => {
+                self.apply(node, actions.into_iter().collect(), None);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     /// Sends an announce from `node` (unsigned body of real size + a real stamp).
     /// Returns its packet id.
     pub(crate) fn schedule_range_beacon(&mut self, node: usize, at: u64) {
@@ -4328,6 +4369,9 @@ impl Engine {
         let mut r = Box::new(Node::new(old.addr, old.role));
         let _ = r.subscribe(self.public_channel);
         let _ = r.subscribe(self.bulletin_channel);
+        if self.aprs_on() {
+            let _ = r.subscribe(aprs_sim::APRS_CHANNEL);
+        }
         r.mobile = old.mobile;
         r.hello = old.hello;
         r.path_retry_ms = old.path_retry_ms;
@@ -4675,6 +4719,16 @@ impl Engine {
                     l.up = ev.up;
                 }
             }
+            // Someone types on the mesh channel of an APRS gateway (index = gateway, node = sender).
+            "aprs_chat" => {
+                let _ = self.aprs_chat(ev.node, ev.index, &ev.text);
+            }
+            // An APRS station sends a message (text = "CALL text", to the gateway).
+            "aprs_say" => {
+                if let Some((call, text)) = ev.text.split_once(' ') {
+                    let _ = self.aprs_say(call, "", text);
+                }
+            }
             "alert" => {
                 let text = if ev.text.is_empty() { ev.alert.clone() } else { ev.text.clone() };
                 let sev = if ev.severity == 0 { 2 } else { ev.severity };
@@ -4954,7 +5008,7 @@ impl Engine {
             for _ in 0..(want - up).min(cands.len()) {
                 let j = cands.swap_remove(self.rng.gen_range(0..cands.len()));
                 let k = self.links.len();
-                self.links.push(Link { a: i, b: j, wifi: false, up: true, lora: false, sf: 9, snr: 10, loss: 0.0, duty: 100, busy_until: 0, label: "auto (min-peers)".into(), group: String::new(), packets: 0, airtime_ms: 0, dropped: 0 });
+                self.links.push(Link { a: i, b: j, wifi: false, up: true, lora: false, sat: false, sf: 9, snr: 10, loss: 0.0, duty: 100, busy_until: 0, label: "auto (min-peers)".into(), group: String::new(), packets: 0, airtime_ms: 0, dropped: 0 });
                 self.nodes[i].links.push(k);
                 self.nodes[j].links.push(k);
                 self.stats.backbone_reconnects += 1;
@@ -5061,7 +5115,7 @@ impl Engine {
             "trunk_dropped": self.stats.trunk_dropped,
             "trunk_jammed": self.stats.trunk_jammed,
             "proxy_replies": self.nodes.iter().map(|x| x.router.stats.proxy_replies as u64).sum::<u64>(),
-            "trunks": self.links.iter().filter(|l| l.lora).map(|l| json!({"label": l.label, "packets": l.packets, "airtime_s": l.airtime_ms as f64 / 1000.0, "dropped": l.dropped})).collect::<Vec<_>>(),
+            "trunks": self.links.iter().filter(|l| l.lora && !l.sat).map(|l| json!({"label": l.label, "packets": l.packets, "airtime_s": l.airtime_ms as f64 / 1000.0, "dropped": l.dropped})).collect::<Vec<_>>(),
             "hellos": self.nodes.iter().map(|x| x.router.stats.hellos as u64).sum::<u64>(),
             "scans": self.nodes.iter().map(|x| x.router.stats.scans as u64).sum::<u64>(),
             "scan_answers": self.nodes.iter().map(|x| x.router.stats.scan_answers as u64).sum::<u64>(),
@@ -5188,7 +5242,7 @@ impl Engine {
             q.push(n.txq.len());
         }
         let links: Vec<bool> = (0..self.links.len()).map(|k| self.link_ok(k)).collect();
-        let trunks: Vec<Value> = self.links.iter().filter(|l| l.lora).map(|l| json!({"label": l.label, "packets": l.packets, "airtime_s": l.airtime_ms as f64 / 1000.0, "dropped": l.dropped})).collect();
+        let trunks: Vec<Value> = self.links.iter().filter(|l| l.lora && !l.sat).map(|l| json!({"label": l.label, "packets": l.packets, "airtime_s": l.airtime_ms as f64 / 1000.0, "dropped": l.dropped})).collect();
         json!({"state": alive, "role": role, "lat": x, "lon": y, "battery": batt, "airtime_ms": air, "queue": q, "comp": comp, "links_ok": links, "trunks": trunks})
     }
 
@@ -5309,7 +5363,7 @@ impl Engine {
             "neighbors": nb, "radio_neighbors": radio_nbrs, "routes": routes, "queue": queue,
             "dead_hops": rt.dead_hops().iter().filter(|(_, until)| *until > self.now).map(|(id, until)| json!({"node": ids.get(id), "for_s": (until - self.now) as f64 / 1000.0})).collect::<Vec<_>>(),
             "gateway": self.gw.get(i).copied().unwrap_or(-1),
-            "links": n.links.iter().map(|&k| json!({"index": k, "peer": if self.links[k].a == i { self.links[k].b } else { self.links[k].a }, "kind": if self.links[k].wifi { "wifi" } else { "tcp" }, "ok": self.link_ok(k)})).collect::<Vec<_>>(),
+            "links": n.links.iter().map(|&k| json!({"index": k, "peer": if self.links[k].a == i { self.links[k].b } else { self.links[k].a }, "kind": if self.links[k].sat { "sat" } else if self.links[k].wifi { "wifi" } else { "tcp" }, "ok": self.link_ok(k)})).collect::<Vec<_>>(),
             "stats": {
                 "rx_packets": s.rx_packets, "rx_duplicates": s.rx_duplicates, "forwarded": s.forwarded, "originated": s.originated,
                 "delivered": s.delivered, "acked": s.acked, "routes_learned": s.routes_learned, "path_requests": s.path_requests,

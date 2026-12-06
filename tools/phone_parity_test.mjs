@@ -88,6 +88,26 @@ for (const op of [...ktUsed].sort((x, y) => x - y)) {
 }
 check(true, "every Android command is sent by the phone copy or listed as a known gap");
 
+// ---------- 1b. screens and wording (Redesign C): the same words in the app and its copy ----------
+// Every string below is a visible label in the Android screens (ui/*.kt) and must also be in the phone copy.
+// Screens the simulated phone does not have (sensors, MeshCore, war driving) are left out on purpose.
+const ktUi = kotlinFiles(path.join(ktDir, "dk", "maarse", "app", "ui")).map(read).join(" ");
+const tabs = [...ktUi.matchAll(/enum class Tab\(val title: String\) \{([^}]*)\}/g)][0]?.[1].match(/"([^"]+)"/g)?.map((x) => x.slice(1, -1)) || [];
+const jsTabs = [...(jsSrc.match(/const TABS = (\[\[.*?\]\]);/s)?.[1] || "").matchAll(/\["[A-Z]+", "([^"]+)"/g)].map((m) => m[1]);
+check(tabs.length === 4 && tabs.join() === jsTabs.join(), `bottom bar: Android [${tabs}] = phone copy [${jsTabs}]`);
+const WORDS = [
+  "Join or create a channel", "Add someone with a QR code", "Add someone from a link", "Your people",
+  "Online, no radio in use", "Connected, nobody in reach yet", "Announce now", "Airtime, last hour", "Neighbours and routes", "All numbers",
+  "Need more control? Show all settings", "Your radio and connection", "Phone, computer and radio", "Settings view", "A few settings, guided",
+  "Internet and sharing", "APRS (amateur radio)", "Satellite link", "Traffic and debugging", "Which way packets go, and why",
+  "No node shares a position yet", "Tap a point to see who it is and how well you hear it.", "Nodes and repeaters announcing themselves, live",
+  "Heard recently", "No conversations yet", "Nothing unread.", "Came directly", "Role, frequency and regions", "Name and position",
+];
+for (const w of WORDS) {
+  check(ktUi.includes(w), `Android has "${w}"`);
+  check(jsSrc.includes(w), `phone copy has "${w}"`);
+}
+
 // ---------- 2. the engine answers every command the phone copy sends ----------
 const require = createRequire(import.meta.url);
 const { load } = require(path.join(sim, "maarse-sim.js"));
@@ -149,6 +169,16 @@ for (const n of [...jsUsedNames].sort()) {
   if (errs.length && ENGINE_GAPS[op]) { console.log(`skip ${hex2(op)} ${n}: ${ENGINE_GAPS[op]}`); continue; }
   check(errs.length === 0, `engine answers ${hex2(op)} ${n}${errs.length ? ": " + errs[0] : ""}`);
 }
+// 3. The APRS layer: a phone call that answers like GET /api/aprs/stations; a phone on a node
+//    without an APRS gateway gets "on": false and no stations.
+const aprsAnswer = s.call({ cmd: "phone_aprs", node: phone });
+const gwSim = new Sim({ ...scenario, nodes: [{ ...scenario.nodes[0], internet: true, aprs: { call: "OZ1TST-10" } }, ...scenario.nodes.slice(1)], aprs_stations: [{ call: "OZ2WX", lat: 56.1, lon: 9.1, beacon_s: 30, comment: "Weather" }] });
+gwSim.step(120_000);
+const gwAnswer = gwSim.call({ cmd: "phone_aprs", node: 0 });
+check(gwAnswer.on === true && gwAnswer.stations.some((x) => x.call === "OZ2WX" && x.via === "aprs-is" && typeof x.age_s === "number" && x.comment === "Weather"), "phone_aprs lists the stations the host's gateway heard, in the REST shape");
+gwSim.free();
+check(aprsAnswer && aprsAnswer.on === false && Array.isArray(aprsAnswer.stations) && aprsAnswer.stations.length === 0, "phone_aprs answers with no stations when the node runs no gateway");
+
 s.free();
 
 if (failed) { console.log(`${failed} check(s) failed`); process.exit(1); }

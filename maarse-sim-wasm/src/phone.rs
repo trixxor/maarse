@@ -166,7 +166,7 @@ impl Engine {
         let Some(p) = self.phones.attached.get_mut(&node) else { return };
         let mut add = |kind: u8, conv: Address, from: Address, hops: u8, content: &[u8]| {
             p.hist_next += 1;
-            p.hist.push(Item { id: p.hist_next, ts, kind, outgoing: false, state: ST_RECEIVED, hops, msg_id: 0, conv, from, content: content.to_vec() });
+            p.hist.push(Item { id: p.hist_next, ts, kind, outgoing: false, state: ST_RECEIVED, hops, msg_id: 0, conv, from, region: 0, content: content.to_vec() });
         };
         match ev {
             Event::DirectReceived { from, hops, text } => add(KIND_DIRECT, *from, *from, *hops, text),
@@ -196,7 +196,7 @@ impl Engine {
         let screen = self.phones.cur_screen;
         let Some(p) = self.phones.attached.get_mut(&node) else { return };
         p.hist_next += 1;
-        let it = Item { id: p.hist_next, ts, kind, outgoing: true, state: ST_SENT, hops: 0, msg_id, conv, from: me, content: text.to_vec() };
+        let it = Item { id: p.hist_next, ts, kind, outgoing: true, state: ST_SENT, hops: 0, msg_id, conv, from: me, region: 0, content: text.to_vec() };
         p.hist.push(it.clone());
         self.phone_raw(node, item_frame(&it, true), None, screen);
     }
@@ -401,7 +401,7 @@ impl Engine {
                 let l = &self.links[k];
                 let peer = if l.a == node { l.b } else { l.a };
                 let p = &self.nodes[peer];
-                let kind = if l.lora { "lora" } else if l.wifi { "wifi" } else { "tcp" };
+                let kind = if l.sat { "sat" } else if l.lora { "lora" } else if l.wifi { "wifi" } else { "tcp" };
                 let name = format!("{kind} {}", if p.label.is_empty() { format!("node {peer}") } else { p.label.clone() });
                 let server = p.kind == Kind::Host && !p.radio;
                 let flags = server as u8 | (p.radio as u8) << 1 | ((p.kind == Kind::Host) as u8) << 2;
@@ -870,7 +870,7 @@ impl Engine {
                     return;
                 }
                 let from = self.nodes[from].router.addr;
-                self.phone_emit(node, &Event::ChannelReceived { channel: dest, from, hops, text: text(&payload[7..]) });
+                self.phone_emit(node, &Event::ChannelReceived { channel: dest, from, hops, region: 0, text: text(&payload[7..]) });
             }
             _ => {}
         }

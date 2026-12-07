@@ -95,6 +95,87 @@ the missed hop. **Follow message** shows its later delivery after the radio
 recovers. The third message crosses over LoRa while TCP stays down. These
 are simulation results from the preset and its fixed seed.
 
+### Satellite links and APRS
+
+Two things the host can do beyond LoRa and the internet, simulated with the
+real shared code (`maarse-hostrules`, modules `satlink` and `aprs`). Build >
+**Satellite and APRS** holds the settings, the results go to Results >
+Statistics, and presets show them: **Island on a satellite link**
+(`#sat_island`), **Blackout with satellite** (`#sat_blackout`) and **APRS
+gateway** (`#aprs_gateway`). Design note: [aprs-and-satellite.md](../maybe/aprs-and-satellite.md).
+
+**Satellite link.** Place a satellite terminal (Build > Devices and people >
+`+ Satellite terminal`, or right-click a host > Satellite link from here), then
+click its ground station, a host with internet. Pick a modem (illustrative
+numbers, not data sheets): largest message up and down, a pass of some minutes
+every so many minutes, latency, loss, and a message budget per end per window.
+On the map the link is dotted while no satellite is in view and solid while one
+is, with a label (`pass open · 3:20 left` or `next pass in 12:10`, and how many
+packets wait); a strip in the card on the right shows the passes of the
+coming six hours with the clock. Results show per direction what is waiting,
+sent, arrived, the budget used, the delay (average and worst), what was lost in
+the sky and what the policy kept off.
+
+* Real code: store and forward, priority order (`qos::priority_with`, so a
+  signed alert goes before a direct message), fragmentation and reassembly,
+  the budget, the pass schedule, latency and loss (`SatLink`, `SimSky`).
+* Model (written in the simulator, `maarse-sim-wasm/src/sat.rs`): the link is
+  not a radio link and not backbone: no channel, no duty cycle, nothing flows
+  while no pass is open. Only directed traffic crosses: direct messages,
+  acks, path responses, post office deposits, signed alerts, path and key
+  requests (each destination at most every 10 minutes), and each end's own
+  announce (at most every 3 hours). Public channel text, other announces,
+  hellos, carry copies, files and any other bulk stay off. A retry of a packet
+  already waiting is not queued again. maarse-host has no satellite driver
+  yet; this is the policy proposed for it.
+* What it shows (fixed seeds): a message written while no satellite is in view
+  waits and crosses in the pass (15 min first pass: delivered at 15:32); the
+  alert sent at 100 min crosses at the second pass before the message queued
+  after it; a cut link carries nothing; the budget is never exceeded.
+* What it also shows: the router's own timers (seconds) are shorter than a
+  satellite round trip (minutes to hours). A message arrives, but the sender
+  often gets no delivery receipt, because it gave up waiting long before the
+  answer. That is a result, not a bug of the simulation.
+* Which flood a ground station puts on its radio depends on the race with the
+  echo from its backbone peer (a pre-existing property of the backbone model,
+  not of the satellite link). `#sat_island` therefore uses a fixed seed (5);
+  other seeds deliver the same messages in some runs and not in others.
+
+**APRS gateway.** Right-click a host > Switch on an APRS gateway here (or the
+card). Settings: callsign, the Må:rse channel APRS messages appear in
+(`public`, or an own `aprs` channel), the finest position it will send, the
+minimum time between two reports of one node, and an optional KISS TNC with a
+VHF range. Every node has a *position shared* setting (Off by default; set it in
+the inspector, the right-click menu or in bulk in the card).
+
+* Real code: the object report of a node and its privacy and rate rules, the
+  callsign check and ack of an incoming message, the 67-character split of
+  channel text, TNC2 and AX.25/KISS frames, the APRS-IS passcode
+  (`aprs::Gateway`, `aprs::parse_tnc2`, `ax25_encode` / `ax25_decode`). Every
+  line of the log passed through it.
+* Model (`maarse-sim-wasm/src/aprs_sim.rs`): the APRS-IS cloud (fake stations
+  that beacon, move along a route and send messages; a cloud that accepts
+  reports and answers acks; no login or TCP), the VHF range (a plain distance),
+  the nodes the gateway knows about (those in its connected network), and the
+  convention that channel text beginning `@CALLSIGN ` goes to APRS while
+  anything else stays on the mesh. Without stations in the scenario a built-in
+  set of four is used.
+* On the map: APRS stations (diamond, violet = APRS-IS, orange = VHF only;
+  the popup shows the callsign, comment and the last packet), the Må:rse
+  objects the cloud holds (ring with an M, at the centre of the precision
+  grid cell, never the exact spot), and the gateway with its VHF range. Layers
+  can hide both. The **APRS log** (button in the card on the right) lists the raw TNC2
+  lines in and out (IS in/out, VHF in/out), with a filter and a "Try it" form
+  to make a station write to the gateway or to write `@CALLSIGN text` on the
+  channel from a Må:rse user.
+
+Tests: `cargo test -p maarse-sim-wasm` (engine, fixed seeds: waits for the
+pass, alert first on a tight budget, floods and files stay off, the budget
+never exceeded, loss counted and repeatable, a cut link; privacy precision, a
+message in with its ack, channel text out and split, VHF range, repeatable
+runs) and the three presets in `node tools/denmark_sim_test.mjs`. Page checks:
+`node tools/ui_features_test.mjs` and `node tools/denmark_layout_test.mjs`.
+
 ### Layout test
 
 `node tools/denmark_layout_test.mjs` opens the page in a real browser (headless
@@ -1252,3 +1333,16 @@ festival, spam attack.
 * Changing the scenario restarts the run at t = 0; live disaster actions are
   injected without a restart and recorded on the timeline.
 * The map tiles need internet (the coastline and nodes do not).
+
+## Phones
+
+Simulated phones (phone.js) run either the Android app replica in `phone-app/` or the real web client (`client.html`, a plain copy of `maarse-client/index.html` made by `tools/build_denmark_sim.py`; phone.js adds the socket shim).
+
+Status 2026-12-06:
+
+- `client.html` is refreshed from the current web client (it includes the APRS and Satellite link host settings). A phone with the web client connects through the shim and shows chats, nodes and the map. Inside a srcdoc frame some browsers report the origin as "null", so the shim gives `URL` a placeholder base; without it the client could not build its socket address.
+- The Android replica follows Redesign C: four places (Chats, Map, Nodes, Mesh), Settings from the avatar with a Simple and an Advanced view, new chat as a page, filter chips, section labels, signal bars, links in bubbles, route chips, delivery in words, an offline-grid map, a Mesh page with the plain sentence, tiles and airtime bar, and an "Internet and sharing" page that shows APRS and Satellite link status (read-only).
+- **APRS stations on the phone map.** A phone whose node runs the APRS gateway can show the stations that gateway has heard. The engine call `{"cmd":"phone_aprs","node":n}` returns `{on, stations:[{call,lat,lon,symbol,comment,age_s,via}]}` from the engine's APRS station table (`via` is `vhf` for stations heard on the TNC, otherwise `aprs-is`; stations not heard yet, or out of VHF range, are left out; `on` is false on a node without a gateway). The Android replica asks every 5 s through phone.js and shows an **APRS** chip on the Map tab (only when `on`), violet diamonds, and a point card with call, comment, age and route. The web client phone cannot call REST, so the shim in phone.js answers `fetch('/api/aprs/stations')` with `{stations:[...]}` from the same call; the web client's own APRS layer code (maarse-client) has to be present in `client.html` (copied by the build script) to draw them. Test: `cargo test -p maarse-sim-wasm --release` and `node tools/phone_parity_test.mjs`.
+- `tools/phone_parity_test.mjs` now also checks the four tab names and a list of visible labels against the Kotlin sources.
+- Still different from the Android app: no Sensors segment or sensor chip on the map, no MeshCore, no war driving, no firmware page, no language or background rows, no ATAK; Traffic and debugging shows the switch and tabs but no events, because the packet log lives in maarse-host, not in the simulated node; the QR code row only explains that there is no camera; APRS and Satellite settings cannot be edited here; notification switches are local to the page.
+- Verified in Chrome (dark, plus light on the map): app phone on every place, new chat, Settings both views, Internet and sharing, Traffic; web client phone on Chats, Nodes, Map. Pages segment, Mesh sub-pages and call screens were not looked at visually.

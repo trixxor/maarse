@@ -17,9 +17,9 @@ use rand_core::{OsRng, RngCore};
 
 use super::{Node, Only};
 
-/// A radio of our own surroundings: not an internet link, and not a long-distance trunk. Only these carry scans.
+/// A radio of our own surroundings: not an internet link, not a long-distance trunk and not a satellite link. Only these carry scans.
 pub(super) fn local_radio(link: &str) -> bool {
-    !crate::extra_links::is_backbone(link) && !link.starts_with("trunk ")
+    !crate::extra_links::is_backbone(link) && !link.starts_with("trunk ") && !crate::satellite::is_satellite(link)
 }
 
 /// A node's key is asked for at most this often after it answered a scan.

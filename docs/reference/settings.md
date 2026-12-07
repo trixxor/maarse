@@ -69,6 +69,14 @@ Back to the [documentation index](../index.md) · How-to: [run a host or server]
 | `--mqtt-prefix <topic> topic prefix (default: maarse)` |  |
 | `--mqtt-user <name>` | user name for the broker |
 | `--mqtt-pass <pass>` | password for the broker |
+| `--aprs-is <host:port>` | APRS gateway: connect to an APRS-IS server (e.g. rotate.aprs2.net:14580). Positions the person shares go out as APRS objects, never a hidden one |
+| `--aprs-call <CALL[-SSID]>` | the amateur radio callsign the gateway uses |
+| `--aprs-passcode <N>` | APRS-IS passcode for that callsign; without it the gateway only receives |
+| `--aprs-filter <filter>` | APRS-IS server filter for what is received (e.g. m/50) |
+| `--aprs-finest <precise|1km|10km>` | the finest position that may go out (default: 1km) |
+| `--aprs-channel <name>` | the MÃ¥:rse channel that APRS messages for the callsign go into; text in it that starts with '@CALL ' goes to that APRS station |
+| `--aprs-kiss` | also use the attached KISS TNC (--kiss, --kiss-tcp) as an APRS port |
+| `--satellite <driver>[:args]` | satellite link: a slow, delayed link that is never backbone and carries only priority traffic. Drivers: sim:<key=value,...> (a test satellite), trillium (not available yet) |
 | `--bulletin-key <hex>` | trust signed bulletins from this identity (128 hex digits, printed by the sender's host at start-up; can be repeated). Joins the #bulletin channel, where only verified bulletins are shown |
 | `--alert-root <hex>` | accept alert issuer certificates signed by this root key (128 hex digits; can be repeated) |
 | `--issuer-key <file>` | issue alerts with this key (kept apart from the node identity; create one with --new-alert-key) |

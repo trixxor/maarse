@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import dk.maarse.app.KnownNodes
+import dk.maarse.app.AprsStations
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,7 +71,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** What is drawn on the map. */
-private enum class PKind { PERSON, REPEATER, SENSOR, NODE }
+private enum class PKind { PERSON, REPEATER, SENSOR, NODE, APRS }
 
 private data class MapPoint(
     val id: String, val name: String, val kind: PKind, val lat: Double, val lon: Double,
@@ -99,13 +100,20 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
     var showCells by rememberSaveable { mutableStateOf(true) }
     var showRoute by rememberSaveable { mutableStateOf(true) }
     val sensorNodes = (sensors ?: emptyList()).map { it.node }.toSet()
+    // APRS stations heard by the host's gateway: a layer of its own, on by default only when the gateway is on.
+    val aprsContext = LocalContext.current
+    LaunchedEffect(Unit) { AprsStations.load(aprsContext); while (true) { AprsStations.refresh(); kotlinx.coroutines.delay(30_000) } }
+    val aprsList by AprsStations.list.collectAsState()
+    val aprsGateway by AprsStations.gateway.collectAsState()
+    val aprsChoice by AprsStations.choice.collectAsState()
+    val aprsOn = aprsChoice ?: aprsGateway
 
     val known by KnownNodes.list.collectAsState()
     val knownContext = LocalContext.current
     LaunchedEffect(Unit) { KnownNodes.refresh(knownContext) }
     val stats by Node.stats.collectAsState()
     val phone = rememberPhonePosition()?.let { CarMap.Geo(it.latitude, it.longitude) }
-    val all = buildList {
+    val base = buildList {
         // Our own GPS position, exact (a fix from the radio), is drawn as "You".
         val glat = stats[116]; val glon = stats[117]
         if (glat != null && glon != null && (glat != 0 || glon != 0)) add(MapPoint("me", tr("You (GPS)"), PKind.PERSON, glat / 1e7, glon / 1e7, value = "The radio's position"))
@@ -130,7 +138,9 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
                 value = if (s.quiet) "quiet" else lead?.let { it.value?.let { v -> (if (abs(v) >= 1000) v.toLong().toString() else "%.1f".format(v).removeSuffix(".0")) + if (it.unit.isNotBlank()) " " + it.unit else "" } } ?: ""))
         }
     }
-    val shown = all.filter { filter == 0 || (filter == 1 && it.kind == PKind.PERSON) || (filter == 2 && it.kind == PKind.REPEATER) || (filter == 3 && it.kind == PKind.SENSOR) }
+    val aprsPoints = if (aprsOn) aprsList.map { MapPoint("aprs:" + it.call, it.call, PKind.APRS, it.lat, it.lon, value = it.comment, state = if (it.via == "vhf") 1 else 0, heard = it.fetchedMs - it.ageS * 1000) } else emptyList()
+    val all = base + aprsPoints
+    val shown = all.filter { it.kind == PKind.APRS || filter == 0 || (filter == 1 && it.kind == PKind.PERSON) || (filter == 2 && it.kind == PKind.REPEATER) || (filter == 3 && it.kind == PKind.SENSOR) }
     val sel = all.firstOrNull { it.id == selected }
     val noPosition = nodes.values.count { it.lat == null && it.addr !in sensorNodes }
     val coverageOn by History.coverageOn.collectAsState()
@@ -145,6 +155,8 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
         // The coverage layer is a choice (Experimental): where the radio heard others, from the places you have been.
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.FilterChip(coverageOn, { History.showCoverage = !coverageOn }, { Text("War driving") })
+            // Amateur radio stations the APRS gateway has heard. Only shown here; nothing is sent because of it.
+            if (aprsGateway || aprsChoice == true) androidx.compose.material3.FilterChip(aprsOn, { AprsStations.setShown(aprsContext, !aprsOn); selected = null }, { Text("APRS stations") })
             // The layers over the map can be switched off one by one.
             if (coverageOn) {
                 androidx.compose.material3.FilterChip(showCells, { showCells = !showCells }, { Text("Cells") })
@@ -161,19 +173,19 @@ fun MapScreen(onNode: (String) -> Unit, onSensor: (String) -> Unit = {}, onMessa
                 OutlinedButton(onClick = onWarDriving, Modifier.heightIn(min = 48.dp)) { Text("War driving settings", maxLines = 1) }
             }
             if (sel != null) PointCard(sel, onNode, onSensor, onMessage)
-            else if (all.isEmpty()) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            else if (base.isEmpty() && aprsPoints.isEmpty()) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("No node shares a position yet", fontWeight = FontWeight.SemiBold)
                 Text("A node shows up here when it shares where it is (under Name and position). Nothing is guessed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (shown.isEmpty()) Text("Nothing in this filter shares a position.", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Text("Tap a point to see who it is and how well you hear it.", Modifier.padding(horizontal = 24.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Friends only appear when they have chosen to share where they are, and each decides how exactly.
-            if (sel == null && (filter == 1 || all.none { it.kind == PKind.PERSON && it.id != "me" })) Text(
+            if (sel == null && (filter == 1 || base.none { it.kind == PKind.PERSON && it.id != "me" })) Text(
                 "Friends show here when they share their position. Each friend chooses how exactly: precise, about 1 km (a circle) or about 10 km. Under Name and position you choose the same for yourself.",
                 Modifier.padding(horizontal = 24.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (coverageOn) TripStatus(trip, spots)
             if (coverageOn) CoverageNote(spots)
-            Legend(coverageOn)
-            if (all.isNotEmpty() && noPosition > 0) Text(
+            Legend(coverageOn, aprsOn)
+            if (base.isNotEmpty() && noPosition > 0) Text(
                 if (noPosition == 1) "1 node has not shared a position and is not drawn." else "$noPosition nodes have not shared a position and are not drawn.",
                 Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -240,6 +252,8 @@ private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String
 }
 
 private fun makeView(points: List<MapPoint>, w: Float, h: Float): View {
+    // APRS stations come from all over the world: they never decide where the map looks.
+    val points = points.filter { it.kind != PKind.APRS }
     if (points.isEmpty() || w <= 0f) return View(0.0, 0.0, 1.0, 1.0, w, h)
     val latMin = points.minOf { it.lat }; val latMax = points.maxOf { it.lat }
     val lonMin = points.minOf { it.lon }; val lonMax = points.maxOf { it.lon }
@@ -371,6 +385,10 @@ private fun MapCanvas(
             when (p.kind) {
                 PKind.PERSON -> drawCircle(colours.getValue(p.id).copy(alpha = a), r, c)
                 PKind.NODE -> drawCircle(cs.outline.copy(alpha = a), r, c)
+                PKind.APRS -> {
+                    val d = Path().apply { moveTo(c.x, c.y - r - 2.dp.toPx()); lineTo(c.x + r + 2.dp.toPx(), c.y); lineTo(c.x, c.y + r + 2.dp.toPx()); lineTo(c.x - r - 2.dp.toPx(), c.y); close() }
+                    drawPath(d, AprsViolet.copy(alpha = a)); drawPath(d, Color.White.copy(alpha = a), style = Stroke(1.5.dp.toPx()))
+                }
                 PKind.REPEATER -> drawRoundRect(primary.copy(alpha = a), Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), CornerRadius(3.dp.toPx()))
                 PKind.SENSOR -> {
                     val fill = if (p.state == 1) amber else teal
@@ -399,6 +417,17 @@ private fun MapCanvas(
 
 @Composable
 private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) -> Unit, onMessage: ((String) -> Unit)?) {
+    if (p.kind == PKind.APRS) {
+        // An amateur radio station the gateway heard: read only, there is no one in Må:rse to open or write to.
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(tr("APRS station"), if (p.state == 1) tr("Heard over amateur radio") else tr("Heard on the APRS internet"), tr("heard {0}", time(p.heard))).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (p.value.isNotBlank()) Text(p.value)
+        }
+        return
+    }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -407,7 +436,7 @@ private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) 
             Avatar(if (own) tr("You") else p.name, p.id, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val kind = when (p.kind) { PKind.PERSON -> "Person"; PKind.REPEATER -> "Repeater"; PKind.SENSOR -> "Sensor"; PKind.NODE -> "Node" }
+                val kind = when (p.kind) { PKind.PERSON -> "Person"; PKind.REPEATER -> "Repeater"; PKind.SENSOR -> "Sensor"; PKind.NODE -> "Node"; PKind.APRS -> "APRS station" }
                 Text(if (own) p.value else listOfNotNull(kind, if (p.kind == PKind.SENSOR) p.value.ifBlank { null } else hopsText(p.hops), if (p.heard > 0) tr("heard {0}", time(p.heard)) else null).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // A friend chooses how exactly they share where they are.
@@ -426,7 +455,7 @@ private fun PointCard(p: MapPoint, onNode: (String) -> Unit, onSensor: (String) 
 }
 
 @Composable
-private fun Legend(coverage: Boolean = false) {
+private fun Legend(coverage: Boolean = false, aprs: Boolean = false) {
     FlowRow(Modifier.padding(horizontal = 24.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (coverage) {
             LegendItem(MaterialTheme.colorScheme.primary, false, "Strong · 0 dB or more")
@@ -438,6 +467,7 @@ private fun Legend(coverage: Boolean = false) {
         LegendItem(MaterialTheme.colorScheme.primary, false, "Repeater")
         LegendItem(MaterialTheme.colorScheme.outline, true, "Node")
         LegendItem(SensorColors.teal, false, "Sensor")
+        if (aprs) LegendItem(AprsViolet, false, "APRS station")
     }
 }
 
@@ -450,6 +480,8 @@ private fun LegendItem(color: Color, round: Boolean, text: String) {
 }
 
 private val Violet = Color(0xFFA25CFF)
+/** The APRS station diamond: the same violet as in the PC web client. */
+private val AprsViolet = Color(0xFF7C3AED)
 
 /** How far from the shown point someone may really be, by what they chose to share (see PRECISION). */
 private fun shareRadius(prec: Int) = when (prec) { 1 -> 10_000.0; 2 -> 1_000.0; else -> 0.0 }

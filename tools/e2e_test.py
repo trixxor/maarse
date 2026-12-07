@@ -92,13 +92,13 @@ try:
 
     # 1c. History: several screens on the same host. Screen 1 (a) sends, screen 2
     #     (a2) sees it live; screen 3 (a3) connects afterwards and fetches the history.
-    #     HistoryItem (0xB0): id | unix | flag | kind | state | hops | msg_id | conv | from | text
+    #     HistoryItem (0xB0): id | unix | flag | kind | state | hops | msg_id | conv | from | region | text
     a2 = Client(8181); a2.info()
     a.send(frame(0x02, struct.pack("<H", 40), addr_b, "From screen 1".encode()))
     sent = a.wait(lambda f: f[0] == 0x82 and f[1:3] == struct.pack("<H", 40))
-    live = a2.wait(lambda f: f[0] == 0xB0 and f[57:] == "From screen 1".encode())
+    live = a2.wait(lambda f: f[0] == 0xB0 and f[59:] == "From screen 1".encode())
     assert live[13] & 3 == 3 and live[25:41] == addr_b and live[17:25] == sent[3:11], live
-    assert not any(f[0] == 0xB0 and f[57:] == "From screen 1".encode() for f in a.events), "the sender got its own message back"
+    assert not any(f[0] == 0xB0 and f[59:] == "From screen 1".encode() for f in a.events), "the sender got its own message back"
     b.wait(lambda f: f[0] == 0x83 and f[18:] == "From screen 1".encode())
     a2.wait(lambda f: f[0] == 0x85 and f[1:9] == sent[3:11])
     ok("message sent from screen 1 is shown live on screen 2 (same host)")
@@ -110,9 +110,9 @@ try:
     a3.send(frame(0x30, struct.pack("<H", 41), addr_b, struct.pack("<Q", 0), bytes([50])))
     end = a3.wait(lambda f: f[0] == 0xB1 and f[1:3] == struct.pack("<H", 41))
     items = [f for f in a3.events if f[0] == 0xB0 and f[25:41] == addr_b]
-    texts = [(f[13] & 1, f[57:]) for f in items]
+    texts = [(f[13] & 1, f[59:]) for f in items]
     assert (0, b"Hi A") in texts and (1, "Hi B – æøå".encode()) in texts and (1, "From screen 1".encode()) in texts, texts
-    mine = [f for f in items if f[57:] == "From screen 1".encode()][0]
+    mine = [f for f in items if f[59:] == "From screen 1".encode()][0]
     assert mine[15] == 2, "the acknowledgement should be stored (state 2)"
     assert end[19] == len(items), (end[19], len(items))
     ok(f"new screen 3 fetches the history ({len(items)} messages with B, incl. acknowledgement)")
@@ -134,7 +134,7 @@ try:
     j = a.wait(lambda f: f[0] == 0x88 and f[17:] == b"#test")
     b.wait(lambda f: f[0] == 0x88 and f[17:] == b"#test")
     a.send(frame(0x03, struct.pack("<H", 3), j[1:17], b"Hi channel"))
-    b.wait(lambda f: f[0] == 0x84 and f[34:] == b"Hi channel")
+    b.wait(lambda f: f[0] == 0x84 and f[36:] == b"Hi channel")
     ok("channel message")
 
     # 2b. Private channel with a random key (command 0x13)
@@ -144,7 +144,7 @@ try:
     assert pj[1:17] == hashlib.sha256(key).digest()[:16], "wrong channel address"
     b.wait(lambda f: f[0] == 0x88 and f[17:] == "Cabin æ".encode())
     a.send(frame(0x03, struct.pack("<H", 9), pj[1:17], b"Secret"))
-    b.wait(lambda f: f[0] == 0x84 and f[1:17] == pj[1:17] and f[34:] == b"Secret")
+    b.wait(lambda f: f[0] == 0x84 and f[1:17] == pj[1:17] and f[36:] == b"Secret")
     ok("private channel message")
 
     # 2c. Diagnostics: trace route B -> P goes via A (B is only connected to A).
@@ -368,16 +368,16 @@ try:
     h.send(frame(0x04, b"#hike@nordjylland"))
     j = h.wait(lambda f: f[0] == 0x88 and f[17:] == b"#hike@nordjylland")
     h.send(frame(0x03, struct.pack("<H", 20), j[1:17], b"Only Nordjylland"))
-    n.wait(lambda f: f[0] == 0x84 and f[34:] == b"Only Nordjylland")
+    n.wait(lambda f: f[0] == 0x84 and f[36:] == b"Only Nordjylland")
     k.pump(2)
-    assert not any(f[0] == 0x84 and f[34:] == b"Only Nordjylland" for f in k.events), "K got a Nordjylland message"
+    assert not any(f[0] == 0x84 and f[36:] == b"Only Nordjylland" for f in k.events), "K got a Nordjylland message"
     ok("#hike@nordjylland reaches N, but not K")
     h.send(frame(0x04, b"#hike@dk"))
     h.wait(lambda f: f[0] == 0x88 and f[17:] == b"#hike@dk")
     h.send(frame(0x03, struct.pack("<H", 21), j[1:17], b"All of Denmark"))
-    k.wait(lambda f: f[0] == 0x84 and f[34:] == b"All of Denmark")
+    k.wait(lambda f: f[0] == 0x84 and f[36:] == b"All of Denmark")
     n.pump(2)
-    assert not any(f[0] == 0x84 and f[34:] == b"All of Denmark" for f in n.events), "N (only nordjylland) got a dk message"
+    assert not any(f[0] == 0x84 and f[36:] == b"All of Denmark" for f in n.events), "N (only nordjylland) got a dk message"
     ok("#hike@dk reaches K, but not N (which only serves nordjylland)")
     # Empty list and strict via the companion command.
     n.send(frame(0x11, bytes([1]), b""))

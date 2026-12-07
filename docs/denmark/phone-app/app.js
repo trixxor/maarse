@@ -192,7 +192,7 @@ function onEvent(ev) {
       heard(ev.addr, (n) => Object.assign(n, { hops: ev.hops }));
       break;
     case "Route": heard(ev.dest, (n) => Object.assign(n, { hops: ev.hops })); break;
-    case "NodeInfo": heard(ev.addr, (n) => Object.assign(n, { hops: ev.hops, name: ev.name ?? n.name, mv: ev.mv ?? n.mv, lat: ev.lat ?? n.lat, lon: ev.lon ?? n.lon })); if (ev.caps & 0x20) Pages.noteSharing(ev.addr); break;
+    case "NodeInfo": heard(ev.addr, (n) => Object.assign(n, { hops: ev.hops, name: ev.name ?? n.name, mv: ev.mv ?? n.mv, lat: ev.lat ?? n.lat, lon: ev.lon ?? n.lon, role: ev.role ?? n.role, person: ev.person || n.person, prec: ev.prec ?? n.prec })); if (ev.caps & 0x20) Pages.noteSharing(ev.addr); break;
     case "Sent": { const row = N.pending[ev.req]; if (row) { delete N.pending[ev.req]; setStatus(row, "sent", ev.msgId); } break; }
     case "Acked": { const m = byMsgId(ev.msgId); if (m) m.status = "delivered"; break; }
     case "Deposited": { const m = byMsgId(ev.msgId); if (m) m.status = "mailbox"; break; }
@@ -453,18 +453,21 @@ function pagePicture(caption, src, style, base) {
   return box;
 }
 
-// ---------- navigation (Shell.kt Nav) ----------
-const TABS = [["CHATS", "Chats", "chat"], ["PAGES", "Pages", "public"], ["CONTACTS", "Nodes", "people"], ["NETWORK", "Network", "hub"], ["SETTINGS", "Settings", "settings"]];
+// ---------- navigation (Shell.kt Nav): four places, Settings from the avatar ----------
+const TABS = [["CHATS", "Chats", "chat"], ["MAP", "Map", "map"], ["CONTACTS", "Nodes", "people"], ["NETWORK", "Mesh", "hub"]];
 const UI = {
-  tab: "CHATS", stacks: { CHATS: [], PAGES: [], CONTACTS: [], NETWORK: [], SETTINGS: [] }, sheet: false, dialog: null, toast: null, started: Date.now(),
+  tab: "CHATS", stacks: { CHATS: [], MAP: [], CONTACTS: [], NETWORK: [] }, sheet: false, dialog: null, toast: null, started: Date.now(),
   draft: {}, filter: "", annQuery: "", shown: null, err: null, rec: null, dark: false, scroll: {}, editingUrl: false,
+  seg: 0, chatF: "All", nodeF: "All", mapF: "All", mapAprs: false, mapSel: null, advanced: false, menu: false,
 };
 const topScreen = () => UI.stacks[UI.tab].at(-1) || { s: "home" };
 function go(s) { UI.stacks[UI.tab].push(s); render(); }
 function back() { const st = UI.stacks[UI.tab]; if (st.length) st.pop(); else if (UI.tab !== "CHATS") UI.tab = "CHATS"; render(); }
-function select(t) { if (t === UI.tab) { UI.stacks[t] = []; if (t === "PAGES") Pages.home(); } UI.tab = t; render(); }
+// A tap on a place shows its top. Pages is a part of Nodes (second segment).
+function select(t) { UI.stacks[t] = []; UI.tab = t; UI.menu = false; render(); }
+function showPages() { UI.stacks.CONTACTS = []; UI.tab = "CONTACTS"; UI.seg = 1; }
 
-// ---------- small pieces (Design.kt, Common.kt) ----------
+// ---------- small pieces (Design.kt, Common.kt, Kit.kt) ----------
 const AV_L = ["#3B6EA8", "#6B5B95", "#B5651D", "#2E7D8C", "#556B2F", "#9C4A6E", "#2F7D5B", "#7A5C2E"];
 const AV_D = ["#5B8CC6", "#8A7AB5", "#C98447", "#4B9DAC", "#7A8F4F", "#BA6A8E", "#4F9D7B", "#9C7C4C"];
 function hashCode(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0; return h; }
@@ -475,7 +478,39 @@ function initials(title) {
   const w = t.split(/[ ·-]/).filter((x) => x.trim());
   return !w.length ? "?" : w.length === 1 ? [...w[0]][0].toUpperCase() : ([...w[0]][0] + [...w[1]][0]).toUpperCase();
 }
+// Kit.kt friendlyName / avatarTitle: a person known only by their 8 hex characters.
+const friendlyName = (t) => (/^[0-9a-f]{8}$/.test(t) ? "Unnamed · " + t.slice(0, 4) : t);
+const isUnnamed = (t) => friendlyName(t) !== t || t.startsWith("Unnamed · ");
+const avatarTitle = (t) => (isUnnamed(t) ? "?" : t);
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const hopsText = (h) => (h == null ? null : h === 0 ? "Nearby" : plural(h, "hop"));
+function kindOf(n) { if (n.person || n.role === 0) return "Person"; if (n.role != null && n.role >= 1 && n.role <= 3) return "Repeater"; return "Node"; }
+function snrOf(addr) { return N.neighbors.find((x) => addr.startsWith(x.prefix))?.snr ?? null; }
+function signalBars(snr) {
+  const on = snr == null ? 0 : snr >= 8 ? 4 : snr >= 4 ? 3 : snr >= 0 ? 2 : snr > -12 ? 1 : 0;
+  return `<span class="sbars">${[5, 8, 11, 14].map((h, i) => `<i style="height:${h}px" class="${i < on ? "on" : ""}"></i>`).join("")}</span>`;
+}
 const avatar = (title, key, size = 48) => `<div class="av" style="width:${size}px;height:${size}px;background:${avatarColor(key)};font-size:${(size * 0.38).toFixed(1)}px">${esc(initials(title))}</div>`;
+const chipRow = (items, sel, act) => `<div class="chips">${items.map((l) => `<button class="chip${l === sel ? " sel" : ""}" data-act="${act}" data-v="${esc(l)}">${esc(l)}</button>`).join("")}</div>`;
+const segmented = (items, sel, act) => `<div class="seg">${items.map((l, i) => `<button class="${i === sel ? "on" : ""}" data-act="${act}" data-i="${i}">${esc(l)}</button>`).join("")}</div>`;
+const slabel = (t) => `<div class="slabel">${esc(t)}</div>`;
+// Message text with its links tappable (Kit.kt MessageText): web addresses and maarse:// pages.
+const LINK_RE = /\b(?:https?:\/\/|www\.|maarse:\/\/[0-9a-f]{32}(?:\/|\b))[^\s<>"]*/gi;
+function linkify(text) {
+  let out = "", at = 0, m;
+  LINK_RE.lastIndex = 0;
+  while ((m = LINK_RE.exec(text))) {
+    let end = m.index + m[0].length;
+    while (end > m.index && ".,;:!?)]}'”»".includes(text[end - 1])) end--;
+    const shown = text.slice(m.index, end);
+    if (shown.length < 5) continue;
+    out += esc(text.slice(at, m.index));
+    const target = /^www\./i.test(shown) ? "https://" + shown : shown;
+    out += /^maarse:/i.test(target) ? `<a class="lnk" data-act="pageLink" data-u="${esc(target)}">${esc(shown)}</a>` : `<a class="lnk" href="${esc(target)}" target="_blank" rel="noopener">${esc(shown)}</a>`;
+    at = end;
+  }
+  return out + esc(text.slice(at));
+}
 function time(ms) {
   const d = new Date(ms), today = d.toDateString() === new Date().toDateString();
   return today ? d.toTimeString().slice(0, 5) : d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + d.toTimeString().slice(0, 5);
@@ -522,18 +557,18 @@ function alertCard(a, hide) {
   const how = a.trust === 1 ? "verified by certificate" : a.trust === 2 ? "verified (old format, no expiry)" : "verified by key";
   return `<div class="alert" style="background:${bg};color:${ended ? "var(--on-surface-v)" : "#fff"}"><div class="row"><b>${st ? esc(st) + " · " : ""}</b><b class="grow">${esc(a.kind === 2 ? "Cancelled: alert " + a.reference : (Names.ALERT_EVENTS[a.event] || "Alert") + (a.kind === 1 ? " (update)" : ""))}</b><span>${esc(Names.ALERT_SEVERITY[a.severity] || "")}</span></div>${a.text ? `<div class="bl">${esc(a.text)}</div>` : ""}<div class="lsm">From ${esc(from)} · ${how} · issued ${time(a.issued * 1000)} · valid until ${time(a.endsMs)} · ${a.hops} hops · no. ${a.serial}</div>${hide ? `<button class="btn text" style="color:inherit;align-self:flex-start" data-act="hideAlert" data-k="${esc(a.key)}">Hide</button>` : ""}</div>`;
 }
-const alertBar = () => N.alerts.filter((a) => a.kind !== 2 && a.status === 0 && a.severity >= 2 && !N.dismissed.has(a.key)).slice(-3).reverse().map((a) => alertCard(a, true)).join("");
 
 // ---------- screens ----------
 function home() {
-  if (UI.tab === "PAGES") return pagesPage();
   const name = N.me?.name || "?";
+  const title = TABS.find((t) => t[0] === UI.tab)[1];
   let body = "";
   if (UI.tab === "CHATS") body = chatsScreen();
+  else if (UI.tab === "MAP") body = mapScreen();
   else if (UI.tab === "CONTACTS") body = contactsScreen();
   else if (UI.tab === "NETWORK") body = networkScreen();
-  else if (UI.tab === "SETTINGS") body = meScreen();
-  return `<div class="homehead"><div data-act="tab" data-t="SETTINGS" style="cursor:pointer">${avatar(name, N.me?.addr || "me", 40)}</div><div class="hs">${esc(TABS.find((t) => t[0] === UI.tab)[1])}</div></div>${connectionBanner()}${alertBar()}<div class="main">${body}</div>`;
+  // The title of the place; the avatar opens Settings (Shell.kt Home).
+  return `<div class="homehead"><div class="hs">${esc(title)}</div><div class="avbox"><div data-act="me" style="cursor:pointer;border-radius:50%" title="Settings">${avatar(avatarTitle(name), N.me?.addr || "me", 40)}</div></div></div>${connectionBanner()}<div class="main">${body}</div>`;
 }
 
 function convList() {
@@ -543,19 +578,43 @@ function convList() {
   for (const ch of Object.keys(N.channels)) if (!last.has("ch:" + ch)) convs.push("ch:" + ch);
   return { convs, last };
 }
+// The alert card on top of Chats, only when a verified alert is live and loud (Chats.kt AlertCards).
+function alertCards() {
+  const live = N.alerts.filter((a) => a.kind !== 2 && a.status === 0 && a.severity >= 2 && Date.now() < a.endsMs && !N.dismissed.has(a.key)).slice(-2).reverse();
+  if (!live.length) return "";
+  return `<div style="padding-top:4px">${live.map((a) => `<div data-act="net" data-p="ALERTS" style="cursor:pointer">${alertCard(a, true)}</div>`).join("")}</div>`;
+}
+const CHAT_FILTERS = ["All", "Unread", "People", "Channels"];
+function chatRow(c, m, n) {
+  const title = friendlyName(convTitle(c)), channel = c.startsWith("ch:");
+  const prev = m ? (m.mine ? "" : channel ? label(m.from) + ": " : "") + m.text : "No messages yet";
+  return `<div class="li" data-act="open" data-c="${esc(c)}">${avatar(avatarTitle(title), c.split(/:(.*)/s)[1])}<div class="grow col" style="gap:3px"><div class="row" style="gap:8px"><div class="grow ell t">${esc(title)}</div>${m ? `<span class="lsm" style="color:${n ? "var(--primary)" : "var(--on-surface-v)"}">${time(m.ts)}</span>` : ""}</div><div class="row" style="gap:6px">${m?.mine ? deliveryIcon(m.status, channel) : ""}<div class="grow ell bm mute">${esc(prev)}</div>${n ? `<span class="count">${n}</span>` : ""}</div></div></div>`;
+}
 function chatsScreen() {
   const { convs, last } = convList();
-  const rows = convs.map((c) => {
-    const m = last.get(c), n = N.unread[c] || 0, title = convTitle(c);
-    const prev = m ? (m.mine ? "" : c.startsWith("ch:") ? label(m.from) + ": " : "") + m.text : "No messages yet";
-    return `<div class="li" data-act="open" data-c="${esc(c)}">${avatar(title, c.split(/:(.*)/s)[1])}<div class="grow col" style="gap:3px"><div class="row"><div class="grow ell t">${esc(title)}</div>${m ? `<span class="lsm" style="color:${n ? "var(--primary)" : "var(--on-surface-v)"}">${time(m.ts)}</span>` : ""}</div><div class="row" style="gap:6px">${m?.mine ? deliveryIcon(m.status, c.startsWith("ch:")) : ""}<div class="grow ell bm mute">${esc(prev)}</div>${n ? `<span class="count">${n}</span>` : ""}</div></div></div>`;
-  });
-  const al = N.alerts.at(-1);
-  const alerts = `<div class="li" data-act="net" data-p="ALERTS">${avatar("!", "alerts")}<div class="grow col" style="gap:3px"><div class="sb">Alerts</div><div class="ell bm mute">${esc(al?.text || (N.alerts.length ? N.alerts.length + " received" : "Verified public warnings"))}</div></div></div>`;
-  const empty = convs.length ? "" : `<div class="col" style="padding:24px;gap:6px;position:absolute;top:60px"><div class="tm" style="font-weight:400">No conversations yet</div><div class="bm mute">Join a channel or write to someone with the button below. People who write to you show up here.</div></div>`;
-  return `<div class="scroll pb88" data-scroll="chats">${alerts}${rows.join("")}</div>${empty}<button class="fab" data-act="newchat" title="New chat">${icon("edit")}</button>`;
+  const f = UI.chatF, unread = (c) => (N.unread[c] || 0) > 0;
+  const ch = convs.filter((c) => c.startsWith("ch:") && (f === "All" || f === "Channels" || (f === "Unread" && unread(c))));
+  const dm = convs.filter((c) => c.startsWith("dm:") && (f === "All" || f === "People" || (f === "Unread" && unread(c))));
+  const nothing = !ch.length && !dm.length;
+  const empty = !nothing ? "" : `<div class="col" style="padding:24px;gap:6px">${!convs.length && f === "All"
+    ? `<div class="tm" style="font-weight:400">No conversations yet</div><div class="bm mute">Join a channel or write to someone with the button below. People who write to you show up here.</div>`
+    : `<div class="bm mute">${f === "Unread" ? "Nothing unread." : "Nothing here yet."}</div>`}</div>`;
+  return `${chipRow(CHAT_FILTERS, f, "chatF")}<div class="scroll pb88" data-scroll="chats">${alertCards()}${empty}${ch.length ? slabel("Channels") + ch.map((c) => chatRow(c, last.get(c), N.unread[c] || 0)).join("") : ""}${dm.length ? slabel("Direct") + dm.map((c) => chatRow(c, last.get(c), N.unread[c] || 0)).join("") : ""}</div><button class="fab" data-act="newchat" title="New chat">${icon("edit")}</button>`;
 }
-
+// New chat (Chats.kt NewChatScreen): a sub-page with three ways, your people, the address as a last resort.
+function peopleReach(n) { return n.hops == null ? (n.lastHeard > 0 ? "Heard " + time(n.lastHeard) : "Not heard yet") : n.hops === 0 ? "Nearby · direct" : `Reachable · ${plural(n.hops, "hop")}`; }
+const lead = (ic) => `<div class="rowic">${icon(ic, 20)}</div>`;
+function newChatScreen() {
+  const people = Object.values(N.nodes).filter((n) => n.addr !== N.me?.addr && (n.name || N.nick[n.addr])).sort((a, b) => b.lastHeard - a.lastHeard).slice(0, 12);
+  return `<div class="scroll pb24" data-scroll="newchat">${group([
+    grow("Join or create a channel", "#public, #aarhus or your own channel", "dlgOpen\" data-k=\"channel", false, lead("tag")),
+    grow("Add someone with a QR code", "Scan the code on their screen", "qr", false, lead("qr")),
+    grow("Add someone from a link", "Paste the link they sent you", "dlgOpen\" data-k=\"link", true, lead("link"))])}
+    ${UI.ncErr ? `<div class="bs err" style="padding:8px 20px">${esc(UI.ncErr)}</div>` : ""}
+    ${people.length ? slabel("Your people") + group(people.map((n, i) => { const t = friendlyName(label(n.addr)); return grow(t, peopleReach(n), "open\" data-c=\"dm:" + n.addr, i === people.length - 1, avatar(avatarTitle(t), n.addr, 40)); })) : ""}
+    <button class="btn text" style="margin:4px 8px;height:48px" data-act="dlgOpen" data-k="address">More ways to add: type a 32 character address</button>
+    ${hint("Public channels can be read and written by anyone, and messages can appear on the public Denmark map. Sender names are not verified.")}</div>`;
+}
 function reachText(conv) {
   if (conv.startsWith("ch:")) return "Channel";
   const n = N.nodes[conv.slice(3)];
@@ -564,7 +623,7 @@ function reachText(conv) {
 }
 function fileProgress(m) {
   if (m.mine) {
-    if (!m.status.startsWith("sending")) return null;
+    if (!m.file || !m.status.startsWith("sending")) return null;
     const p = m.status.replace("sending", "").trim().split("/");
     const done = parseFloat(p[0]), total = parseFloat(p[1]);
     return !(total > 0) || !(done > 0) ? -1 : Math.min(1, done / total);
@@ -575,7 +634,9 @@ function fileProgress(m) {
   const pct = parseFloat(m.text.slice(i + 9));
   return Number.isFinite(pct) ? Math.min(1, pct / 100) : -1;
 }
-function bubble(m, isDm) {
+// One message (Chats.kt Bubble): short text keeps the time and tick on the same line; links are tappable;
+// the delivery in words shows under my last message and on tap; received messages carry a route chip.
+function bubble(m, isDm, lastOwn) {
   const mine = m.mine;
   let att = "";
   if (m.file && m.mime?.startsWith("image/")) att = `<img src="${m.file}" class="${m.mime === "image/png" ? "px" : ""}" alt="Picture">`;
@@ -583,27 +644,31 @@ function bubble(m, isDm) {
   else if (m.file) att = `<div class="row" style="padding:4px 0">${icon("file")}<a class="pri sb" href="${m.file}" download style="text-decoration:none">&nbsp; Open</a></div>`;
   const p = fileProgress(m);
   const prog = p == null ? "" : `<div class="prog${p < 0 ? " ind" : ""}"><i style="width:${p < 0 ? 30 : p * 100}%"></i></div><div class="lsm mute">${p < 0 ? (mine ? "Waiting for the recipient…" : "Receiving…") : `${mine ? "Sending" : "Receiving"} ${Math.floor(p * 100)} %`}</div>`;
-  const txt = !m.file || !(m.mime === VOICE_MIME || m.mime?.startsWith("image/")) ? `<div>${esc(m.text)}</div>` : "";
+  const plain = !m.file || !(m.mime === VOICE_MIME || m.mime?.startsWith("image/"));
+  const compact = !m.file && p == null && m.text.length <= 22 && !m.text.includes("\n");
+  const meta = `<div class="meta">${new Date(m.ts).toTimeString().slice(0, 5)}${mine ? deliveryIcon(m.status, !isDm) : ""}</div>`;
   let open = "";
-  if (UI.shown === m.id) {
+  if (UI.shown === m.id || (mine && lastOwn)) {
     const [w, c] = statusText(m.status, !isDm);
-    open = `<div class="lsm" style="color:${c || "var(--on-surface-v)"}">${esc(mine ? w : m.hops > 0 ? `Came over ${m.hops} hops` : "Came directly")}</div>`;
+    open = `<div class="lsm" style="color:${c || "var(--on-surface-v)"}">${esc(mine ? w : m.hops > 0 ? `Came over ${plural(m.hops, "hop")}` : "Came directly")}</div>`;
   }
   const sender = !mine && !isDm ? `<div class="sender" style="color:${avatarColor(m.from)}" data-act="contact" data-a="${m.from}">${esc(label(m.from))}</div>` : "";
-  return `<div class="brow${mine ? " mine" : ""}"><div class="bubble" data-act="bubble" data-id="${m.id}">${sender}${att}${prog}${txt}<div class="meta">${new Date(m.ts).toTimeString().slice(0, 5)}${mine ? deliveryIcon(m.status, !isDm) : ""}</div>${open}</div></div>`;
+  const body = compact ? `<div class="crow"><span>${linkify(m.text)}</span>${meta}</div>` : `${plain ? `<div>${linkify(m.text)}</div>` : ""}${meta}`;
+  return `<div class="brow${mine ? " mine" : ""}"><div class="bcol"><div class="bubble" data-act="bubble" data-id="${m.id}">${sender}${att}${prog}${body}${open}</div>${!mine && m.hops > 0 ? `<span class="rchip">${plural(m.hops, "hop")}</span>` : ""}</div></div>`;
 }
 function chatScreen(conv) {
   // Always tell the host when a chat is opened (Node.kt markRead).
   if (N.openConv !== conv && N.hostHistory) send(Cmd.histMarkRead(conv.split(/:(.*)/s)[1], 0));
   N.openConv = conv;
   if (N.unread[conv]) delete N.unread[conv];
-  const isDm = conv.startsWith("dm:"), title = convTitle(conv), peer = conv.split(/:(.*)/s)[1];
+  const isDm = conv.startsWith("dm:"), title = friendlyName(convTitle(conv)), peer = conv.split(/:(.*)/s)[1];
   const msgs = N.msgs.filter((m) => m.conv === conv);
   let list = "", lastDay = "";
+  const lastOwnId = msgs.filter((x) => x.mine).at(-1)?.id;
   for (const m of msgs) {
     const day = new Date(m.ts).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }).replace(",", "");
     if (day !== lastDay) { lastDay = day; list += `<div class="day"><span>${esc(day)}</span></div>`; }
-    list += bubble(m, isDm);
+    list += bubble(m, isDm, m.id === lastOwnId);
   }
   const text = UI.draft[conv] || "", max = maxText(conv), used = bytes(text);
   const canSend = N.me && text.trim() && used <= max;
@@ -616,7 +681,7 @@ function chatScreen(conv) {
       `<div class="tf"><textarea id="composer" rows="1" placeholder="${N.alive ? "Message" : "Not connected — the message waits"}" ${N.me ? "" : "disabled"}>${esc(text)}</textarea>${used > max * 3 / 4 ? `<span class="bm" style="color:${used > max ? "var(--error)" : "var(--on-surface-v)"}">${used}/${max}</span>` : ""}</div>` +
       (isDm && !text.trim() ? `<button class="round" data-act="mic" title="Record a voice message" ${N.me ? "" : "disabled"}>${icon("mic")}</button>` : `<button class="round" data-act="send" title="Send" ${canSend ? "" : "disabled"}>${icon("send")}</button>`);
   }
-  return `<div class="chat"><div class="chathead"><button class="iconbtn on" data-act="back" title="Back">${icon("back")}</button><div class="who" ${isDm ? `data-act="contact" data-a="${peer}"` : ""}>${avatar(title, peer, 40)}<div class="col" style="min-width:0"><div class="sb ell">${esc(title)}</div><div class="lsm pri">${esc(reachText(conv))}</div></div></div>${isDm && Calls.possible() ? `<button class="iconbtn on" data-act="call" data-a="${peer}" title="Call (over the internet)">${icon("call")}</button>` : ""}</div><div class="msgs" id="msgs">${list}</div>${UI.err ? `<div class="errline">${esc(UI.err)}</div>` : ""}<div class="composer">${comp}</div></div>`;
+  return `<div class="chat"><div class="chathead"><button class="iconbtn on" data-act="back" title="Back">${icon("back")}</button><div class="who" ${isDm ? `data-act="contact" data-a="${peer}"` : ""}>${avatar(avatarTitle(title), peer, 40)}<div class="col" style="min-width:0"><div class="sb ell">${esc(title)}</div><div class="lsm pri">${esc(reachText(conv))}</div></div></div>${isDm && Calls.possible() ? `<button class="iconbtn on" data-act="call" data-a="${peer}" title="Call (over the internet)">${icon("call")}</button>` : ""}</div><div class="msgs" id="msgs">${list}</div>${UI.err ? `<div class="errline">${esc(UI.err)}</div>` : ""}<div class="composer">${comp}</div></div>`;
 }
 
 function reach(n) {
@@ -626,13 +691,23 @@ function reach(n) {
   if (n.mv != null) out.push((n.mv / 1000).toFixed(1) + " V");
   return out.join(" · ");
 }
-function contactRow(n) { const t = label(n.addr); return `<div class="li" data-act="contact" data-a="${n.addr}">${avatar(t, n.addr, 44)}<div class="grow col"><div class="sb">${esc(t)}</div><div class="bs mute">${esc(reach(n))}</div></div></div>`; }
+function contactRow(n) {
+  const t = friendlyName(label(n.addr));
+  const sub = [kindOf(n), hopsText(n.hops), n.lastHeard > 0 ? "heard " + time(n.lastHeard) : null].filter(Boolean).join(" · ");
+  return `<div class="li" data-act="contact" data-a="${n.addr}" style="padding:8px 16px;min-height:64px">${avatar(avatarTitle(t), n.addr, 44)}<div class="grow col"><div class="sb ell">${esc(t)}</div><div class="bs mute ell">${esc(sub)}</div></div>${signalBars(snrOf(n.addr))}</div>`;
+}
+const NODE_FILTERS = ["All", "People", "Repeaters"];
+// The Nodes place (Nodes.kt): a segment control Nodes | Pages.
 function contactsScreen() {
-  const f = UI.filter.toLowerCase();
+  const seg = segmented(["Nodes", "Pages"], UI.seg, "seg");
+  if (UI.seg === 1) return seg + pagesPage();
+  const f = UI.filter.toLowerCase(), c = UI.nodeF;
   const list = Object.values(N.nodes).filter((n) => !f || label(n.addr).toLowerCase().includes(f) || n.addr.startsWith(f))
+    .filter((n) => c === "All" || (c === "People" && kindOf(n) === "Person") || (c === "Repeaters" && kindOf(n) === "Repeater"))
     .sort((a, b) => (!!N.nick[b.addr] - !!N.nick[a.addr]) || b.lastHeard - a.lastHeard);
   const saved = list.filter((n) => N.nick[n.addr]), rest = list.filter((n) => !N.nick[n.addr]);
-  return `<div class="field">${icon("search")}<input id="filter" placeholder="Search by name or address" value="${esc(UI.filter)}"></div>${list.length ? "" : `<div class="bl mute" style="padding:24px">Nobody heard yet. People show up when they announce themselves or write to you. Give someone a name to save them.</div>`}<div class="scroll" data-scroll="contacts">${group([grow("Announces", "Nodes and repeaters announcing themselves, live", "net\" data-p=\"ANNOUNCES", true)])}${saved.length ? gtitle(`Saved (${saved.length})`) + saved.map(contactRow).join("") : ""}${rest.length ? gtitle("Heard recently") + rest.map(contactRow).join("") : ""}</div>`;
+  const none = list.length ? "" : `<div class="bl mute" style="padding:24px">${f || c !== "All" ? "Nobody matches." : "Nobody heard yet. People show up when they announce themselves or write to you. Give someone a name to save them."}</div>`;
+  return `${seg}<div class="field">${icon("search")}<input id="filter" placeholder="Search by name or address" value="${esc(UI.filter)}"></div>${chipRow(NODE_FILTERS, c, "nodeF")}<div class="scroll pb24" data-scroll="contacts">${f ? "" : `<div style="padding-top:4px">${group([grow("Announces", "Nodes and repeaters announcing themselves, live", "net\" data-p=\"ANNOUNCES", true)])}</div>`}${none}${saved.length ? slabel(`Saved (${saved.length})`) + saved.map(contactRow).join("") : ""}${rest.length ? slabel("Heard recently") + rest.map(contactRow).join("") : ""}</div>`;
 }
 function contactScreen(addr) {
   const n = N.nodes[addr], title = label(addr), fav = N.favUsers.includes(addr);
@@ -670,28 +745,174 @@ function safetyCard(addr) {
   return gtitle("Safety number") + card2(body);
 }
 
+// ---------- Map (Map.kt): an offline grid, no tiles, no internet ----------
+const NICE_KM = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+const MAP_FILTERS = ["All", "People", "Repeaters"];
+const shareRadius = (p) => (p === 1 ? 10000 : p === 2 ? 1000 : 0);
+const sharedHow = (p) => (p === 3 ? "Their exact position" : p === 2 ? "Roughly where they are (about 1 km)" : "Roughly where they are (about 10 km)");
+const kmText = (km) => (km < 1 ? `${Math.floor(km * 1000)} m` : km === Math.floor(km) ? `${km} km` : `${km} km`);
+function mapPoints() {
+  const pts = [];
+  const glat = N.stats[116], glon = N.stats[117], sh = N.sharing;
+  if (glat != null && glon != null && (glat || glon)) pts.push({ id: "me", name: "You (GPS)", kind: "Person", lat: glat / 1e7, lon: glon / 1e7, value: "The radio's position" });
+  else if (sh && (sh.lat || sh.lon)) pts.push({ id: "me", name: "You (phone)", kind: "Person", lat: sh.lat, lon: sh.lon, value: "This phone's position" });
+  for (const n of Object.values(N.nodes)) {
+    if (n.lat == null || n.lon == null) continue;
+    const kind = kindOf(n);
+    pts.push({ id: n.addr, name: friendlyName(label(n.addr)), kind, lat: n.lat, lon: n.lon, hops: n.hops, heard: n.lastHeard, value: kind === "Person" ? sharedHow(n.prec) : "", radiusM: shareRadius(n.prec) });
+  }
+  if (UI.mapAprs && N.aprs && N.aprs.on) for (const a of N.aprs.stations) pts.push({ id: "aprs:" + a.call, name: a.call, kind: "APRS", lat: a.lat, lon: a.lon, aprs: a });
+  return pts;
+}
+function makeView(points, w, h) {
+  if (!points.length) return { lat0: 56.2, lon0: 10.4, kmPerPx: 420 / w, step: 50 };
+  const la = points.map((p) => p.lat), lo = points.map((p) => p.lon);
+  const lat0 = (Math.min(...la) + Math.max(...la)) / 2, lon0 = (Math.min(...lo) + Math.max(...lo)) / 2;
+  const kx = 111.32 * Math.cos((lat0 * Math.PI) / 180);
+  const spanX = Math.max((Math.max(...lo) - Math.min(...lo)) * kx, 2) * 1.4;
+  const spanY = Math.max((Math.max(...la) - Math.min(...la)) * 110.57, (2 * h) / w) * 1.4;
+  const kmPerPx = Math.max(spanX / w, spanY / h);
+  const step = NICE_KM.find((s) => (kmPerPx * w) / s <= 8) ?? NICE_KM.at(-1);
+  return { lat0, lon0, kmPerPx, step };
+}
+function mapShown(p) { return p.kind === "APRS" || UI.mapF === "All" || (UI.mapF === "People" && p.kind === "Person") || (UI.mapF === "Repeaters" && p.kind === "Repeater"); }
+function mapScreen() {
+  const all = mapPoints(), shown = all.filter(mapShown), sel = all.find((p) => p.id === UI.mapSel);
+  const noPos = Object.values(N.nodes).filter((n) => n.lat == null).length;
+  let below = "";
+  if (sel) below += pointCard(sel);
+  else if (!all.length) below += `<div class="col" style="padding:8px 24px;gap:4px"><div class="sb">No node shares a position yet</div><div class="bm mute">A node shows up here when it shares where it is (under Name and position). Nothing is guessed.</div></div>`;
+  else if (!shown.length) below += `<div class="bm mute" style="padding:8px 24px">Nothing in this filter shares a position.</div>`;
+  else below += `<div class="bm mute" style="padding:6px 24px">Tap a point to see who it is and how well you hear it.</div>`;
+  if (!sel && (UI.mapF === "People" || !all.some((p) => p.kind === "Person" && p.id !== "me"))) below += `<div class="bs mute" style="padding:2px 24px">Friends show here when they share their position. Each friend chooses how exactly: precise, about 1 km (a circle) or about 10 km. Under Name and position you choose the same for yourself.</div>`;
+  const leg = (cls, st, t) => `<span class="lg"><i class="${cls}" style="${st}"></i>${t}</span>`;
+  below += `<div class="legend">${leg("rnd", "background:var(--on-surface-v)", "Person")}${leg("", "background:var(--primary)", "Repeater")}${leg("rnd", "background:var(--outline)", "Node")}${UI.mapAprs && N.aprs && N.aprs.on ? leg("", "background:#8e24aa;transform:rotate(45deg) scale(.8)", "APRS station") : ""}</div>`;
+  if (all.length && noPos > 0) below += `<div class="bs mute" style="padding:0 24px">${noPos === 1 ? "1 node has not shared a position and is not drawn." : `${noPos} nodes have not shared a position and are not drawn.`}</div>`;
+  const aprsChip = N.aprs && N.aprs.on ? `<div class="chips" style="padding-top:0"><button class="chip${UI.mapAprs ? " sel" : ""}" data-act="mapAprs">APRS</button></div>` : "";
+  return `${chipRow(MAP_FILTERS, UI.mapF, "mapF")}${aprsChip}<div class="mapbox" id="mapbox"></div><div class="mapbelow">${below}</div>`;
+}
+function pointCard(p) {
+  if (p.kind === "APRS") {
+    const a = p.aprs, age = a.age_s < 90 ? `${a.age_s} s ago` : a.age_s < 5400 ? `${Math.round(a.age_s / 60)} min ago` : `${Math.round(a.age_s / 3600)} h ago`;
+    return `<div class="pcard"><div class="row" style="gap:12px"><svg width="44" height="44" viewBox="0 0 44 44"><path d="M22 4 40 22 22 40 4 22Z" fill="#8e24aa"/></svg><div class="grow col"><div class="sb ell">${esc(a.call)}</div><div class="bs mute ell">${esc(a.comment || "APRS station")}</div><div class="bs mute ell">Heard ${esc(age)} · via ${a.via === "vhf" ? "VHF radio" : "APRS-IS (internet)"}</div></div></div></div>`;
+  }
+  const own = p.id === "me";
+  const sub = own ? p.value : [p.kind, hopsText(p.hops), p.heard > 0 ? "heard " + time(p.heard) : null].filter(Boolean).join(" · ");
+  const snr = own ? null : snrOf(p.id);
+  const btns = own ? "" : p.kind === "Person"
+    ? `<button class="btn" data-act="open" data-c="dm:${p.id}">Message</button><button class="btn outlined" data-act="contact" data-a="${p.id}">Open</button>`
+    : `<button class="btn" data-act="contact" data-a="${p.id}">Open</button>`;
+  return `<div class="pcard"><div class="row" style="gap:12px">${avatar(own ? "You" : p.name, p.id, 44)}<div class="grow col"><div class="sb ell">${esc(p.name)}</div><div class="bs mute ell">${esc(sub)}</div>${!own && p.kind === "Person" && p.value ? `<div class="bs pri">${esc(p.value)}</div>` : ""}</div>${snr != null ? signalBars(snr) : ""}</div>${btns ? `<div class="row" style="gap:8px">${btns}</div>` : ""}</div>`;
+}
+function drawMap() {
+  const box = $("#mapbox");
+  if (!box) return;
+  const w = box.clientWidth, h = box.clientHeight;
+  if (w < 10 || h < 10) return;
+  const all = mapPoints(), v = makeView(all, w, h);
+  const kx = 111.32 * Math.cos((v.lat0 * Math.PI) / 180);
+  const X = (lon) => w / 2 + ((lon - v.lon0) * kx) / v.kmPerPx, Y = (lat) => h / 2 - ((lat - v.lat0) * 110.57) / v.kmPerPx;
+  let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="transparent" data-act="mapSel" data-id=""/>`;
+  const stepPx = v.step / v.kmPerPx;
+  if (stepPx > 4) {
+    const pm = (a, m) => ((a % m) + m) % m;
+    const offX = pm(v.lon0 * kx, v.step) / v.kmPerPx, offY = pm(v.lat0 * 110.57, v.step) / v.kmPerPx;
+    for (let x = (((w / 2 - offX) % stepPx) + stepPx) % stepPx; x < w; x += stepPx) s += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" style="stroke:var(--outline-v)" stroke-width="1"/>`;
+    for (let y = (((h / 2 + offY) % stepPx) + stepPx) % stepPx; y < h; y += stepPx) s += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" style="stroke:var(--outline-v)" stroke-width="1"/>`;
+  }
+  s += `<text x="8" y="${h - 8}" font-size="10" style="fill:var(--on-surface-v)">Offline grid · 1 square ≈ ${kmText(v.step)}</text>`;
+  for (const p of all) {
+    if (!(p.radiusM > 0) || !mapShown(p)) continue;
+    const rr = p.radiusM / (v.kmPerPx * 1000);
+    if (rr < 9) continue;
+    const c = avatarColor(p.id);
+    s += `<circle cx="${X(p.lon)}" cy="${Y(p.lat)}" r="${rr}" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="10 8"/>`;
+  }
+  const taken = [];
+  for (const p of all.slice().sort((a, b) => (a.id === UI.mapSel) - (b.id === UI.mapSel))) {
+    const on = mapShown(p), cx = X(p.lon), cy = Y(p.lat), a = on ? 1 : 0.18, r = 7 + (p.id === UI.mapSel ? 3 : 0);
+    if (p.kind === "APRS") s += `<path d="M${cx} ${cy - r - 2}L${cx + r + 2} ${cy}L${cx} ${cy + r + 2}L${cx - r - 2} ${cy}Z" fill="#8e24aa" opacity="${a}"/>`;
+    else if (p.kind === "Person") s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${avatarColor(p.id)}" opacity="${a}"/>`;
+    else if (p.kind === "Repeater") s += `<rect x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" rx="3" style="fill:var(--primary)" opacity="${a}"/>`;
+    else s += `<circle cx="${cx}" cy="${cy}" r="${r}" style="fill:var(--outline)" opacity="${a}"/>`;
+    if (p.id === UI.mapSel) s += `<circle cx="${cx}" cy="${cy}" r="${r + 8}" fill="none" style="stroke:var(--primary)" stroke-width="2"/>`;
+    if (on) {
+      const name = p.name.slice(0, 14), tw = name.length * 6.4 + 2, x0 = cx + r + 5, flip = w - x0 - 4 < tw;
+      const bx = flip ? cx - r - 5 - tw : x0, by = cy - 8;
+      if (p.id === UI.mapSel || !taken.some((t) => bx < t[0] + t[2] + 2 && bx + tw + 2 > t[0] && by < t[1] + t[3] + 2 && by + 16 + 2 > t[1])) {
+        taken.push([bx, by, tw, 16]);
+        s += `<text x="${bx}" y="${cy + 4}" font-size="11" font-weight="600" style="fill:var(--on-surface)">${esc(name)}</text>`;
+      }
+    }
+    if (on) s += `<circle cx="${cx}" cy="${cy}" r="20" fill="transparent" data-act="mapSel" data-id="${esc(p.id)}"/>`;
+  }
+  box.innerHTML = s + "</svg>";
+}
+
+// ---------- Mesh (Network.kt): one honest sentence, then only the tiles that apply ----------
+const ROLE_PLAIN = ["Client: passes nothing on", "Repeater: passes messages on", "Relay: passes on and carries messages", "Anchor: repeater that also splits long routes", "Auto: relay when no repeater is near"];
+function plainRows(s, airtime) {
+  const rows = [], signalWord = (x) => (x >= 0 ? "Good" : x >= -7 ? "Fair" : "Weak");
+  if (s[7] != null) rows.push(["Works as", ROLE_PLAIN[s[7]] ?? `${s[7]}`]);
+  if (s[1] != null) rows.push(["Running for", formatStat(1, s[1])]);
+  if (s[35] != null) rows.push(["Last signal received", `${signalWord(s[35])} (${s[35]} dB)`]);
+  if (airtime && s[41] != null) rows.push(["Airtime used, last hour", formatStat(41, s[41])]);
+  if (s[83] != null) rows.push(["Radios heard directly", `${s[83]}`]);
+  if (s[13] != null && s[7] !== 0) rows.push(["Packets passed on", `${s[13]}`]);
+  if (s[86] != null) rows.push(["Chip temperature", formatStat(86, s[86])]);
+  if (s[90] > 0) rows.push(["Restarts after a crash", `${s[90]}`]);
+  if (s[118] > 0) rows.push(["Radio change on trial", `${Math.floor(s[118] / 60)} min ${s[118] % 60} s left to confirm`]);
+  return rows;
+}
+function batteryCard(s) {
+  const mv = s[49] || 0, radio = MODE === "BLE";
+  let inner;
+  if (mv > 0) {
+    const pct = s[85], ext = s[82] === 1, low = (pct ?? 100) < 20 && !ext;
+    inner = `<div class="hm b" style="font-size:28px">${esc([pct != null ? pct + " %" : null, (mv / 1000).toFixed(2) + " V", ext ? "charging or on USB power" : null].filter(Boolean).join("  ·  "))}</div><div class="pbar" style="height:14px;border-radius:7px"><i style="width:${Math.max(3, Math.min(100, pct ?? 0))}%;background:${low ? "var(--error)" : "var(--primary)"}"></i></div>${low ? `<div class="bm err">The battery is low. Charge the radio soon.</div>` : ""}`;
+  } else if (!radio) return "";
+  else if (82 in s) inner = `<div class="bs mute">No battery reading from this radio. The battery must be connected to the radio board's own battery pads.</div>`;
+  else inner = `<div class="bs mute">The battery has not been received yet. Press Fetch again.</div>`;
+  return card2(`<div class="sb">${radio ? "Radio battery" : "Battery of the connected radio"}</div>${inner}`);
+}
 function networkScreen() {
-  const s = N.stats;
-  const hasRadio = HAS_RADIO;
+  const s = N.stats, hasRadio = HAS_RADIO, online = true, off = !N.alive;
   const near = hasRadio ? s[83] || 0 : 0, links = s[5] || 0;
-  const [headline, color] = !N.alive ? ["No connection", "var(--amber)"] : near === 0 && links === 0 ? ["Connected, but nobody in reach yet", "var(--amber)"] : ["All good", "var(--primary)"];
+  const role = s[7] != null ? (Names.ROLES[s[7]] || "").toLowerCase() : null;
+  let headline, color;
+  if (off) [headline, color] = ["No connection", "var(--amber)"];
+  else if (near === 0 && links === 0) [headline, color] = ["Connected, nobody in reach yet", "var(--amber)"];
+  else if (links > 0 && !hasRadio) [headline, color] = ["Online, no radio in use", "var(--primary)"];
+  else if (links > 0 && near === 0) [headline, color] = ["Online, no radio heard", "var(--primary)"];
+  else if (links > 0) [headline, color] = ["Online, radios nearby", "var(--primary)"];
+  else [headline, color] = ["Radios nearby, no internet link", "var(--primary)"];
   let story;
-  if (!N.alive) story = "The phone has no internet" + (hasRadio ? "" : " and no radio") + ". Messages you write wait and go out when you are back online.";
+  if (off) story = (hasRadio ? "The phone has no internet." : "The phone has no internet and no radio.") + " Messages you write wait and go out when you are back online.";
   else {
     const b = [];
-    if (links > 0) b.push(`You reach others over the internet (${links} link${links === 1 ? "" : "s"})`);
-    if (near > 0) b.push(`${near} radio${near === 1 ? "" : "s"} heard nearby over LoRa`);
-    if (!hasRadio) b.push("No radio: LoRa is not used (add one under Connection)");
+    if (links > 0) b.push(`You reach others over the internet (${plural(links, "link")})`);
+    if (near > 0) b.push(`${plural(near, "radio")} heard nearby over LoRa`);
+    else if (hasRadio) b.push("No radio heard nearby yet");
+    if (!hasRadio) b.push("LoRa is not used. Add a radio to reach people nearby without internet");
     if (links === 0 && near === 0) b.push("No internet link and no radio heard yet. Messages wait and go when someone is in reach");
-    if (s[7] != null) b.push(`this node works as ${(Names.ROLES[s[7]] || "?").toLowerCase()}`);
+    if (UI.advanced && role) b.push(`This node works as ${role}`);
     story = b.join(". ") + ".";
   }
-  const tile = (t, v, sub) => `<div class="tile"><div class="lm mute">${esc(t)}</div><div class="tl sb">${esc(v)}</div><div class="lsm mute">${esc(sub)}</div></div>`;
-  const tiles = N.alive && Object.keys(s).length ? `<div class="tiles">${tile("Radio airtime", s[41] != null ? formatStat(41, s[41]) : "–", "of the 10 % allowed")}${tile("Post office", `${s[61] || 0} kept`, s[60] > 0 ? `for ${s[60]} people` : "mail for people away")}${tile("Carrying", `${s[96] || 0}`, "messages for others")}${tile("Backbone", `${links} links`, s[72] != null ? `${s[72]} DHT contacts` : "internet links")}</div>` : "";
+  const have = N.alive && Object.keys(s).length > 0;
+  const tile = (t, v, sub) => `<div class="tile"><div class="lm mute">${esc(t)}</div><div class="tl sb ell">${esc(v)}</div><div class="lsm mute">${esc(sub)}</div></div>`;
+  const tiles = [tile("Post office", `${s[61] || 0} kept`, s[60] > 0 ? `for ${plural(s[60], "person", "people")}` : "mail for people away")];
+  if (links > 0) tiles.push(tile("Backbone", plural(links, "link"), s[72] != null ? `${s[72]} DHT contacts` : "internet links"));
+  if ((s[96] || 0) > 0 || role === "relay") tiles.push(tile("Carrying", `${s[96] || 0}`, "messages for others"));
+  if (hasRadio) tiles.push(tile("Radio", near > 0 ? plural(near, "radio") : "none heard", "nearby over LoRa"));
+  const permille = s[41] || 0;
+  const airtime = have && hasRadio ? card2(`<div class="row"><div class="grow sb">Airtime, last hour</div><div class="ll mute">${esc(formatStat(41, permille))} of 10 %</div></div><div class="pbar"><i style="width:${Math.max(0, Math.min(1, permille / 100)) * 100}%;background:${permille > 80 ? "var(--amber)" : "var(--primary)"}"></i></div><div class="bs mute">The legal limit is 10 %. Nothing is sent when the limit is reached.</div>`) : "";
+  const short = have && hasRadio ? plainRows(s, false) : [];
+  const inShort = short.length ? card2(`<div class="sb">In short</div>${short.map(([l, v]) => `<div class="row" style="gap:12px"><div class="grow bm">${esc(l)}</div><div class="grow bm md">${esc(v)}</div></div>`).join("")}`) : "";
   const bbs = N.backbones.length ? gtitle("Backbones") + group(N.backbones.map((b, i) => grow(b.name.replace(/^tcp (out|in) /, "").replace(/:[^:]*$/, ""), (b.flags & 1 ? "server" : "host") + (b.flags & 4 ? " · post office" : "") + (b.flags & 8 ? " · relay" : ""), "noop", i === N.backbones.length - 1))) : "";
-  return `<div class="scroll pb24" data-scroll="net"><div class="btnrow"><button class="btn tonal" data-act="announce">Announce now</button><button class="btn tonal" data-act="sync" ${N.person?.state === PersonState.MEMBER ? "" : "disabled"}>Sync now</button></div>
-    ${card2(`<div class="row"><span class="dot" style="background:${color}"></span><span class="tm sb" style="margin-left:8px">${esc(headline)}</span></div><div class="bm mute">${esc(story)}</div>`)}${tiles}${bbs}
-    ${gtitle("Details")}${group([grow("Neighbours and routes", "Who you hear, and how well", "net\" data-p=\"NEIGHBOURS"), grow("All numbers", "Every counter the node keeps", "net\" data-p=\"NUMBERS"), grow("Log", "What happened, live", "net\" data-p=\"LOG", true)])}</div>`;
+  const details = [grow("Neighbours and routes", "Who you hear, and how well", "net\" data-p=\"NEIGHBOURS", false), grow("Alerts", N.alerts.length ? `${N.alerts.length} received` : "None received", "net\" data-p=\"ALERTS", !UI.advanced)];
+  if (UI.advanced) details.push(grow("All numbers", "Every counter the node keeps", "net\" data-p=\"NUMBERS"), grow("Log", "What happened, live", "net\" data-p=\"LOG", true));
+  const btns = `<div class="row" style="gap:10px;flex-wrap:wrap;padding-top:6px"><button class="btn tonal" data-act="announce">Announce now</button>${!hasRadio ? `<button class="btn outlined" data-act="sheet">Add a radio</button>` : ""}</div>`;
+  return `<div class="scroll pb24 meshcol" data-scroll="net">${card2(`<div class="row"><span class="dot" style="background:${color}"></span><span class="tm sb" style="margin-left:8px">${esc(headline)}</span></div><div class="bm mute">${esc(story)}</div>${btns}`)}${airtime}${have ? batteryCard(s) : ""}${inShort}${have ? `<div class="tiles">${tiles.join("")}</div>` : ""}${N.person?.state === PersonState.MEMBER ? `<button class="btn text" style="align-self:flex-start;margin:0 12px;height:48px" data-act="sync">Sync now</button>` : ""}${bbs}${gtitle("Details")}${group(details)}</div>`;
 }
 const NET_TITLES = { BACKBONE: "Backbone", ALERTS: "Alerts", NEIGHBOURS: "Neighbours and routes", NUMBERS: "All numbers", LOG: "Log", ANNOUNCES: "Announces" };
 function netPage(p) {
@@ -732,22 +953,40 @@ function announcesPage() {
     ${!favs.length && !live.length ? hint(q ? "Nobody matches." : "No announces yet. They come in while you are connected; nodes announce themselves every few minutes.") : ""}${favs.length ? gtitle("Favourites") + favs.map((a) => line(a, "favourite")).join("") + gtitle("Latest announces") : ""}${rows.join("")}`;
 }
 
-function meScreen() {
-  const me = N.me, p = N.person, host = MODE === "PHONE" || MODE === "REMOTE";
-  const sub = p?.state === PersonState.MEMBER ? `Account ${p.person.slice(0, 8)} · ${p.devices.filter((d) => !d[1]).length} devices` : me ? `Address ${me.addr.slice(0, 8)}` : "Not connected";
-  const meRows = [];
-  // The Android app always runs maarse-host (also with a LoRa modem), so
-  // every phone has accounts.
-  meRows.push(grow("Account and devices", p?.state === PersonState.MEMBER ? (p.master ? "This is the master device · backup, add devices" : "Linked to your account") : p?.state === PersonState.AWAITING ? "Waiting to be linked" : "One address for your phone, PC and more", "page\" data-p=\"ACCOUNT"));
-  if (p?.state === PersonState.MEMBER) meRows.push(grow("Sync now", "Fetch your mail and copies from your other devices (also done at start-up)", "sync"));
-  meRows.push(grow("Name and position", "What your announces share", "page\" data-p=\"NODE", true));
-  return `<div class="scroll pb24" data-scroll="me">${card2(`<div class="row" style="gap:14px"><div data-act="page" data-p="NODE" style="cursor:pointer">${avatar(me?.name || "?", me?.addr || "me", 56)}</div><div class="grow col"><div class="tm sb">${esc(me?.name || "No name yet")}</div><div class="bs mute">${esc(sub)}</div></div></div>`)}
-    ${gtitle("Me")}${group(meRows)}
-    ${gtitle("Radio")}${group([grow("How this phone connects", `${modeName(MODE)} · ${N.alive ? "online" : "no connection"}${MODE === "PHONE" && N.stats[5] != null ? ` · ${N.stats[5]} internet link${N.stats[5] === 1 ? "" : "s"}` : ""}`, "sheet"), grow("Role and regions", "How this node helps others", "page\" data-p=\"RADIO"), grow("All connection options", "Server mode, the phone node's radio", "page\" data-p=\"CONNECTION", true)])}
-    ${MODE === "PHONE" ? gtitle("Connections") + group([grow("Internet link and post office", "Backbone, peers, mail for others, keys", "page\" data-p=\"HOST", true)]) : ""}
-    ${gtitle("This phone")}${group([grow("Notifications and background", "Messages, channels, alerts", "page\" data-p=\"APP", true)])}${hint("Må:rse (simulated) · node " + (NODE_LABEL || "?"))}</div>`;
+const connSummary = () => `${modeName(MODE)} · ${N.alive ? "online" : "no connection"}${MODE === "PHONE" && N.stats[5] != null ? ` · ${plural(N.stats[5], "internet link")}` : ""}`;
+function profileCard() {
+  const me = N.me, p = N.person;
+  const n = p?.state === PersonState.MEMBER ? p.devices.filter((d) => !d[1]).length : 0;
+  const line2 = UI.advanced ? (p?.state === PersonState.MEMBER ? `Account ${p.person.slice(0, 8)}…` : me ? `Address ${me.addr.slice(0, 8)}…` : "Not connected") : null;
+  return `<div class="profile" data-act="page" data-p="NODE">${avatar(avatarTitle(me?.name || "?"), me?.addr || "me", 56)}<div class="grow col" style="gap:2px"><div class="tm sb ell">${esc(me?.name || "No name yet")}</div>${line2 ? `<div class="bs mute ell">${esc(line2)}</div>` : ""}${n ? `<div class="bs mute">${n === 1 ? "1 device" : n + " devices"}</div>` : ""}</div>${icon("chevron", 24, "chev")}</div>`;
 }
-const ME_TITLES = { ACCOUNT: "Account and devices", NODE: "Name and position", RADIO: "Role and regions", APP: "Notifications and background", CONNECTION: "All connection options", HOST: "Internet link and post office" };
+const acctSub = () => { const p = N.person; return p?.state === PersonState.MEMBER ? (p.master ? "This is the master device · backup, add devices" : "Linked to your account") : p?.state === PersonState.AWAITING ? "Waiting to be linked" : "One address for your phone, PC and more"; };
+const roleSummary = () => { const r = N.stats[7]; return r != null ? (Names.ROLES[r] || "?") + (N.radio ? ` · ${(N.radio.freq / 1e6).toFixed(3)} MHz` : "") : "How this node helps others"; };
+// Settings (Me.kt): Simple by default, Advanced from the menu at the top.
+function meScreen() {
+  const me = N.me, host = MODE === "PHONE" || MODE === "REMOTE", hostPage = MODE === "PHONE" || MODE === "SERVER", ok = N.alive;
+  const ver = hint("Må:rse (simulated) · node " + (NODE_LABEL || "?"));
+  if (!UI.advanced) {
+    const status = ok
+      ? `<div class="statuscard" style="background:var(--primary-c)"><div class="tm b">All good</div><div class="bl">${esc(connSummary())}</div></div>`
+      : `<div class="statuscard" style="background:var(--tertiary-c);color:var(--on-tertiary-c)"><div class="tm b">One thing needs you</div><div class="bl">${esc(N.offlineWhy || "No connection")}</div><button class="btn" style="width:100%;height:48px;margin-top:6px" data-act="sheet">Connect</button></div>`;
+    return `<div class="scroll pb24" data-scroll="me">${profileCard()}${status}${gtitle("Må:rse")}${group([grow("Your radio and connection", connSummary(), "sheet", false, lead("wifi")), grow("Your name", me?.name || "No name yet", "page\" data-p=\"NODE", true, lead("person"))])}${gtitle("My devices")}${group([grow("Phone, computer and radio", "Link another device, or remove one", "page\" data-p=\"ACCOUNT", true, lead("computer"))])}${gtitle("Messages and sound")}${group([grow("Notifications and sounds", "Direct messages, channels, alerts", "page\" data-p=\"APP", true, lead("bell"))])}<button class="more" data-act="adv" data-v="1">Need more control? Show all settings</button>${ver}</div>`;
+  }
+  const sh = N.sharing;
+  const posSub = !sh ? "What your announces share" : sh.prec === 0 ? "Position not shared" : "Position shared: " + (PRECISION[sh.prec] || "").toLowerCase();
+  const mm = [];
+  if (host) mm.push(grow("Account and devices", acctSub(), "page\" data-p=\"ACCOUNT", false, lead("person")));
+  mm.push(grow("How this phone connects", connSummary(), "sheet", !hostPage, lead("wifi")));
+  if (hostPage) mm.push(grow("Internet and sharing", "Backbone, peers, mail for others, keys", "page\" data-p=\"HOST", true, lead("dns")));
+  return `<div class="scroll pb24" data-scroll="me">${profileCard()}${gtitle("Må:rse")}${group(mm)}${gtitle("My radio")}${group([grow("Name and position", posSub, "page\" data-p=\"NODE", false, lead("pin")), grow("Role, frequency and regions", roleSummary(), "page\" data-p=\"RADIO", true, lead("tune"))])}${gtitle("Notifications")}${group([grow("Notifications and sounds", "Direct messages, channels, alerts", "page\" data-p=\"APP", true, lead("bell"))])}${gtitle("Tools")}${group([grow("Traffic and debugging", "Which way packets go, and why", "page\" data-p=\"TRAFFIC", true, lead("timeline"))])}${ver}</div>`;
+}
+// The menu at the top of Settings (the three dots): Simple or Advanced (Me.kt SettingsViewMenu).
+function settingsMenu() {
+  const it = (adv, t, s) => `<div class="mitem" data-act="adv" data-v="${adv ? 1 : 0}"><span class="mck">${UI.advanced === adv ? icon("check", 24) : ""}</span><div class="col"><div class="sb">${t}</div><div class="bs mute">${s}</div></div></div>`;
+  return `<button class="iconbtn on" data-act="menu" title="More options">${icon("more")}</button>${UI.menu ? `<div class="menuscrim" data-act="menu"></div><div class="menu"><div class="ll pri" style="padding:8px 16px">Settings view</div>${it(false, "Simple", "A few settings, guided")}${it(true, "Advanced", "Every setting")}</div>` : ""}`;
+}
+const switchRow = (t, sub, act, on, last) => `<div class="gr" data-act="${act}"><div class="grow col" style="gap:2px"><div class="bl">${esc(t)}</div><div class="bs mute">${esc(sub)}</div></div><span class="sw${on ? " on" : ""}"></span></div>${last ? "" : '<div class="div"></div>'}`;
+const ME_TITLES = { ACCOUNT: "Account and devices", NODE: "Name and position", RADIO: "Role and regions", APP: "Notifications and sounds", CONNECTION: "All connection options", HOST: "Internet and sharing", TRAFFIC: "Traffic and debugging" };
 const notSimFor = (word) => N.notSim.find((t) => t.toLowerCase().includes(word));
 function mePage(p) {
   const me = N.me;
@@ -799,9 +1038,22 @@ function mePage(p) {
     return gtitle("Role — how this node helps others") + card2(roles) + siteCard + gtitle("Regions") + card2(`<div class="bs mute">Channel messages marked with a region (e.g. #help@nordjylland) only travel where nodes have that region. Leave empty to get everything.</div><div class="row"><div class="ofield grow"><label>e.g. dk, nordjylland</label><input id="regions" value="${esc(UI.regions ?? N.regions?.names ?? "")}"></div><button class="btn text" data-act="saveRegions">Save</button></div>${!N.regions && ns ? `<div class="bs amb">${esc(ns)}</div>` : ""}`) +
       (N.radio ? gtitle("Radio") + card2(`<div class="md">${(N.radio.freq / 1e6).toFixed(3)} MHz · SF${N.radio.sf} · ${(N.radio.bw / 1e3).toFixed(1)} kHz · ${N.radio.power} dBm</div><div class="bs mute">All Må:rse radios use the same settings, so everyone hears everyone.</div>`) : "");
   }
-  if (p === "APP") return `<div class="row" style="padding:8px 16px"><span class="grow">Notify about direct messages</span><span class="sw on"></span></div><div class="row" style="padding:8px 16px"><span class="grow">Notify about channel messages</span><span class="sw"></span></div>` + hint("Alerts always notify. Severe, actual alerts use their own loud channel; change it in Android's notification settings.");
+  if (p === "APP") return gtitle("Notifications") + group([switchRow("Direct messages", "Notify when someone writes to you", "ntDm", UI.ntDm !== false, false), switchRow("Channel messages", "Notify about new messages in your channels", "ntCh", !!UI.ntCh, true)]) + hint("Alerts always notify. Severe, actual alerts use their own loud channel; change it in Android's notification settings.");
   if (p === "CONNECTION") return modeChooser() + hint("In the simulator the connection is set when the phone is added (internet and/or a LoRa radio).");
-  if (p === "HOST") return hint("Settings for the host running on this phone. Saved in its settings.txt; the node restarts.") + hint("Not simulated yet: host settings (backbone, peers, post office) are the simulator's scenario settings.");
+  if (p === "HOST") {
+    const info = (t, sub, last) => `<div class="gr" style="cursor:default"><div class="grow col" style="gap:2px"><div class="bl">${esc(t)}</div><div class="bs mute">${esc(sub)}</div></div></div>${last ? "" : '<div class="div"></div>'}`;
+    return hint("Settings for the host running on this phone. Saved in its settings.txt; the node restarts.") + hint("Simulator: the host settings (backbone, peers, post office) are the scenario's settings, so this page only shows them.") +
+      gtitle("APRS (amateur radio)") + card2(`<div class="bm">APRS is off.</div>`) +
+      group([info("Your call sign", "Not set. Your amateur radio call sign, for example OZ1ABC-7. APRS is for licensed radio amateurs."), info("APRS internet server", "Empty = APRS is off. host:port, for example rotate.aprs2.net:14580."), info("Channel for APRS messages", "Messages sent to your call sign appear in this channel.", true)]) +
+      gtitle("Satellite link") + card2(`<div class="bm">Not in use.</div>`) +
+      group([info("Satellite modem", "Leave empty if you have none. A satellite link is slow and costs money per message, so only urgent things cross it: alerts, direct messages and their acknowledgements. Files and channel chat never do.", true)]);
+  }
+  if (p === "TRAFFIC") {
+    const on = !!UI.trafficOn;
+    return group([switchRow("Show traffic", "Every packet in and out, which link it used, and why", "trafficOn", on, true)]) +
+      hint("This host always records the traffic: every packet sent and received, which link it used and the reason for that choice, route searches, DHT lookups and what it is waiting for. It keeps no message text. This switch only shows it, here and as \"Show the route\" when you press and hold one of your own messages.") +
+      (on ? `<div class="chips">${["Live", "Links and contacts", "Waiting for"].map((l, i) => `<button class="chip${i === 0 ? " sel" : ""}">${l}</button>`).join("")}<button class="chip">Save log</button></div><div class="field"><input id="trq" placeholder="Search (name, link, type, packet ID)" style="padding-left:16px"></div>${hint("0 of 0 events, newest first")}${hint("Simulator: the packet log is kept by maarse-host. The simulated node does not keep one, so the list stays empty here.")}` : "");
+  }
   return "";
 }
 const ROLE_HELP = ["Does not forward. For a phone's radio in a town with repeaters.", "Forwards for others. For fixed nodes on a mast or roof.", "Forest mode: forwards and carries messages (store-carry-forward) where there are no repeaters.", "Repeater that splits long paths and answers on behalf of others.", "Handheld: becomes a relay by itself when no repeater has been heard for 2 minutes."];
@@ -859,7 +1111,8 @@ function dialogHtml() {
   const d = UI.dialog;
   if (!d) return "";
   let inner = "";
-  if (d.kind === "newchat") inner = `<div class="hs">New chat</div><div class="ofield"><label>Their address or account (32 characters)</label><input id="dlgAddr"></div><div class="lm">or join a channel</div><div class="ofield"><label>Channel name, e.g. public</label><input id="dlgCh"></div><div class="acts"><button class="btn text" data-act="dlgClose">Cancel</button><button class="btn text" data-act="newchatOk">Open</button></div>`;
+  if (d.kind === "channel") inner = `<div class="tl">Join or create a channel</div><div class="ofield"><label>Channel name, e.g. public</label><input id="dlgCh"></div><div class="bs mute">Anyone who knows the name can read and post. A name nobody has used yet creates a new channel.</div><div class="acts"><button class="btn text" data-act="dlgClose">Cancel</button><button class="btn text" data-act="chOk">Join</button></div>`;
+  if (d.kind === "link" || d.kind === "address") inner = `<div class="tl">${d.kind === "link" ? "Add someone from a link" : "Type an address"}</div><div class="ofield"><label>${d.kind === "link" ? "Their link" : "Their address (32 characters)"}</label><input id="dlgAddr"></div>${d.kind === "link" ? `<button class="btn outlined" style="height:48px" data-act="paste">Paste from the clipboard</button>` : ""}<div class="acts"><button class="btn text" data-act="dlgClose">Cancel</button><button class="btn text" data-act="addrOk">Open</button></div>`;
   if (d.kind === "nick") inner = `<div class="hs">Your name for ${shortAddr(d.addr)}</div><div class="ofield"><label>Only on this phone</label><input id="dlgNick" value="${esc(N.nick[d.addr] || "")}"></div><div class="acts"><button class="btn text" data-act="dlgClose">Cancel</button><button class="btn text" data-act="nickOk">Save</button></div>`;
   if (d.kind === "msg") {
     const m = N.msgs.find((x) => x.id === d.id);
@@ -874,6 +1127,9 @@ function sheetHtml() {
   if (!UI.sheet) return "";
   return `<div class="scrim" data-act="sheetClose"></div><div class="sheet"><div class="handle"></div><div class="tl b">How this phone connects</div><div class="bm mute">You can change this any time. Your chats and your account stay.</div><div style="height:6px"></div>${modeChooser().replace('style="gap:8px;padding:0 16px"', 'style="gap:8px"')}<div class="bs mute" style="padding:8px 4px">In the simulator this phone is bound to node ${esc(NODE_LABEL || "?")}${MODE === "BLE" ? " (a handheld radio)" : MODE === "PHONE" ? " (the app on the internet)" : " (a host)"}. To change it, close the phone and add a new one.</div><button class="btn" data-act="sheetClose">Close</button></div>`;
 }
+
+// A sub-page (Shell.kt SubPage): back arrow and title, no tab bar.
+const subScreen = (title, inner, actions = "") => `<div class="subhead"><button class="iconbtn on" data-act="back" title="Back">${icon("back")}</button><div class="${title.length > 22 ? "tm" : "tl"} b grow">${esc(title)}</div>${actions}</div><div class="main">${inner}</div>`;
 
 // ---------- render ----------
 let renderQueued = false;
@@ -890,14 +1146,17 @@ function doRender() {
   if (t.s === "home") screen = home();
   else if (t.s === "chat") screen = chatScreen(t.conv);
   else if (t.s === "contact") screen = `<div class="main">${contactScreen(t.addr)}</div>`;
-  else screen = `<div class="subhead"><button class="iconbtn on" data-act="back" title="Back">${icon("back")}</button><div class="tl">${esc(t.s === "net" ? NET_TITLES[t.p] : ME_TITLES[t.p])}</div></div><div class="scroll" data-scroll="sub${t.p}">${t.s === "net" ? netPage(t.p) : mePage(t.p)}</div>`;
+  else if (t.s === "newchat") screen = subScreen("New chat", newChatScreen());
+  else if (t.s === "me") screen = subScreen("Settings", meScreen(), settingsMenu());
+  else screen = subScreen(t.s === "net" ? NET_TITLES[t.p] : ME_TITLES[t.p], `<div class="scroll" data-scroll="sub${t.p}">${t.s === "net" ? netPage(t.p) : mePage(t.p)}</div>`);
   const unread = Object.values(N.unread).reduce((a, b) => a + b, 0);
-  const nav = `<div class="navbar">${TABS.map(([k, l, ic]) => `<button class="navitem${UI.tab === k ? " sel" : ""}" data-act="tab" data-t="${k}"><span class="pill">${icon(ic)}${k === "CHATS" && unread ? `<span class="badge">${unread}</span>` : ""}</span><span class="lm">${l}</span></button>`).join("")}</div>`;
+  const nav = t.s !== "home" ? "" : `<div class="navbar">${TABS.map(([k, l, ic]) => `<button class="navitem${UI.tab === k ? " sel" : ""}" data-act="tab" data-t="${k}"><span class="pill">${icon(ic)}${k === "CHATS" && unread ? `<span class="badge">${unread}</span>` : ""}</span><span class="lm">${l}</span></button>`).join("")}</div>`;
   const battery = N.stats[85];
   const status = `<div class="statusbar"><span>${new Date().toTimeString().slice(0, 5)}</span><span class="sp"></span>${MODE === "BLE" ? `<span class="lsm mute" style="margin-right:6px">LoRa</span>` : ""}${N.alive ? icon("wifi", 16) + icon("signal", 16) : `<span class="lsm" style="margin-right:4px">No service</span>`}${icon("battery", 16)}${battery != null ? `<span class="lsm">${battery}%</span>` : ""}</div>`;
   const toast = UI.toast ? `<div class="toast"><div class="grow"><div class="simtag">Simulator</div>${esc(UI.toast.text)}</div><button class="iconbtn" style="width:24px;height:24px;color:inherit" data-act="toastClose">${icon("close", 18)}</button></div>` : "";
   root.innerHTML = status + `<div class="main">${screen}</div>` + nav + dialogHtml() + sheetHtml() + callOverlay() + toast;
   root.querySelectorAll("[data-scroll]").forEach((e) => { const v = UI.scroll[e.dataset.scroll + UI.tab]; if (v) e.scrollTop = v; });
+  drawMap();
   const m2 = $("#msgs");
   if (m2) { const n = m2.children.length; if (atBottom || UI.lastMsgCount !== n) m2.scrollTop = m2.scrollHeight; UI.lastMsgCount = n; }
   const slot = $("#mu-slot");
@@ -948,18 +1207,34 @@ function act(a, el) {
   switch (a) {
     case "tab": select(d.t); return;
     case "back": back(); return;
-    case "open": UI.err = null; if (UI.tab !== "CHATS" && t.s === "contact") { UI.stacks.CHATS = []; UI.tab = "CHATS"; } go({ s: "chat", conv: d.c }); return;
+    case "open": UI.err = null; if (t.s === "newchat") UI.stacks[UI.tab].pop(); else if (UI.tab !== "CHATS" && t.s === "contact") { UI.stacks.CHATS = []; UI.tab = "CHATS"; } go({ s: "chat", conv: d.c }); return;
     case "contact": go({ s: "contact", addr: d.a }); return;
     case "net": go({ s: "net", p: d.p }); if (d.p === "NEIGHBOURS") send(Cmd.getNeighbors()); return;
     case "page": go({ s: "page", p: d.p }); if (d.p === "ACCOUNT") send(Cmd.getPerson()); return;
     case "sheet": UI.sheet = true; break;
     case "sheetClose": UI.sheet = false; break;
-    case "newchat": UI.dialog = { kind: "newchat" }; break;
+    case "newchat": UI.ncErr = ""; go({ s: "newchat" }); return;
+    case "me": go({ s: "me" }); return;
+    case "chatF": UI.chatF = d.v; break;
+    case "nodeF": UI.nodeF = d.v; break;
+    case "mapF": UI.mapF = d.v; UI.mapSel = null; break;
+    case "seg": UI.seg = +d.i; if (UI.seg === 1 && !Pages.cur()) Pages.home(); break;
+    case "mapAprs": UI.mapAprs = !UI.mapAprs; UI.mapSel = null; break;
+    case "mapSel": UI.mapSel = d.id || null; break;
+    case "adv": UI.advanced = d.v === "1"; UI.menu = false; break;
+    case "menu": UI.menu = !UI.menu; break;
+    case "ntDm": UI.ntDm = UI.ntDm === false; break;
+    case "ntCh": UI.ntCh = !UI.ntCh; break;
+    case "trafficOn": UI.trafficOn = !UI.trafficOn; break;
+    case "dlgOpen": UI.dialog = { kind: d.k }; break;
+    case "qr": UI.ncErr = ""; simNote("Scanning a QR code needs the phone's camera, which the simulator does not have. Use a link or the address instead."); break;
+    case "paste": navigator.clipboard?.readText().then((x) => { const e = $("#dlgAddr"); if (e && x) { e.value = x; } }).catch(() => {}); return;
+    case "pageLink": showPages(); Pages.open(d.u); break;
     case "scrim": case "dlgClose": UI.dialog = null; break;
-    case "newchatOk": {
-      const raw = $("#dlgAddr").value.toLowerCase(), addr = (raw.match(/[0-9a-f]{32}/) || [raw.trim()])[0], ch = $("#dlgCh").value;
-      if (/^[0-9a-f]{32}$/.test(addr)) { UI.dialog = null; go({ s: "chat", conv: "dm:" + addr }); return; }
-      if (ch.trim()) { joinChannel(ch); UI.dialog = null; }
+    case "chOk": { const ch = $("#dlgCh").value; if (ch.trim()) { joinChannel(ch); UI.dialog = null; if (t.s === "newchat") UI.stacks[UI.tab].pop(); } break; }
+    case "addrOk": {
+      const raw = $("#dlgAddr").value.toLowerCase(), addr = (raw.match(/[0-9a-f]{32}/) || [""])[0];
+      if (addr) { UI.dialog = null; if (t.s === "newchat") UI.stacks[UI.tab].pop(); go({ s: "chat", conv: "dm:" + addr }); return; }
       break;
     }
     case "nick": UI.dialog = { kind: "nick", addr: d.a }; break;
@@ -1137,7 +1412,8 @@ window.addEventListener("message", (e) => {
   if (d.simFrames) for (const f of d.simFrames) for (const fr of decoder.push(Uint8Array.from(f))) { try { onEvent(decodeEvent(fr)); } catch (err) { note("Event skipped: " + err.message); } }
   // The engine was rebuilt (a phone was added, the scenario changed): the
   // node's phone state is new, so connect again; chats stay on this phone.
-  if (d.simReset) onOpen();
+  if (d.simAprs) { N.aprs = d.simAprs.data; render(); }
+  if (d.simReset) { onOpen(); askAprs(); }
   if (d.simFrames || d.simAlive !== undefined || d.simReset) render();
 });
 
@@ -1169,3 +1445,9 @@ onOpen();
 render();
 // For tests driving the page (headless browser): the state and the actions.
 window.MaarseApp = { N, UI, act, Pages, Calls };
+
+// The host's APRS gateway (when this node runs one) tells which stations it has heard; the
+// simulator answers what GET /api/aprs/stations would, from the engine's station table.
+function askAprs() { parent.postMessage({ simPhone: PHONE, aprs: 1 }, "*"); }
+askAprs();
+setInterval(askAprs, 5000);

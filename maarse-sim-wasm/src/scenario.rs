@@ -59,6 +59,9 @@ pub struct Scenario {
     pub features: Features,
     pub nodes: Vec<NodeSpec>,
     pub links: Vec<LinkSpec>,
+    /// Fake APRS stations of the simulated APRS-IS cloud and VHF area (see
+    /// `engine/aprs_sim.rs`). Empty with an APRS gateway on: a built-in set.
+    pub aprs_stations: Vec<AprsStation>,
     pub traffic: Traffic,
     pub events: Vec<TimedEvent>,
     /// Areas with extra radio loss, e.g. forest: a link loses `db_per_km` for
@@ -284,6 +287,7 @@ impl Default for Scenario {
             features: Features::default(),
             nodes: Vec::new(),
             links: Vec::new(),
+            aprs_stations: Vec::new(),
             traffic: Traffic::default(),
             events: Vec::new(),
             clutter: Vec::new(),
@@ -522,6 +526,103 @@ pub struct NodeSpec {
     /// Behind NAT: can connect out but cannot be connected to; others reach
     /// it through the hosts it connected to (relays).
     pub nat: bool,
+    /// Position sharing precision of this node's own position (what its
+    /// announce carries): "off" (default, never leaves the node), "km10",
+    /// "km1" or "precise". Only an APRS gateway looks at it.
+    pub precision: String,
+    /// An APRS gateway runs on this host (maarse-hostrules `aprs`).
+    pub aprs: Option<AprsGw>,
+}
+
+/// Settings of an APRS gateway on a host (the same knobs as the host's
+/// future settings page).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AprsGw {
+    /// The operator's callsign, e.g. `OZ1ABC-10`.
+    pub call: String,
+    /// The Må:rse channel APRS messages appear in: "public" (default) or "aprs".
+    pub channel: String,
+    /// Finest position precision it will send: "km10", "km1" (default) or "precise".
+    pub finest: String,
+    /// Minimum seconds between two reports of one node (default 600).
+    pub min_interval_s: u64,
+    /// A KISS TNC with a VHF radio is attached: positions and acks also go
+    /// out as AX.25 frames on RF, and stations within `rf_range_km` are heard.
+    pub rf: bool,
+    pub rf_range_km: f64,
+}
+
+impl Default for AprsGw {
+    fn default() -> Self {
+        AprsGw { call: "OZ1MRS-10".into(), channel: "public".into(), finest: "km1".into(), min_interval_s: 600, rf: false, rf_range_km: 40.0 }
+    }
+}
+
+/// A fake APRS station: it beacons its position, may move along a route and
+/// may send messages to the gateway's callsign at given times.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AprsStation {
+    pub call: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// Moves along [[lat, lon], ...] (and back) at `speed_kmh`.
+    pub route: Vec<[f64; 2]>,
+    pub speed_kmh: f64,
+    pub beacon_s: u64,
+    pub comment: String,
+    /// APRS symbol table and code, e.g. "/>" (a car).
+    pub symbol: String,
+    /// Only on VHF (heard by a gateway with a TNC in range), not on APRS-IS.
+    pub rf_only: bool,
+    /// Messages for the gateway: (time s, text).
+    pub says: Vec<AprsSay>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct AprsSay {
+    pub t_s: f64,
+    pub text: String,
+    /// Callsign the message is addressed to; empty = the gateway's own.
+    pub to: String,
+}
+
+impl Default for AprsStation {
+    fn default() -> Self {
+        AprsStation { call: "N0CALL".into(), lat: 56.0, lon: 10.5, route: Vec::new(), speed_kmh: 0.0, beacon_s: 300, comment: String::new(), symbol: "/>".into(), rf_only: false, says: Vec::new() }
+    }
+}
+
+/// A satellite link between a remote terminal (link end `a`) and a ground
+/// station (end `b`, a normal backbone host), for `kind: "sat"` links. The
+/// numbers feed `maarse_hostrules::satlink` (`SkyConfig`, `Budget`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SatSpec {
+    /// Largest message up (terminal to ground) and down, bytes.
+    pub max_up: usize,
+    pub max_down: usize,
+    /// A pass of `length_s` every `period_s`, the first one at `offset_s`.
+    pub period_s: u64,
+    pub length_s: u64,
+    pub offset_s: u64,
+    /// Time from send to arrival, seconds.
+    pub latency_s: u64,
+    /// Share of messages lost, 0-100.
+    pub loss_percent: u8,
+    /// Messages per budget window and per end (they cost money).
+    pub budget: u32,
+    pub budget_window_s: u64,
+    /// Name of the modem model, for display only.
+    pub modem: String,
+}
+
+impl Default for SatSpec {
+    fn default() -> Self {
+        SatSpec { max_up: 100, max_down: 100, period_s: 5400, length_s: 600, offset_s: 0, latency_s: 30, loss_percent: 5, budget: 24, budget_window_s: 86_400, modem: "Small-message modem".into() }
+    }
 }
 
 /// A host's pages: the name it announces and MU markup per path.
@@ -563,6 +664,8 @@ impl Default for NodeSpec {
             admins: Vec::new(),
             seed: false,
             nat: false,
+            precision: String::new(),
+            aprs: None,
         }
     }
 }
@@ -595,11 +698,15 @@ pub struct LinkSpec {
     /// Zealand): `trunk_hash` picks one of them per request.
     #[serde(default)]
     pub group: String,
+    /// `kind: "sat"`: the satellite modem and its passes (end `a` is the
+    /// remote terminal, end `b` the ground station).
+    #[serde(default)]
+    pub sat: Option<SatSpec>,
 }
 
 impl Default for LinkSpec {
     fn default() -> Self {
-        LinkSpec { a: 0, b: 0, kind: "tcp".into(), up: true, sf: 0, snr_db: 0.0, loss: 0.0, duty_permille: 0, label: String::new(), group: String::new() }
+        LinkSpec { a: 0, b: 0, kind: "tcp".into(), up: true, sf: 0, snr_db: 0.0, loss: 0.0, duty_permille: 0, label: String::new(), group: String::new(), sat: None }
     }
 }
 

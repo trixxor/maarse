@@ -217,6 +217,13 @@ fn valid_operation(operation: &str) -> bool {
             return matches!(size, "1" | "2" | "3")
                 && (region.is_empty() || unhex(region).is_some_and(|list| region_list(&String::from_utf8_lossy(&list))));
         }
+        if verb == "set-scope" {
+            // set-scope:<conversation>:<hex of one region name, empty to clear>
+            let (conversation, region) = rest.split_once(':').unwrap_or((rest, ""));
+            return scope_conversation(conversation)
+                && (region.is_empty()
+                    || unhex(region).is_some_and(|name| region_name(&String::from_utf8_lossy(&name))));
+        }
         if verb == "favorite" {
             let (key, value) = rest.split_once(':').unwrap_or((rest, ""));
             return direct_key(key) && matches!(value, "0" | "1");
@@ -285,6 +292,29 @@ fn radio_settings(node: &Path) -> (u8, String) {
     (size, fields.next().unwrap_or("").to_string())
 }
 
+/// Conversations that can have an area: `public` or `channel-<name>`.
+fn scope_conversation(conversation: &str) -> bool {
+    conversation == "public" || conversation.strip_prefix("channel-").is_some_and(channel_name)
+}
+
+/// The person's per-conversation areas from `scopes.txt` (lines `<conversation> <region>`).
+fn scopes(node: &Path) -> std::collections::BTreeMap<String, String> {
+    fs::read_to_string(node.join("scopes.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(conversation, region)| scope_conversation(conversation) && region_name(region))
+        .map(|(conversation, region)| (conversation.into(), region.into()))
+        .collect()
+}
+
+/// Saves the areas atomically (tmp + rename), like the other worker files.
+fn write_scopes(node: &Path, saved: &std::collections::BTreeMap<String, String>) -> io::Result<()> {
+    let pending = node.join("scopes.tmp");
+    fs::write(&pending, saved.iter().map(|(name, region)| format!("{name} {region}\n")).collect::<String>())?;
+    fs::rename(pending, node.join("scopes.txt"))
+}
+
 fn channel_name(name: &str) -> bool {
     (1..=24).contains(&name.len())
         && name
@@ -337,11 +367,16 @@ fn conversation_history(
     };
     for (index, line) in std::io::BufReader::new(log).lines().enumerate() {
         let line = line?;
-        let mut fields = line.splitn(3, ' ');
+        // `<in|out> <time> <hex> [<area>]`; the area is `-` for none and `?` for an unknown tag.
+        let mut fields = line.split(' ');
         let (Some(direction), Some(timestamp), Some(body)) =
             (fields.next(), fields.next(), fields.next())
         else {
             continue;
+        };
+        let area = match fields.next() {
+            Some(area) if area != "-" && (area == "?" || region_name(area)) => area,
+            _ => "",
         };
         let Some(text) = unhex(body).and_then(|bytes| String::from_utf8(bytes).ok()) else {
             continue;
@@ -359,7 +394,7 @@ fn conversation_history(
         if recent.len() == 100 {
             recent.pop_front();
         }
-        recent.push_back(serde_json::json!({"id": id, "text": text, "timestamp": timestamp, "mine": direction == "out"}));
+        recent.push_back(serde_json::json!({"id": id, "text": text, "timestamp": timestamp, "mine": direction == "out", "scope": area}));
         last_id = id;
     }
     // What happened to our messages (heard.txt: "<time> <repeaters that passed it on> <best SNR> <acknowledged>").
@@ -500,6 +535,7 @@ fn radio_operation(dir: &Path, person: &str, operation: &str) -> io::Result<serd
             reply["totalUnread"] = unread.into();
             let (hash_size, scope) = radio_settings(&node);
             reply["radio"] = serde_json::json!({"hashSize": hash_size, "scope": scope});
+            reply["scopes"] = serde_json::json!(scopes(&node));
         }
         "nodes" => {
             let names = node_names(&node);
@@ -541,6 +577,20 @@ fn radio_operation(dir: &Path, person: &str, operation: &str) -> io::Result<serd
             fs::rename(pending, node.join("radio.txt"))?;
             let (hash_size, scope) = radio_settings(&node);
             reply["radio"] = serde_json::json!({"hashSize": hash_size, "scope": scope});
+        }
+        operation if operation.starts_with("set-scope:") => {
+            let mut fields = operation.split(':').skip(1);
+            let conversation = fields.next().unwrap_or_default();
+            let region = unhex(fields.next().unwrap_or("")).map(|name| String::from_utf8_lossy(&name).into_owned()).unwrap_or_default();
+            let _guard = GRANTS.lock().unwrap_or_else(|error| error.into_inner());
+            let mut saved = scopes(&node);
+            if region.is_empty() {
+                saved.remove(conversation);
+            } else {
+                saved.insert(conversation.into(), region);
+            }
+            write_scopes(&node, &saved)?;
+            reply["scopes"] = serde_json::json!(saved);
         }
         operation if operation.starts_with("favorite:") => {
             let mut fields = operation.split(':').skip(1);
@@ -611,6 +661,12 @@ fn radio_operation(dir: &Path, person: &str, operation: &str) -> io::Result<serd
             fs::write(&pending, records)?;
             fs::rename(pending, node.join("channels.txt"))?;
             reply["channels"] = serde_json::json!(configured.into_keys().collect::<Vec<_>>());
+            if verb == "channel-leave" {
+                let mut saved = scopes(&node);
+                if saved.remove(&format!("channel-{name}")).is_some() {
+                    write_scopes(&node, &saved)?;
+                }
+            }
         }
         "direct-list" => {
             let conversations = direct_conversations(&node)?;
@@ -633,6 +689,9 @@ fn radio_operation(dir: &Path, person: &str, operation: &str) -> io::Result<serd
                 reply["channel"] = channel.into();
             }
             reply["messages"] = serde_json::json!(messages);
+            if name == "public" || name.starts_with("channel-") {
+                reply["scope"] = scopes(&node).remove(&name).unwrap_or_default().into();
+            }
             reply["unread"] = unread.into();
             reply["lastId"] = last_id.into();
             reply["totalUnread"] = total_unread(&node, &name, if name.starts_with("channel-") && !channels(&node)?.contains_key(&name[8..]) { 0 } else { unread })?.into();
@@ -792,6 +851,7 @@ fn conversation_summary(node: &Path, name: &str, kind: &str, id: &str, title: &s
         "last": last.and_then(|message| message["text"].as_str()).unwrap_or(""),
         "time": last.and_then(|message| message["timestamp"].as_u64()).unwrap_or(0),
         "mine": last.and_then(|message| message["mine"].as_bool()).unwrap_or(false),
+        "scope": scopes(node).remove(name).unwrap_or_default(),
     }))
 }
 
@@ -833,7 +893,8 @@ fn unread_only(node: &Path, name: &str) -> io::Result<u64> {
     while log.read_line(&mut record)? != 0 {
         index += 1;
         if index > last_read && let Some(payload) = record.trim_end_matches(['\r', '\n']).strip_prefix("in ")
-            && let Some((timestamp, body)) = payload.split_once(' ')
+            && let Some((timestamp, rest)) = payload.split_once(' ')
+            && let body = rest.split(' ').next().unwrap_or("")
             && timestamp.parse::<u32>().is_ok()
             && unhex(body).is_some_and(|bytes| std::str::from_utf8(&bytes).is_ok()) {
             unread += 1;
@@ -939,6 +1000,70 @@ mod tests {
         fs::write(dir.join("radio.txt"), "2 dk-east
 ").unwrap();
         assert_eq!(radio_settings(&dir), (2, "dk-east".to_string()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scopes_are_validated_saved_and_shown_in_history() {
+        let hex = |text: &str| crate::debug::hex(text.as_bytes());
+        assert!(valid_operation("set-scope:public:"));
+        assert!(valid_operation(&format!("set-scope:channel-hike:{}", hex("nordjylland"))));
+        assert!(!valid_operation(&format!("set-scope:channel-hike:{}", hex("bad name"))));
+        assert!(!valid_operation(&format!("set-scope:channel-hike:{}", hex("dk,dk-east"))));
+        assert!(!valid_operation(&format!("set-scope:direct-{}:{}", "11".repeat(32), hex("dk"))));
+        assert!(!valid_operation(&format!("set-scope:channel-Bad:{}", hex("dk"))));
+        assert!(!valid_operation("set-scope:other:"));
+
+        let dir = std::env::temp_dir().join(format!("maarse-mc-scopes-{}", std::process::id()));
+        let person = "0123456789abcdef0123456789abcdef";
+        let node = dir.join("meshcore-nodes").join(person);
+        fs::create_dir_all(&node).unwrap();
+        fs::write(node.join("public-key.txt"), "ab".repeat(32)).unwrap();
+        fs::write(node.join("channels.txt"), format!("hike {}
+", "00".repeat(16))).unwrap();
+        // Lines with and without the area field; `-` none, `?` unknown.
+        fs::write(
+            node.join("channel-hike-history.txt"),
+            format!("in 1 {} nordjylland
+in 2 {} -
+in 3 {} ?
+in 4 {}
+out 5 {} dk
+", hex("a"), hex("b"), hex("c"), hex("d"), hex("e")),
+        )
+        .unwrap();
+
+        let history = radio_operation(&dir, person, "channel-history:hike").unwrap();
+        let scope_of = |i: usize| history["messages"][i]["scope"].as_str().unwrap().to_string();
+        assert_eq!(history["messages"].as_array().unwrap().len(), 5);
+        assert_eq!((scope_of(0), scope_of(1), scope_of(2), scope_of(3), scope_of(4)), ("nordjylland".into(), "".into(), "?".into(), "".into(), "dk".into()));
+        assert_eq!(history["unread"], 4);
+        assert_eq!(history["scope"], "");
+        assert_eq!(history["messages"][0]["text"], "a");
+
+        let saved = radio_operation(&dir, person, &format!("set-scope:channel-hike:{}", hex("nordjylland"))).unwrap();
+        assert_eq!(saved["scopes"], serde_json::json!({"channel-hike": "nordjylland"}));
+        assert_eq!(fs::read_to_string(node.join("scopes.txt")).unwrap(), "channel-hike nordjylland
+");
+        assert!(!node.join("scopes.tmp").exists());
+        assert_eq!(radio_operation(&dir, person, "channel-history:hike").unwrap()["scope"], "nordjylland");
+        let saved = radio_operation(&dir, person, &format!("set-scope:public:{}", hex("dk"))).unwrap();
+        assert_eq!(saved["scopes"], serde_json::json!({"channel-hike": "nordjylland", "public": "dk"}));
+        let overview = radio_operation(&dir, person, "overview").unwrap();
+        assert_eq!(overview["scopes"]["public"], "dk");
+        let rows = overview["conversations"].as_array().unwrap();
+        assert_eq!((rows[0]["scope"].as_str(), rows[1]["scope"].as_str()), (Some("dk"), Some("nordjylland")));
+
+        // Clearing and leaving remove the entry; broken lines in the file are ignored.
+        let cleared = radio_operation(&dir, person, "set-scope:public:").unwrap();
+        assert_eq!(cleared["scopes"], serde_json::json!({"channel-hike": "nordjylland"}));
+        fs::write(node.join("scopes.txt"), "channel-hike nordjylland
+channel-x bad name
+garbage
+").unwrap();
+        assert_eq!(scopes(&node).len(), 1);
+        radio_operation(&dir, person, "channel-leave:hike").unwrap();
+        assert!(scopes(&node).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 

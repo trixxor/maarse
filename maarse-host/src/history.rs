@@ -7,7 +7,7 @@
 //! record per line (tab-separated, binary fields hex-encoded):
 //!
 //! ```text
-//! M <id> <unix> <kind> <flag> <state> <hops> <msg_id> <conv> <from> <content>
+//! M <id> <unix> <kind> <flag> <state> <hops> <msg_id> <conv> <from> <content> <region>
 //! S <id> <state>                         delivery state changed
 //! R <conv> <id>                          read up to and including <id>
 //! D <id>                                 deleted by the user
@@ -17,6 +17,8 @@
 //! * `flag`: bit 0 = outgoing (sent from one of our screens).
 //! * `state`: 0 = received, 1 = sent, 2 = acknowledged, 3 = in mailbox.
 //! * `conv`: the peer's address (direct/file) or the channel's address.
+//! * `region`: the region ID (decimal) a channel message was sent to, 0 = none.
+//!   The last field is optional when reading (older lines have none).
 //! * `content`: the text (UTF-8) or for files: size (u32 LE) |
 //!   MIME length (u8) | MIME | name. File contents are not stored.
 //!
@@ -46,7 +48,8 @@
 //! Events:
 //! * `0xB0 HistoryItem`: id (u64) | unix (u32) | flag (u8: bit 0 outgoing,
 //!   bit 1 live = just sent from another screen) | kind (u8) | state (u8)
-//!   | hops (u8) | msg_id (u64) | conv (16) | from (16) | content (the rest).
+//!   | hops (u8) | msg_id (u64) | conv (16) | from (16) | region (u16, big
+//!   endian, 0 = none) | content (the rest).
 //! * `0xB1 HistoryEnd`: req (u16) | conv (16) | count (u8) | more (u8)
 //!   | oldest id (u64).
 //! * `0xB2 ReadMark`: conv (16) | up to and including id (u64) | unread (u16).
@@ -107,7 +110,7 @@ impl History {
         for line in BufReader::new(f).lines().map_while(Result::ok) {
             let p: Vec<&str> = line.split('\t').collect();
             match p.as_slice() {
-                ["M", id, ts, kind, flags, st, hops, mid, conv, from, content] => {
+                ["M", id, ts, kind, flags, st, hops, mid, conv, from, content, rest @ ..] if rest.len() <= 1 => {
                     let it = (|| {
                         Some(Item {
                             id: id.parse().ok()?,
@@ -119,6 +122,10 @@ impl History {
                             msg_id: mid.parse().ok()?,
                             conv: addr(conv)?,
                             from: addr(from)?,
+                            region: match rest.first() {
+                                Some(r) => r.parse().ok()?,
+                                None => 0,
+                            },
                             content: unhex(content)?,
                         })
                     })();
@@ -159,7 +166,7 @@ impl History {
 
     fn line(it: &Item) -> String {
         format!(
-            "M\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "M\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             it.id,
             it.ts,
             it.kind,
@@ -169,7 +176,8 @@ impl History {
             it.msg_id,
             hex(&it.conv.0),
             hex(&it.from.0),
-            hex(&it.content)
+            hex(&it.content),
+            it.region
         )
     }
 
@@ -378,8 +386,37 @@ mod tests {
             msg_id: if out { 1000 + ts as u64 } else { 0 },
             conv: Address([conv; 16]),
             from: Address([if out { 0xee } else { conv }; 16]),
+            region: 0,
             content: text.as_bytes().to_vec(),
         }
+    }
+
+    /// A channel message keeps the region it was sent to over a restart and in the item frame;
+    /// a log line without the region field reads as "no region".
+    #[test]
+    fn channel_region_survives_restart_and_is_in_the_frame() {
+        let d = dir("region");
+        {
+            let mut h = History::open(d.clone(), 90, 1000).unwrap();
+            let mut it = msg(3, 10, false, "hi");
+            it.kind = KIND_CHANNEL;
+            it.region = 0x1234;
+            h.add(it);
+        }
+        // An old line: 11 fields, no region.
+        let old = format!("M	77	11	2	0	0	1	0	{}	{}	{}
+", hex(&[3u8; 16]), hex(&[3u8; 16]), hex(b"old"));
+        let mut f = OpenOptions::new().append(true).open(d.join("log.txt")).unwrap();
+        f.write_all(old.as_bytes()).unwrap();
+        drop(f);
+        let h = History::open(d, 90, 1000).unwrap();
+        let (items, _) = h.page(None, 0, 10);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].region, 0x1234);
+        assert_eq!(items[1].region, 0);
+        let fr = item_frame(items[0], false);
+        // frame: len (2) | kind (1) | id.. ; region sits right before the content
+        assert_eq!(&fr[fr.len() - 4..], &[0x12, 0x34, b'h', b'i']);
     }
 
     /// A linked device asks for what is newer than a time, a batch at a time, and goes on from the time of the

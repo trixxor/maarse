@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text as RawText
 import androidx.compose.material3.TextButton
+import dk.maarse.app.Areas
 import dk.maarse.app.Cmd
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -183,6 +184,8 @@ fun ChatsScreen(onOpen: (String) -> Unit, onAlerts: () -> Unit = {}, onNew: () -
 private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -> Unit) {
     val title = friendlyName(Node.convTitle(c))
     val channel = c.startsWith("ch:")
+    Node.channels.collectAsState().value
+    val area = if (channel) Node.channelArea(c) else ""
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).combinedClickable(onClick = onOpen, onLongClick = onLong).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -190,7 +193,7 @@ private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -
         Avatar(avatarTitle(title), c.substringAfter(":"))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RawText(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                RawText(if (area.isEmpty()) title else title + " · " + areaTitle(area), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 m?.let { Text(time(it.ts), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = if (n > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -375,7 +378,21 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
     val conn by Node.conn.collectAsState()
     val me by Node.me.collectAsState()
     Node.nicknames.collectAsState().value
-    val msgs = remember(version, conv) { Node.db.messages(conv) }
+    val allMsgs = remember(version, conv) { Node.db.messages(conv) }
+    // Area of each received channel message, the filter chips and the area chip in the header.
+    val isChannel = conv.startsWith("ch:")
+    val chans by Node.channels.collectAsState()
+    val regs by Node.regions.collectAsState()
+    val scopes = remember(allMsgs, chans, regs) {
+        if (!isChannel) emptyMap() else { val k = Node.knownAreas(); allMsgs.filter { !it.mine }.associate { it.id to Areas.scopeOf(it.region, k) } }
+    }
+    val areaOptions = Areas.filterOptions(scopes.values)
+    var filterRaw by remember(conv) { mutableStateOf(Node.prefs.areaFilter(conv)) }
+    // Stored "-" means No area (an empty value cannot be told from "not set").
+    val areaFilter: String? = when (filterRaw) { null -> null; "-" -> ""; else -> filterRaw }.takeIf { it == null || it in areaOptions }
+    // My own messages stay visible under every filter.
+    val msgs = if (areaFilter == null) allMsgs else allMsgs.filter { it.mine || scopes[it.id] == areaFilter }
+    var areaOpen by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<Long?>(null) }
@@ -385,7 +402,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
         Node.openConv = conv
         onDispose { if (Node.openConv == conv) Node.openConv = null }
     }
-    LaunchedEffect(msgs.size) {
+    LaunchedEffect(msgs.size, areaFilter) {
         Node.markRead(conv)
         if (msgs.isNotEmpty()) list.scrollToItem(msgs.size)
     }
@@ -412,6 +429,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                     Text(reachText(conv), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            if (isChannel) AreaChip(Node.channelArea(conv), meshcore = false, modifier = Modifier.padding(end = 4.dp)) { areaOpen = true }
             if (isDm && !ownAccount && dk.maarse.app.Calls.possible()) {
                 val ctx = LocalContext.current
                 val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) dk.maarse.app.Calls.start(conv.substringAfter(":")) }
@@ -420,6 +438,11 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                     else perm.launch(android.Manifest.permission.RECORD_AUDIO)
                 }) { Icon(Icons.Default.Call, "Call (over the internet)") }
             }
+        }
+        if (areaOpen) AreaSheet(Node.channelArea(conv), meshcore = false, onDismiss = { areaOpen = false }, onPick = { Node.setChannelArea(conv, it); areaOpen = false })
+        if (areaOptions.isNotEmpty()) AreaFilterRow(areaOptions, areaFilter) { v ->
+            filterRaw = when (v) { null -> null; "" -> "-"; else -> v }
+            Node.prefs.setAreaFilter(conv, filterRaw)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
             var lastDay = ""
@@ -435,7 +458,7 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                     }
                 }
                 item(key = m.id) {
-                    Bubble(m, isDm, shown == m.id, m.id == lastOwn, onSender = onContact,
+                    Bubble(m, isDm, shown == m.id, m.id == lastOwn, area = scopes[m.id].orEmpty(), onSender = onContact,
                         onMention = { addr ->
                             // The name the other person announced (the one they are mentioned by), else what we call them.
                             val name = Node.nodes.value[addr]?.name?.takeIf { it.isNotBlank() } ?: Node.label(addr)
@@ -693,8 +716,9 @@ private fun openFile(ctx: android.content.Context, path: String, mime: String) {
 
 /** The time and, for my own messages, the delivery tick: one line, bottom right in the bubble. */
 @Composable
-private fun BubbleMeta(m: Msg, isDm: Boolean) {
+private fun BubbleMeta(m: Msg, isDm: Boolean, area: String = "") {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!m.mine) AreaLabel(area)
         Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.ts)), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (m.mine) DeliveryIcon(m.status, !isDm)
     }
@@ -707,7 +731,7 @@ private fun BubbleMeta(m: Msg, isDm: Boolean) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, onSender: (String) -> Unit, onMention: (String) -> Unit, onLong: () -> Unit, onTap: () -> Unit) {
+private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, area: String = "", onSender: (String) -> Unit, onMention: (String) -> Unit, onLong: () -> Unit, onTap: () -> Unit) {
     val mine = m.mine
     val progress = fileProgress(m)
     val plain = m.file == null || !(m.mime == Voice.MIME || m.mime?.startsWith("image/") == true)
@@ -731,11 +755,11 @@ private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, onSen
             val color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             if (compact) Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MessageText(m.text, color)
-                BubbleMeta(m, isDm)
+                BubbleMeta(m, isDm, area)
             } else {
                 // A picture or a voice message speaks for itself.
                 if (plain) MessageText(m.text, color)
-                Box(Modifier.align(Alignment.End)) { BubbleMeta(m, isDm) }
+                Box(Modifier.align(Alignment.End)) { BubbleMeta(m, isDm, area) }
             }
             if (open || (mine && lastOwn)) {
                 val (words, wordColor) = statusText(m.status, !isDm)

@@ -51,6 +51,7 @@
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     dot: '<circle cx="12" cy="12" r="3"/>',
+    satellite: '<path d="m13 7-3 3 4 4 3-3"/><path d="M9 11 5.5 14.5a2.1 2.1 0 0 0 3 3L12 14"/><path d="m16 8 3-3M3 21l4-4M15.5 3.5a5 5 0 0 1 5 5M14 6a2.5 2.5 0 0 1 2.5 2.5"/>',
   }, window.DKIcons || {});
   const svg = (k, s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ICONS.dot}</svg>`;
 
@@ -60,6 +61,7 @@
     "devices and people": ["Devices and people", "place nodes, links, cars and walking people", "plus"],
     "protocol features and radio": ["Protocol and radio", "router options, SF, duty cycle, announces", "gear"],
     "traffic": ["Traffic", "message rates and a normal day", "arrows"],
+    "satellite and aprs": ["Satellite and APRS", "satellite links with passes, APRS gateway and stations", "satellite"],
     "rules and radio": ["Rules profiles", "“Standard (as built)” or your own", "sliders"],
     "save, snapshots and links": ["Save, snapshots and links", "in this browser; branch; share", "save"],
     "performance": ["Performance", "limits and the live benchmark", "gauge"],

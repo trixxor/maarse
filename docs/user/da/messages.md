@@ -31,6 +31,19 @@ tale sendes som filer (se [Filer, billeder og tale](files.md)).
 Beskeder i en **kanal** går til alle i den, så ingen sender en kvittering.
 Der ser du kun *Sendt til kanalen*.
 
+### Områder i kanaler
+
+En kanal kan holdes inden for et **område**, for eksempel Nordjylland. Åbn
+kanalen og tryk på den lille knap ved navnet (der står *Overalt* eller
+området). Vælg hvem der får dine beskeder: overalt, dit eget område, Danmark
+eller et andet område. Kun repeatere i området sender dine beskeder videre; du
+modtager stadig beskeder fra alle steder, din radio kan høre.
+
+Beskeder fra andre viser i lille grå tekst, hvilket område de blev sendt til.
+Når en kanal har beskeder fra mere end ét område, kan du med knapperne over
+beskederne vise kun ét område (*Alle*, et område, *Uden område* eller *Andet
+område*). Det virker på samme måde for MeshCore-kanaler.
+
 Sender du mange beskeder hurtigt efter hinanden fra en radio, sender den dem
 én ad gangen, så de sidste kan være et stykke tid om at nå frem. Kan den ikke
 gemme flere, får beskeden mærket *Error: The queue is full* (webklienten:

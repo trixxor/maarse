@@ -163,12 +163,14 @@ pub fn status_json(data_dir: &Path) -> String {
         .unwrap_or_default();
     let startup = STARTUP.lock().map(|v| v.clone()).unwrap_or_default();
     format!(
-        "{{\"settings\":{},\"cli\":{},\"ports\":{},\"startup\":{},\"tun_feature\":{},\"tun_up\":{}}}",
+        "{{\"settings\":{},\"cli\":{},\"ports\":{},\"startup\":{},\"tun_feature\":{},\"tun_up\":{},\"aprs\":{},\"satellite\":{}}}",
         json_str(&load(data_dir)),
         json_list(crate::cli_args().iter().map(|s| s.as_str())),
         json_list(ports.iter().map(|s| s.as_str())),
         json_list(startup.iter().map(|s| s.as_str())),
         cfg!(feature = "tun"),
         TUN_UP.load(Ordering::Relaxed),
+        crate::aprs::status_json(),
+        crate::satellite::status_json(),
     )
 }

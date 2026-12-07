@@ -533,6 +533,8 @@ pub enum Event {
         channel: Address,
         from: Address,
         hops: u8,
+        /// Region the packet was sent to (0 = none). Wire: 2 bytes, big endian.
+        region: u16,
         text: Text,
     },
     /// 0x85: the recipient has acknowledged.
@@ -1545,11 +1547,13 @@ impl Event {
                 channel,
                 from,
                 hops,
+                region,
                 text,
             } => w.start(0x84)
                 .b(&channel.0)
                 .b(&from.0)
                 .b(&[*hops])
+                .b(&region.to_be_bytes())
                 .b(text)
                 ,
             Event::Acked { msg_id } => w.start(0x85).b(&msg_id.to_le_bytes()),
@@ -1845,6 +1849,7 @@ impl Event {
                 channel: r.addr()?,
                 from: r.addr()?,
                 hops: r.u8()?,
+                region: u16::from_be_bytes([r.u8()?, r.u8()?]),
                 text: r.text()?,
             },
             0x85 => Event::Acked { msg_id: r.u64()? },
@@ -2394,6 +2399,7 @@ mod tests {
             channel: a,
             from: Address([4; 16]),
             hops: 1,
+            region: 0x1234,
             text: text(b"k"),
         });
         roundtrip_ev(Event::Acked { msg_id: 42 });

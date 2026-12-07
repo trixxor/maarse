@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="style.css?v=63">
 <link rel="stylesheet" href="phone.css?v=60">
 <link rel="stylesheet" href="shell.css?v=14">
+<link rel="stylesheet" href="sat-aprs.css?v=1">
 </head>
 <body>
 <header id="top">
@@ -140,6 +141,8 @@
         <button data-tool="person">+ Person (draw route)</button>
         <button data-tool="link-tcp">Link: TCP</button>
         <button data-tool="link-wifi">Link: Wi-Fi P2P</button>
+        <button data-tool="sat-terminal">+ Satellite terminal</button>
+        <button data-tool="link-sat">Link: Satellite</button>
       </div>
       <div id="person-opts" class="hidden">
         <label>Carries <select id="ps-kind"><option value="handheld">Handheld radio + phone</option><option value="app">Phone, app only</option><option value="relay">Relay box</option></select></label>
@@ -148,6 +151,10 @@
       </div>
       <p class="hint" id="tool-hint">Click a node to inspect it; drag to move.</p>
         </div>
+      </details>
+      <details class="card" id="card-satapr">
+        <summary><span class="ci">☄</span><span><b>Satellite and APRS</b><small>satellite links with passes, APRS gateway and stations</small></span></summary>
+        <div class="card-body" id="sa-body"></div>
       </details>
       <details class="card">
         <summary><span class="ci">⚙</span><span><b>Protocol features and radio</b><small>router options, SF, duty cycle, relays, announces</small></span></summary>
@@ -254,6 +261,7 @@
 
     <section id="tab-stats" class="tab" data-title="Statistics">
       <div id="stats"></div>
+      <div id="sa-stats"></div>
       <h3>Compare runs</h3>
       <label>Turn off / on <select id="cmp-feature">
         <option value="carry">carry</option><option value="local_repair" selected>local repair</option><option value="backbone">backbone</option><option value="dht_backbone">DHT backbone</option><option value="home_routing">home routing</option><option value="regions">regions</option><option value="sf_slot">SF slot</option><option value="scale_timeouts">scaled timeouts</option><option value="load_control">load control</option><option value="area_scope">area scope (alerts)</option>
@@ -336,7 +344,7 @@
 <script src="maarse-sim.js?v=58"></script>
 <script src="app.js?v=65"></script>
 <script src="store.js?v=58"></script>
-<script src="phone.js?v=62"></script>
+<script src="phone.js?v=63"></script>
 <script src="profiles.js?v=58"></script>
 <script src="send.js?v=58"></script>
 <script src="dhm.js?v=1"></script>
@@ -347,5 +355,6 @@
 <script src="overview.js?v=21"></script>
 <script src="maptools.js?v=10"></script>
 <script src="shell.js?v=12"></script>
+<script src="sat-aprs.js?v=1"></script>
 </body>
 </html>

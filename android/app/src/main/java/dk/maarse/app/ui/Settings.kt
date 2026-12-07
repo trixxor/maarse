@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text as RawText
+import dk.maarse.app.AtakBridge
 import dk.maarse.app.I18n
 import dk.maarse.app.tr
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +52,7 @@ import dk.maarse.app.parseAdminList
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -488,8 +490,9 @@ private fun setHostRole(ctx: Context, server: Boolean, role: String) {
 
 // ---------- the phone's own maarse-host ----------
 
-private enum class Kind { BOOL, BOOL_OFF, TEXT, LIST }
-private data class Field(val flag: String, val kind: Kind, val label: String, val help: String = "")
+/** HEADING starts a group (label = title; flag is "" or the status key), MORE hides the fields after it until the person asks. */
+private enum class Kind { BOOL, BOOL_OFF, TEXT, LIST, SECRET, SELECT, HEADING, MORE }
+private data class Field(val flag: String, val kind: Kind, val label: String, val help: String = "", val choices: List<Pair<String, String>> = emptyList())
 
 private val HOST_FIELDS = listOf(
     Field("--public", Kind.BOOL, "Join the open backbone", "Connects to the public servers (nj01 …)."),
@@ -507,7 +510,24 @@ private val HOST_FIELDS = listOf(
     Field("--history-days", Kind.TEXT, "History (days)", "Default 90."),
     Field("--bulletin-key", Kind.LIST, "Trusted bulletin keys", "One per line (128 hex characters)."),
     Field("--alert-root", Kind.LIST, "Alert root keys", "Alerts signed under these roots are shown as verified."),
+    // APRS (amateur radio) and the satellite link: the same settings as on the PC (maarse-client, Connections).
+    Field("aprs", Kind.HEADING, "APRS (amateur radio)"),
+    Field("--aprs-call", Kind.TEXT, "Your call sign", "Your amateur radio call sign, for example OZ1ABC-7. APRS is for licensed radio amateurs."),
+    Field("--aprs-is", Kind.TEXT, "APRS internet server", "host:port, for example rotate.aprs2.net:14580. Empty = APRS is off."),
+    Field("--aprs-channel", Kind.TEXT, "Channel for APRS messages", "Messages sent to your call sign appear in this channel. Text you write in it that starts with @CALL goes out to that station."),
+    Field("", Kind.MORE, "More", APRS_DETAILS),
+    Field("--aprs-passcode", Kind.SECRET, "Passcode", "Needed to send anything to APRS. Without it Må:rse only listens."),
+    Field("--aprs-finest", Kind.SELECT, "Position detail", "How exactly a position may be shown on APRS. A position you hide in Må:rse is never sent.",
+        listOf("" to "About 1 km (default)", "10km" to "About 10 km (rougher)", "precise" to "Exact (about 1 m)")),
+    Field("--aprs-filter", Kind.TEXT, "What to listen for", "A server filter, for example m/50 for stations within 50 km. Empty = only messages to your call sign."),
+    Field("--aprs-kiss", Kind.BOOL, "Also use my radio TNC (KISS)", "Uses a KISS TNC that is already set up (--kiss or --kiss-tcp) as an APRS radio port as well."),
+    Field("satellite", Kind.HEADING, "Satellite link"),
+    Field("--satellite", Kind.TEXT, "Satellite modem", "Leave empty if you have none. A satellite link is slow and costs money per message, so only urgent things cross it: alerts, direct messages and their acknowledgements. Files and channel chat never do."),
+    Field("", Kind.MORE, "More", SATELLITE_DETAILS),
 )
+
+private const val APRS_DETAILS = "APRS-IS is the internet network of amateur radio position and message reports. Each Må:rse node that shares a position becomes an APRS object under your call sign (name M plus the first 8 characters of its address), at most once every 10 minutes. Messages to your call sign go into the channel above and are acknowledged on APRS. Text is limited to 67 ASCII characters per APRS message. With a KISS TNC the packets are AX.25 UI frames to APZMRS."
+private const val SATELLITE_DETAILS = "Driver and options, as driver:key=value,... . Available: sim (a test satellite between two hosts: one host has role=ground,listen=host:port, the other role=device,connect=host:port; other keys period, length, offset, latency, loss, seed, budget as messages/seconds, up, down). trillium is reserved for the Trillium modem and gives an error until its driver exists. The link is never a backbone link."
 
 private val SERVER_FIELDS = listOf(
     Field("--public-addr", Kind.TEXT, "My public address", "host:port others reach this phone at (router port forward)."),
@@ -540,13 +560,59 @@ internal fun HostSection(server: Boolean) {
         raw = (others + values.map { flag to it }).joinToString("\n") { (f, v) -> if (v.isNullOrEmpty()) f else "$f $v" }
         saved = null
     }
+    // What the gateways are doing now, from the host (settings page status).
+    var status by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(Unit) {
+        Node.hostCall("GET", "/api/settings") { code, body -> if (code == 200) status = runCatching { org.json.JSONObject(body) }.getOrNull() }
+    }
+    val moreOpen = remember { mutableStateMapOf<String, Boolean>() }
     SectionTitle(if (server) "Server on this phone" else "Phone node (maarse-host)")
     if (server) {
         val pw = HostFiles.adminPassword(ctx)
         Hint("Dashboard: http://<this phone's address>:8080 — log in with the admin password" + (pw?.let { ": $it" } ?: " (shown after the first start)."))
     } else Hint("Settings for the host running on this phone. Saved in its settings.txt; the node restarts.")
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { fields.forEach { f ->
+    var group = ""
+    // Fields after a "More" row stay hidden until it is opened.
+    val shown = run {
+        var g = ""
+        var afterMore = false
+        fields.map { f ->
+            when (f.kind) {
+                Kind.HEADING -> { g = f.flag; afterMore = false; f to true }
+                Kind.MORE -> { afterMore = true; f to true }
+                else -> f to (!afterMore || moreOpen[g] == true)
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { shown.forEach { (f, visible) ->
+        if (f.kind == Kind.HEADING) group = f.flag
+        if (!visible) return@forEach
         when (f.kind) {
+            Kind.HEADING -> {
+                GroupTitle(f.label)
+                gatewayStatus(f.flag, status)?.let { Hint(it) }
+            }
+            Kind.MORE -> Column(Modifier.padding(horizontal = 16.dp)) {
+                TextButton(onClick = { moreOpen[group] = moreOpen[group] != true }) { Text(if (moreOpen[group] == true) "Less" else "More") }
+                if (moreOpen[group] == true) Text(f.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Kind.SECRET -> OutlinedTextField(
+                lines.lastOrNull { it.first == f.flag }?.second ?: "", { v -> set(f.flag, if (v.isBlank()) emptyList() else listOf(v.trim())) },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text(f.label) }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                supportingText = if (f.help.isNotEmpty()) ({ Text(f.help) }) else null,
+            )
+            Kind.SELECT -> Column(Modifier.padding(horizontal = 16.dp)) {
+                val cur = lines.lastOrNull { it.first == f.flag }?.second ?: ""
+                Text(f.label)
+                if (f.help.isNotEmpty()) Text(f.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                f.choices.forEach { (v, t) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { set(f.flag, if (v.isEmpty()) emptyList() else listOf(v)) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(cur == v, { set(f.flag, if (v.isEmpty()) emptyList() else listOf(v)) })
+                        Text(t)
+                    }
+                }
+            }
             Kind.BOOL, Kind.BOOL_OFF -> {
                 val present = lines.any { it.first == f.flag }
                 val on = if (f.kind == Kind.BOOL) present else !present
@@ -581,6 +647,23 @@ internal fun HostSection(server: Boolean) {
     }
 }
 
+/** One plain sentence about a gateway, from the host's status (null = nothing to say). */
+private fun gatewayStatus(key: String, s: org.json.JSONObject?): String? {
+    if (s == null || key.isEmpty()) return null
+    val g = s.optJSONObject(key)
+    if (g == null) return if (key == "satellite") "Not in use." else "APRS is off."
+    if (key == "satellite") {
+        val pass = if (g.isNull("pass_open")) "" else if (g.optBoolean("pass_open")) " A satellite is in view now." else " No satellite in view; messages wait for the next pass."
+        return (if (g.optBoolean("connected")) "Connected." else "Not connected.") + pass +
+            " Waiting: ${g.optInt("queued")}. Sent: ${g.optInt("sent")}. Received: ${g.optInt("received")}." +
+            (if (g.optInt("dropped") > 0) " Dropped (queue full): ${g.optInt("dropped")}." else "")
+    }
+    val last = g.optLong("last_report_unix").let { if (it == 0L) "none yet" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it * 1000)) }
+    return (if (g.optBoolean("connected")) "Connected to the APRS server." else "Not connected to the APRS server.") +
+        " Positions sent: ${g.optInt("reports_out")}" + (if (g.optInt("hidden") > 0) " (${g.optInt("hidden")} kept back: too exact for your setting)" else "") +
+        ". Last position: $last. Messages in: ${g.optInt("messages_in")}, out: ${g.optInt("messages_out")}."
+}
+
 // ---------- the app ----------
 
 @Composable
@@ -596,6 +679,38 @@ internal fun AppSection() {
         }
         Hint("Alerts always notify. Severe, actual alerts use their own loud channel; change it in Android's notification settings.")
         SoundPickers()
+    }
+}
+
+/** ATAK on this phone (see [AtakBridge]). It lives in the app's own settings because it needs no radio connection. */
+@Composable
+internal fun AtakSection() {
+    val atak by AtakBridge.state.collectAsState()
+    var on by remember { mutableStateOf(Node.prefs.atak) }
+    GroupTitle("ATAK")
+    Group {
+        SwitchRow("Connect to ATAK", atak.note.ifEmpty { "Off" }, on, last = !on) { on = it; AtakBridge.setEnabled(it) }
+        if (on) GroupRow(
+            if (atak.atakUid != null) "ATAK is connected" else "Waiting for ATAK",
+            if (atak.atakUid != null || atak.received + atak.objectsOut + atak.objectsIn > 0) "%d messages sent to ATAK, %d from ATAK. Map objects: %d sent, %d received.".format(atak.sent, atak.received, atak.objectsOut, atak.objectsIn)
+            else "It is heard as soon as ATAK sends its position or a message.",
+            last = true,
+        ) {}
+    }
+    Hint("Shows your Må:rse contacts on ATAK's map and lets you read and write direct messages from ATAK. Everything stays on this phone. Group channels are not shown in ATAK.")
+    if (on) Hint("In ATAK, open Settings > Network Preferences > Network Connection Preferences > Manage Outputs, add an output named Må:rse with address 127.0.0.1, tick Advanced Options, choose TCP and set the server port to %d. Keep the input on UDP %d (ATAK has it already). Details: docs/guides/atak.md.".format(Node.prefs.atakListenPort, Node.prefs.atakInPort))
+    if (on && Node.prefs.settingsAdvanced) {
+        var inPort by remember { mutableStateOf(Node.prefs.atakInPort.toString()) }
+        var listenPort by remember { mutableStateOf(Node.prefs.atakListenPort.toString()) }
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(inPort, { inPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), label = { Text("ATAK input port") }, singleLine = true)
+            OutlinedTextField(listenPort, { listenPort = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f).padding(start = 8.dp), label = { Text("Må:rse listens on") }, singleLine = true)
+            TextButton(onClick = {
+                val a = inPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+                val b = listenPort.toIntOrNull()?.takeIf { it in 1024..65535 }
+                if (a != null && b != null) { Node.prefs.atakInPort = a; Node.prefs.atakListenPort = b; AtakBridge.restart() }
+            }) { Text("Save") }
+        }
     }
 }
 

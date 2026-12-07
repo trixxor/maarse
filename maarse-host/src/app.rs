@@ -22,6 +22,8 @@ mod dht;
 mod guard;
 mod extra_links;
 mod filebox;
+mod aprs;
+mod satellite;
 mod clients;
 mod framing;
 mod lan_announce;
@@ -140,6 +142,8 @@ pub enum In {
         caps: crate::dht::Caps,
     },
     ObservationReport(Vec<u8>),
+    /// A packet from APRS (APRS-IS or a KISS TNC), for the APRS gateway.
+    Aprs(Box<maarse_hostrules::aprs::Packet>),
     /// The server dashboard's "Announce now": send a fresh announce on every link.
     AnnounceNow,
     /// A DHT node's capabilities (answer to `Req::Caps`).
@@ -298,6 +302,10 @@ pub struct Config {
     pub meshcore_worker: SocketAddr,
     /// MQTT bridge (`--mqtt`).
     pub mqtt: Option<mqtt::MqttConfig>,
+    /// APRS gateway (`--aprs-is`, `--aprs-kiss`).
+    pub aprs: Option<aprs::AprsConfig>,
+    /// Satellite link (`--satellite <driver>[:args]`).
+    pub satellite: Option<String>,
     /// Message history: number of days to keep (`None` = `--no-history`).
     pub history_days: Option<u32>,
     /// IP tunnel: create a TUN adapter (`--tun`), optionally with a path to wintun.dll.
@@ -506,6 +514,29 @@ Usage: maarse-host [options]
   --mqtt-prefix <topic> topic prefix (default: maarse)
   --mqtt-user <name>    user name for the broker
   --mqtt-pass <pass>    password for the broker
+  --aprs-is <host:port>
+                        APRS gateway: connect to an APRS-IS server (e.g.
+                        rotate.aprs2.net:14580). Positions the person shares go
+                        out as APRS objects, never a hidden one
+  --aprs-call <CALL[-SSID]>
+                        the amateur radio callsign the gateway uses
+  --aprs-passcode <N>   APRS-IS passcode for that callsign; without it the
+                        gateway only receives
+  --aprs-filter <filter>
+                        APRS-IS server filter for what is received (e.g. m/50)
+  --aprs-finest <precise|1km|10km>
+                        the finest position that may go out (default: 1km)
+  --aprs-channel <name>
+                        the Må:rse channel that APRS messages for the callsign
+                        go into; text in it that starts with '@CALL ' goes to
+                        that APRS station
+  --aprs-kiss           also use the attached KISS TNC (--kiss, --kiss-tcp) as
+                        an APRS port
+  --satellite <driver>[:args]
+                        satellite link: a slow, delayed link that is never
+                        backbone and carries only priority traffic. Drivers:
+                        sim:<key=value,...> (a test satellite), trillium (not
+                        available yet)
   --bulletin-key <hex>  trust signed bulletins from this identity (128 hex
                         digits, printed by the sender's host at start-up; can
                         be repeated). Joins the #bulletin channel, where only
@@ -733,6 +764,8 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         meshcore_gateway: None,
         meshcore_worker: SocketAddr::from(([127, 0, 0, 1], 5057)),
         mqtt: None,
+        aprs: None,
+        satellite: None,
         history_days: Some(90),
         tun: false,
         wintun: None,
@@ -745,6 +778,8 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
     };
     let mut mqtt_prefix = "maarse".to_string();
     let (mut mqtt_user, mut mqtt_pass) = (None, None);
+    let (mut aprs_is, mut aprs_call, mut aprs_pass, mut aprs_filter, mut aprs_channel) = (None, None, None, String::new(), None);
+    let (mut aprs_finest, mut aprs_kiss) = (maarse_core::appdata::Precision::Km1, false);
     let mut args = argv.into_iter();
     while let Some(a) = args.next() {
         // A value never starts with "--": "--peer --other" is a missing
@@ -924,6 +959,23 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
                 c.tun = true;
                 c.wintun = Some(val("--wintun")?);
             }
+            "--aprs-is" => aprs_is = Some(val("--aprs-is")?),
+            "--aprs-call" => aprs_call = Some(framing::Callsign::parse(&val("--aprs-call")?).map_err(|e| format!("--aprs-call: {e}"))?),
+            "--aprs-passcode" => {
+                aprs_pass = Some(val("--aprs-passcode")?.trim().parse::<u16>().map_err(|_| "--aprs-passcode: expected a number (0-32767)")?)
+            }
+            "--aprs-filter" => aprs_filter = val("--aprs-filter")?,
+            "--aprs-finest" => {
+                aprs_finest = match val("--aprs-finest")?.as_str() {
+                    "precise" => maarse_core::appdata::Precision::Precise,
+                    "1km" => maarse_core::appdata::Precision::Km1,
+                    "10km" => maarse_core::appdata::Precision::Km10,
+                    _ => return Err("--aprs-finest: expected precise, 1km or 10km".into()),
+                }
+            }
+            "--aprs-channel" => aprs_channel = Some(val("--aprs-channel")?),
+            "--aprs-kiss" => aprs_kiss = true,
+            "--satellite" => c.satellite = Some(val("--satellite")?),
             "--mqtt-prefix" => mqtt_prefix = val("--mqtt-prefix")?.trim_end_matches('/').to_string(),
             "--mqtt-user" => mqtt_user = Some(val("--mqtt-user")?),
             "--mqtt-pass" => mqtt_pass = Some(val("--mqtt-pass")?),
@@ -979,6 +1031,31 @@ pub fn parse_from(argv: Vec<String>) -> Result<Config, String> {
         m.pass = mqtt_pass;
     } else if mqtt_user.is_some() || mqtt_pass.is_some() {
         return Err("--mqtt-user/--mqtt-pass requires --mqtt".into());
+    }
+    if aprs_is.is_some() || aprs_kiss {
+        let call = aprs_call.ok_or("--aprs-is and --aprs-kiss need --aprs-call <CALL[-SSID]>")?;
+        if aprs_kiss && c.kiss.is_empty() && c.kiss_tcp.is_empty() {
+            return Err("--aprs-kiss needs a KISS TNC (--kiss or --kiss-tcp)".into());
+        }
+        if aprs_kiss {
+            c.kiss_opts.aprs = true;
+            // The Må:rse packets on the same TNC identify with the same callsign.
+            c.kiss_opts.callsign.get_or_insert_with(|| call.clone());
+        }
+        c.aprs = Some(aprs::AprsConfig {
+            is_addr: aprs_is,
+            call,
+            passcode: aprs_pass,
+            filter: aprs_filter,
+            finest: aprs_finest,
+            channel: aprs_channel.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()),
+            kiss: aprs_kiss,
+        });
+    } else if aprs_call.is_some() || aprs_pass.is_some() || aprs_channel.is_some() {
+        return Err("--aprs-call, --aprs-passcode and --aprs-channel need --aprs-is or --aprs-kiss".into());
+    }
+    if let Some(sp) = &c.satellite {
+        satellite::parse(sp)?;
     }
     if c.public_traffic && !c.public_map {
         return Err("--public-traffic requires --public-map".to_string());
@@ -1219,6 +1296,18 @@ pub fn run(cli: Vec<String>) {
             Ok(()) => settings::report(format!("  UDP:      {bind}, {} peer(s)", cfg.udp_peers.len()), false),
             Err(e) => settings::report(format!("  UDP:      could not bind {bind}: {e}"), true),
         }
+    }
+    if let Some(sp) = &cfg.satellite {
+        match satellite::spawn(sp, tx.clone()) {
+            Ok(()) => settings::report(format!("  Satellite: {sp} (slow link, never backbone, priority traffic only)"), false),
+            Err(e) => settings::report(format!("  Satellite: {e}"), true),
+        }
+    }
+    if let Some(a) = &cfg.aprs {
+        let ports = [a.is_addr.as_deref().map(|s| format!("APRS-IS {s}")), a.kiss.then(|| "KISS TNC".to_string())];
+        let ports: Vec<String> = ports.into_iter().flatten().collect();
+        let mode = if a.passcode.is_some() || a.kiss { "send and receive" } else { "receive only" };
+        settings::report(format!("  APRS:     {} as {} ({mode}, positions no finer than {})", ports.join(" + "), maarse_hostrules::aprs::call_text(&a.call), match a.finest { maarse_core::appdata::Precision::Precise => "exact", maarse_core::appdata::Precision::Km10 => "10 km", _ => "1 km" }), false);
     }
     if let Some(m) = &cfg.mqtt {
         settings::report(format!("  MQTT:     {} (topics under {}/)", m.addr, m.prefix), false);

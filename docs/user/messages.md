@@ -31,6 +31,19 @@ pictures and voice go as files (see [Files, pictures and voice](files.md)).
 Messages in a **channel** go to everyone in it, so nobody sends a receipt.
 There you only see *Sent to the channel*.
 
+### Areas in channels
+
+A channel can be kept to an **area**, for example North Jutland. Open the
+channel and tap the small button next to its name (it says *Everywhere* or the
+area). Choose who gets your messages: everywhere, your own area, Denmark or
+another area. Only repeaters in that area pass your messages on; you still
+receive messages from everywhere your radio hears.
+
+Messages from others show the area they were sent to in small grey text. When
+a channel has messages from more than one area, buttons above the messages let
+you show only one area (*All*, an area, *No area* or *Other area*). This works
+the same for MeshCore channels.
+
 If you send many messages quickly from a radio, it sends them one at a time,
 so the later ones can take a while to arrive. If it cannot keep any more, the
 message is marked *Error: The queue is full* (web client: *Not delivered: The

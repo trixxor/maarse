@@ -846,6 +846,19 @@ FNV-1a-32: offset 0x811c9dc5, prime 0x01000193
   never filtered.
 * Channel names may carry a region suffix: `name@region`. The channel key
   depends only on `name`; the region only tags the packets.
+* Joining a channel that is already joined with another suffix (or none)
+  replaces the stored name, and with it the area; the channel address stays the
+  same. The host saves the new name in `channels.txt`; the radio keeps channels
+  in RAM only (the app joins again on connect). Both answer `ChannelJoined`
+  with the new name.
+* A received channel packet reports its region to the app: `ChannelReceived`
+  (0x84) carries it as a 2-byte big endian field after `hops` (0 = none), and
+  the host history stores it per message and returns it in `HistoryItem`
+  (0xb0, section 9.3), so a reload shows the same area. Direct messages,
+  files and the history items of other kinds have region 0.
+* Test vectors for `region_id`: `maarse-core/tests/region_vectors.json`
+  (checked by `maarse-core/tests/region_vectors.rs`; the Kotlin and JS
+  implementations use the same file).
 
 ### 5.13 Trace route (`Probe`)
 
@@ -1848,7 +1861,7 @@ client queue is full, as before.
 | 0x81 | Info | addr (16) \| repeater (1) \| version (1) \| max_text (1) \| max_file (u32) \| [identity (64)] |
 | 0x82 | Sent | req (2) \| msg_id (u64) |
 | 0x83 | DirectReceived | from (16) \| hops (1) \| text |
-| 0x84 | ChannelReceived | channel (16) \| from (16) \| hops (1) \| text |
+| 0x84 | ChannelReceived | channel (16) \| from (16) \| hops (1) \| region (2, big endian, 0 = none) \| text |
 | 0x85 | Acked | msg_id (u64) |
 | 0x86 | RouteLearned | dest (16) \| hops (1) |
 | 0x87 | Heard | addr (16) \| hops (1) \| [identity (64)] |
@@ -1892,7 +1905,7 @@ client queue is full, as before.
 status (1) | kind (1) | event (1) | severity (1) | expires minutes (u16) |
 reference serial (u32) | area present (1) [| lat (i32) | lon (i32) |
 radius (u16, 100 m)].
-| 0xb0 | HistoryItem | host only, see `history.rs` |
+| 0xb0 | HistoryItem | host only, see `history.rs`: id (u64) \| unix (u32) \| flags (1) \| kind (1) \| state (1) \| hops (1) \| msg_id (u64) \| conv (16) \| from (16) \| region (2, big endian, 0 = none) \| content |
 | 0xb1 | HistoryEnd | host only |
 | 0xb2 | ReadMark | host only |
 | 0xb3 | HistoryInfo | host only |

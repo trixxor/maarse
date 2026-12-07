@@ -24,6 +24,8 @@ mod announce_freshness;
 mod reach;
 mod quiet;
 mod traffic;
+#[cfg(test)]
+mod satellite_aprs_tests;
 
 use crate::dht::{self, Contact, Record};
 use crate::filebox::{self, Boxed, FileBox, LORA_MAX_FILE, PathKind};
@@ -823,10 +825,14 @@ impl Node {
                 found: 0,
             },
             traffic: traffic::Traffic::default(),
-            ext: ext::Ext::load(
-                &cfg.data_dir,
-                cfg.mqtt.clone().map(|m| crate::mqtt::Mqtt::spawn(m, format!("maarse-{}", short(&addr)))),
-            ),
+            ext: {
+                let mut e = ext::Ext::load(
+                    &cfg.data_dir,
+                    cfg.mqtt.clone().map(|m| crate::mqtt::Mqtt::spawn(m, format!("maarse-{}", short(&addr)))),
+                );
+                e.aprs = cfg.aprs.clone().map(crate::aprs::Aprs::new);
+                e
+            },
             hist: hist::Hist::open(&cfg.data_dir, cfg.history_days),
             persons: person::Persons::load(&cfg.data_dir, &addr),
             mailkeys: mailkey::MailKeys::load(&cfg.data_dir),
@@ -938,6 +944,9 @@ impl Node {
     // ---------- main loop ----------
 
     pub fn run(mut self, rx: Receiver<In>, tx: Sender<In>) {
+        if let Some(a) = self.ext.aprs.as_mut() {
+            a.start(tx.clone());
+        }
         self.tx = Some(tx);
         self.schedule(Duration::from_secs(1), Timer::Announce);
         self.schedule(Duration::from_millis(500), Timer::Dht);
@@ -1008,6 +1017,7 @@ impl Node {
 
     fn handle(&mut self, msg: In) {
         match msg {
+            In::Aprs(p) => self.on_aprs(*p),
             In::LinkUp { id, name, tx } => {
                 self.log(format!("link up: {name}"));
                 self.link_up.insert(id, Instant::now());
@@ -1493,8 +1503,14 @@ impl Node {
             None
         };
         let mut open = None;
+        let (own, urgent) = (self.addr, bulletin::channel());
         for (id, (name, tx)) in &self.links {
             let mut skip = |why: &str| skipped.push((name.clone(), why.to_string()));
+            // A satellite link is very slow and costs money per message: only priority traffic crosses it.
+            if crate::satellite::is_satellite(name) && !maarse_hostrules::satlink::allowed(packet, &urgent, &own) {
+                skip("satellite: only acknowledgements, routed direct messages, alerts and our own announce cross it");
+                continue;
+            }
             if trunk_skip.contains(id) {
                 skip(if only == Only::Backbone { "trunk: internet links only" } else { "trunk: a backup link; only routed packets, alerts and needed searches cross it" });
                 continue;
@@ -1623,7 +1639,7 @@ impl Node {
                     "why": format!("sent after {delay_ms} ms (a flood waits for a time slot, so that neighbours that already sent it can cancel ours)"),
                 })),
                 Action::Transmit { .. } => None,
-                Action::Deliver { ptype, dest, hops, payload } => {
+                Action::Deliver { ptype, dest, hops, payload, .. } => {
                     Some(serde_json::json!({"action": "deliver", "ptype": format!("{ptype:?}"), "dest": crate::debug::hex(&dest.0), "hops": hops, "size": payload.len(), "link": self.link_name(self.rx_link)}))
                 }
                 // The ack event (node/traffic.rs) says more.
@@ -1702,7 +1718,8 @@ impl Node {
                     dest,
                     payload,
                     hops,
-                } => self.on_deliver(ptype, dest, &payload, hops),
+                    region,
+                } => self.on_deliver_in(ptype, dest, &payload, hops, region),
                 Action::RouteLearned { dest, hops } => {
                     self.broadcast(&Event::RouteLearned { dest, hops });
                     self.flush_mailbox(dest);
@@ -2116,7 +2133,13 @@ impl Node {
 
     // ---------- reception ----------
 
+    #[cfg(test)]
     fn on_deliver(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8) {
+        self.on_deliver_in(ptype, dest, payload, hops, 0);
+    }
+
+    /// `region`: the region the packet was sent to (0 = none).
+    fn on_deliver_in(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8, region: u16) {
         match ptype {
             PacketType::Announce if dest != self.addr => { self.on_announce(dest, payload, hops); }
             // Someone asks who we are: announce. Who another node is: answer
@@ -2175,11 +2198,13 @@ impl Node {
                             return;
                         }
                         self.mqtt_channel(&dest, &from, hops, &out[..n]);
+                        self.aprs_outbound(&dest, &out[..n]);
                         self.lookup_sender_name(from);
                         self.broadcast(&Event::ChannelReceived {
                             channel: dest,
                             from: peer,
                             hops,
+                            region,
                             text: text(&out[..n]),
                         });
                     }
@@ -3323,7 +3348,16 @@ impl Node {
         })
     }
 
+    /// True when the recipient was last heard over a satellite link.
+    fn via_satellite(&self, dest: &Address) -> bool {
+        self.heard_via.get(dest).and_then(|(l, _, _)| self.links.get(l)).is_some_and(|(n, _)| crate::satellite::is_satellite(n))
+    }
+
     fn file_limit(&self, dest: &Address) -> filebox::Limit {
+        // Files never cross a satellite link (see `satlink::allowed`).
+        if self.via_satellite(dest) {
+            return filebox::Limit { max_bytes: 0, via_lora: true, mailbox: false, est_airtime_s: 0 };
+        }
         // The host does not know the modem's radio settings; the EU default
         // (SF9, 125 kHz, 10 % duty cycle) is used to estimate the airtime.
         let radio = maarse_core::companion::RadioConfig::EU_DEFAULT;
@@ -4354,6 +4388,7 @@ impl Node {
                         }));
                         self.send_client(id, &Event::Sent { req, msg_id: 0 });
                         self.hist_sent(id, crate::history::KIND_CHANNEL, channel, 0, &msg);
+                        self.aprs_outbound(&channel, &msg);
                         self.apply(actions.into_iter().collect());
                     }
                     None => self.send_client(id, &err_ev(req, error_code::TOO_LARGE, "The message is too long")),
@@ -4375,7 +4410,9 @@ impl Node {
             Command::FileBegin { req, dest, size, mime, name } => {
                 let l = self.file_limit(&dest);
                 if size > l.max_bytes {
-                    let m = if l.via_lora && !l.mailbox {
+                    let m = if self.via_satellite(&dest) {
+                        "Files cannot be sent over a satellite link: only short priority messages cross it".to_string()
+                    } else if l.via_lora && !l.mailbox {
                         format!(
                             "The file is too large: the recipient is only reached over LoRa, where the limit is {} KB",
                             l.max_bytes / 1024
@@ -5416,6 +5453,8 @@ pub(super) mod file_interop_tests {
             meshcore_gateway: None,
             meshcore_worker: std::net::SocketAddr::from(([127, 0, 0, 1], 5057)),
             mqtt: None,
+            aprs: None,
+            satellite: None,
             history_days: None,
             tun: false,
             wintun: None,
@@ -5443,7 +5482,8 @@ pub(super) mod file_interop_tests {
             let node = Node::new(&c).unwrap();
             let on = node.pages_on();
             let markup = node.page_markup("index");
-            let state = super::pages::PAGES_STATE.load(std::sync::atomic::Ordering::Relaxed);
+            // The node's own value: the global PAGES_STATE is also written by nodes in tests running at the same time.
+            let state = node.pages_state_value();
             let _ = std::fs::remove_dir_all(&dir);
             (on, markup.contains("Hello"), state)
         };
@@ -6009,6 +6049,81 @@ mod filebox_node_tests {
         )));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(dir_b);
+    }
+}
+
+#[cfg(test)]
+mod channel_area_tests {
+    //! A channel's area (region): changed by joining again, shown on received messages.
+    use super::*;
+    use std::sync::mpsc::{Receiver, channel};
+
+    fn node(name: &str) -> (Node, Receiver<Vec<u8>>) {
+        let dir = std::env::temp_dir().join(format!("maarse-area-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut n = Node::new(&file_interop_tests::cfg(dir)).unwrap();
+        let (tx, rx) = channel();
+        n.clients.insert(1, tx);
+        (n, rx)
+    }
+
+    fn joined(rx: &Receiver<Vec<u8>>) -> Vec<(Address, String)> {
+        rx.try_iter()
+            .filter_map(|f| Event::decode(&f[2..]).ok())
+            .filter_map(|e| match e {
+                Event::ChannelJoined { channel, name } => Some((channel, String::from_utf8_lossy(&name).into_owned())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn joining_again_changes_the_area_and_saves_it() {
+        let (mut n, rx) = node("rejoin");
+        let join = |n: &mut Node, name: &str| n.command(1, Command::JoinChannel { name: text(name.as_bytes()) });
+        join(&mut n, "#test@nordjylland");
+        join(&mut n, "#test@midtjylland");
+        join(&mut n, "#test");
+        let got = joined(&rx);
+        assert_eq!(got.len(), 3);
+        assert!(got.iter().all(|(a, _)| *a == got[0].0), "the area must not change the channel address");
+        assert_eq!(got[0].1, "#test@nordjylland");
+        assert_eq!(got[1].1, "#test@midtjylland");
+        assert_eq!(got[2].1, "#test");
+        // One entry, now without area, and the file has the same single line.
+        assert_eq!(n.channels.values().filter(|(name, _)| name.starts_with("#test")).count(), 1);
+        let saved = fs::read_to_string(n.data_dir.join("channels.txt")).unwrap();
+        assert_eq!(saved.lines().filter(|l| l.starts_with("#test")).collect::<Vec<_>>(), ["#test"]);
+        join(&mut n, "#test@sjaelland");
+        let saved = fs::read_to_string(n.data_dir.join("channels.txt")).unwrap();
+        assert!(saved.lines().any(|l| l == "#test@sjaelland"), "{saved}");
+    }
+
+    #[test]
+    fn a_received_message_shows_and_keeps_its_area() {
+        // A received message makes the radios beep through the global device list, which the
+        // firmware update tests fill with fake radios: run one at a time with them.
+        let _one = crate::fwupdate::tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut n, rx) = node("recv");
+        n.hist = hist::Hist::open(&n.data_dir, Some(30));
+        n.command(1, Command::JoinChannel { name: text(b"#test") });
+        let (_, key) = normalize_channel("#test");
+        let ch = channel_address(&key);
+        let from = Address([9; 16]);
+        // No name lookup: it would send a command to every radio (shared state between tests).
+        n.name_lookups.insert(from, Instant::now());
+        let mut out = [0u8; 255];
+        let len = seal::seal_channel(&key, &from, [1; 8], b"hello", &mut out).unwrap();
+        n.on_deliver_in(PacketType::Channel, ch, &out[..len], 1, 0x1234);
+        let ev: Vec<Event> = rx.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()).collect();
+        assert!(
+            ev.iter().any(|e| matches!(e, Event::ChannelReceived { region: 0x1234, hops: 1, .. })),
+            "{ev:?}"
+        );
+        let h = n.hist.store.as_ref().expect("history is on");
+        let (items, _) = h.page(Some(ch), 0, 10);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].region, 0x1234);
     }
 }
 

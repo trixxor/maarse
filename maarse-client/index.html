@@ -526,6 +526,16 @@
   .conv .hov button:hover { color: var(--warn); background: var(--bg); }
   .tagmc { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 0 6px; background: var(--mc-soft); color: var(--mc); line-height: 17px; vertical-align: 1px; }
   .tagmc.k { text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .areachip { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12.5px; min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); cursor: pointer; white-space: nowrap; }
+  .areachip.mc { border-color: var(--mc); background: var(--mc-soft); color: var(--mc); }
+  .areafilter { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 0 10px; }
+  .areafilter button { font-size: 12.5px; min-height: 28px; padding: 2px 10px; border-radius: 999px; }
+  .areafilter button.on { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+  .areafilter.mc button.on { border-color: var(--mc); color: var(--mc); }
+  .msg .meta .area { color: var(--muted); }
+  .dlg .areaopt { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; }
+  .dlg .areaopt.on { border-color: var(--accent); }
+  .dlg.mc .areaopt.on { border-color: var(--mc); }
   .tagm { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 0 6px; background: var(--accent-soft); color: var(--accent); line-height: 17px; vertical-align: 1px; }
   .mc-linknote { font-size: 12px; color: var(--mc); padding: 2px 8px 6px; }
   .mc-linknote.busy { color: var(--muted); }
@@ -1476,7 +1486,7 @@ ol.words3 li { height: 1.5em; }
     <h3>New chat</h3>
     <div class="opt">
       <h4><svg class="i"><use href="#i-nodes"/></svg>Join or create a channel</h4>
-      <div class="row"><input id="join-name" placeholder="#channel or #channel@region" title="E.g. #hike@nordjylland: messages you send are kept within the region"><button id="btn-join" disabled>Join</button></div>
+      <div class="row"><input id="join-name" placeholder="#channel"><button id="btn-join" disabled>Join</button></div>
       <p class="hint" style="margin:0">Messages in open channels can appear on the public Denmark map.</p>
       <div class="row"><button id="btn-private-new" disabled>New private channel</button><button id="btn-private-join" disabled>Use invitation</button></div>
     </div>
@@ -1658,7 +1668,7 @@ function decodeEvent(f) {
                      identity: f.length >= 88 ? f.slice(24, 88) : null };
     case 0x82: return { type: "sent", req: f[1] | f[2] << 8, msgId: readU64(f, 3) };
     case 0x83: return { type: "direct", from: a(1), hops: f[17], text: txt(18) };
-    case 0x84: return { type: "channel", channel: a(1), from: a(17), hops: f[33], text: txt(34) };
+    case 0x84: return { type: "channel", channel: a(1), from: a(17), hops: f[33], region: f[34] << 8 | f[35], text: txt(36) };
     case 0x85: return { type: "acked", msgId: readU64(f, 1) };
     case 0x86: return { type: "route", dest: a(1), hops: f[17] };
     case 0x87: return { type: "heard", addr: a(1), hops: f[17], identity: f.length >= 82 ? f.slice(18, 82) : null };
@@ -1901,7 +1911,8 @@ class BleTransport {
 
 const state = {
   me: null, maxText: 148,
-  channels: new Map(),   // address -> name
+  channels: new Map(),   // address -> name (without the @area part)
+  chAreas: new Map(),    // address -> the channel's area name, when it has one
   contacts: new Map(),   // address -> { heard: bool }
   convs: new Map(),      // key "ch:<addr>" / "dm:<addr>" -> [messages]
   unread: new Map(),
@@ -2217,6 +2228,121 @@ function listRow({ glyph, title, sub, time, badge, mc, tag, active, onClick, ctx
 }
 const sectHead = (text, cls = "", extra = "") => el("div", { className: "sect " + cls }, text, extra ? el("small", { textContent: extra }) : "");
 
+// ---------- channel areas (scopes): who gets a channel's messages, and which area a received message was sent to ----------
+// One set of names for Må:rse and MeshCore; shown translated, any other name as typed.
+const AREA_NAMES = [["dk", "Denmark"], ["nordjylland", "North Jutland"], ["midtjylland", "Central Jutland"], ["syddanmark", "Southern Denmark"], ["sjaelland", "Zealand"], ["hovedstaden", "Capital Region"]];
+const areaLabel = name => { const hit = AREA_NAMES.find(a => a[0] === name); return hit ? t(hit[1]) : name; };
+// region-id:begin (tools/region_id_test.mjs runs this function against maarse-core/tests/region_vectors.json)
+function regionId(name) {
+  name = String(name).trim();
+  if (!name) return 0;
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode("maarse-region:" + name.toLowerCase())) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  const x = ((h >>> 16) ^ h) & 0xffff;
+  return x === 0 ? 1 : x;
+}
+// region-id:end
+// "hike@nordjylland" -> { base: "hike", area: "nordjylland" }
+function chSplit(name) {
+  const m = /^(.*?)@([A-Za-z0-9-]{1,24})$/.exec(String(name || ""));
+  return m ? { base: m[1], area: m[2].toLowerCase() } : { base: String(name || ""), area: "" };
+}
+// The area names a received Må:rse region ID can be matched against: the six, the person's channel areas, the node's regions.
+function knownAreas() {
+  const names = new Set(AREA_NAMES.map(a => a[0]));
+  for (const a of state.chAreas.values()) names.add(a);
+  for (const n of String(state.regions?.names || "").split(",")) if (n.trim()) names.add(n.trim().toLowerCase());
+  return names;
+}
+function areaOfId(id) { for (const n of knownAreas()) if (regionId(n) === id) return n; return null; }
+// An area key: "" no area, "?" an area we cannot name, else the name. Our own messages have none (null: not counted, never hidden).
+function msgAreaKey(m) { return m.mine ? null : !m.region ? "" : areaOfId(m.region) || "?"; }
+function mcMsgAreaKey(m) { return m.mine ? null : m.scope || ""; }
+const areaText = key => !key ? "" : key === "?" ? t("Other area") : areaLabel(key);
+// MeshCore: the area of a conversation (public, or a joined channel), from the newest answers.
+function mcScopeOf(o) {
+  const id = o.kind === "public" ? "public" : "channel-" + o.id;
+  const known = meshcoreAccess.scopes?.[id];
+  if (typeof known === "string") return known;
+  if (typeof o.scope === "string") return o.scope;
+  if (o.kind === "public" && typeof meshcoreAccess.publicScope === "string") return meshcoreAccess.publicScope;
+  if (o.kind === "channel" && meshcoreAccess.channel?.channel === o.id && typeof meshcoreAccess.channel.scope === "string") return meshcoreAccess.channel.scope;
+  return "";
+}
+// The chip in the channel header. `pick(area)` is called with "" for Everywhere.
+function areaChip(mcMode, current, pick) {
+  const b = el("button", { type: "button", className: "areachip" + (mcMode ? " mc" : ""), title: t("Who gets your messages?"), ariaLabel: t("Area") + ": " + (current ? areaLabel(current) : t("Everywhere")) });
+  b.append(t("Area") + ": ", el("b", { textContent: current ? areaLabel(current) : t("Everywhere"), translate: false }));
+  b.onclick = () => areaSheet(mcMode, current, pick);
+  return b;
+}
+function areaSheet(mcMode, current, pick) {
+  const sc = el("div", { className: "scrim", style: "z-index:90", role: "presentation" }), d = el("div", { className: "dlg" + (mcMode ? " mc" : ""), role: "dialog", "aria-modal": "true", "aria-label": t("Who gets your messages?") });
+  const close = () => { sc.remove(); document.removeEventListener("keydown", key, true); };
+  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", key, true);
+  sc.onclick = e => { if (e.target === sc) close(); };
+  const choose = area => { close(); if (area !== current) pick(area); };
+  const opt = (name, area) => { const b = el("button", { type: "button", className: "areaopt ghost" + (area === current ? " on" : "") }, el("span", { textContent: name, translate: false }), el("span", { textContent: area === current ? "✓" : "" })); b.onclick = () => choose(area); return b; };
+  const pos = wdHere(), mine = pos ? regionOfPlace(pos.lat, pos.lon) : null;
+  const list = [opt(t("Everywhere"), "")];
+  if (mine) list.push(opt(t("Your area: {0}", areaLabel(mine)), mine));
+  list.push(opt(areaLabel("dk"), "dk"));
+  const more = AREA_NAMES.slice(1).map(a => a[0]).filter(n => n !== mine);
+  const typed = el("input", { placeholder: t("Other area name"), ariaLabel: t("Other area name"), maxLength: 24 });
+  const err = el("p", { className: "hint", style: "margin:0;color:var(--bad, #c0392b)", textContent: "" });
+  const set = el("button", { type: "button", textContent: "Save", className: "primary" });
+  const submit = () => {
+    const v = typed.value.trim().toLowerCase().replace(/^#/, "");
+    if (!/^[a-z0-9-]{1,24}$/.test(v)) { err.textContent = t("Use up to 24 letters, digits or -."); return; }
+    choose(v);
+  };
+  set.onclick = submit;
+  typed.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); submit(); } };
+  const custom = current && !AREA_NAMES.some(a => a[0] === current) ? [opt(current, current)] : [];
+  const x = el("button", { textContent: "Close", type: "button" }); x.onclick = close;
+  d.append(el("h3", { textContent: t("Who gets your messages?") }), ...list,
+    el("h4", { textContent: t("More areas"), style: "margin:4px 0 0" }), ...more.map(n => opt(areaLabel(n), n)), ...custom,
+    el("div", { className: "row" }, typed, set), err,
+    el("p", { className: "hint", style: "margin:0", textContent: t("Only repeaters in this area pass your messages on. You still receive messages from everywhere your radio hears.") }),
+    el("div", { className: "row", style: "margin-top:4px" }, x));
+  sc.append(d); document.body.append(sc);
+  (mcMode ? d.querySelector(".areaopt") : d.querySelector(".areaopt")).focus();
+}
+// The filter above the open chat: only when the loaded messages carry at least two different areas. Kept per chat on this device.
+function areaFilterOf(chatKey, keys) {
+  const all = store.get("area-filter", {});
+  const pick = all[chatKey] || "all";
+  if (pick === "all") return "all";
+  const present = areaFilterSet(keys);
+  return present.has(pick) ? pick : "all";
+}
+function areaFilterSet(keys) {
+  const present = new Set();
+  for (const k of keys) { if (k === null || k === undefined) continue; present.add(k === "" ? "none" : k === "?" ? "other" : k); }
+  return present;
+}
+function areaMatches(pick, key) {
+  if (pick === "all" || key === null || key === undefined) return true;
+  return pick === "none" ? key === "" : pick === "other" ? key === "?" : key === pick;
+}
+function areaFilterBar(chatKey, keys, after) {
+  const present = areaFilterSet(keys);
+  if (present.size < 2) return null;
+  const pick = areaFilterOf(chatKey, keys);
+  const bar = el("div", { className: "areafilter" + (chatKey.startsWith("mc:") ? " mc" : ""), role: "group", ariaLabel: t("Area") });
+  const chip = (id, text) => {
+    const b = el("button", { type: "button", className: "ghost" + (pick === id ? " on" : ""), textContent: text, ariaPressed: String(pick === id) });
+    b.onclick = () => { const all = store.get("area-filter", {}); all[chatKey] = id; store.set("area-filter", all); (after || renderChat)(); };
+    return b;
+  };
+  bar.append(chip("all", t("All")));
+  for (const n of [...present].filter(n => n !== "none" && n !== "other").sort()) bar.append(chip(n, areaLabel(n)));
+  if (present.has("none")) bar.append(chip("none", t("No area")));
+  if (present.has("other")) bar.append(chip("other", t("Other area")));
+  return bar;
+}
+
 function openChat(key) {
   markTab("chats"); setView("chat"); state.active = key; state.unread.delete(key); mentioned.delete(key); histMarkRead(key); renderSide(); renderChat();
 }
@@ -2235,7 +2361,8 @@ function convRow(key, name, title) {
   const actions = [];
   if (u) actions.push(["i-check", "Mark as read", () => markChatRead(key)]);
   actions.push(["i-trash", "Delete this chat (Del)", () => askDeleteChat(key)]);
-  return listRow({ glyph: ch ? "#" : initialOf(name), title: name, sub: typeof lastLine === "function" ? lastLine(key) : "", time: last?.time || "",
+  const area = ch ? state.chAreas.get(key.slice(3)) : "";
+  return listRow({ glyph: ch ? "#" : initialOf(name), title: name + (area ? " · " + areaLabel(area) : ""), sub: typeof lastLine === "function" ? lastLine(key) : "", time: last?.time || "",
     badge: u ? (mentioned.has(key) ? "@ " : "") + u : "", active: state.active === key && state.view === "chat", titleAttr: title, onClick: () => openChat(key), ctx: "chat:" + key, actions });
 }
 
@@ -2347,7 +2474,12 @@ function renderChatInner() {
   const msgs = conv(key);
   let lastMine = -1; msgs.forEach((m, i) => { if (m.mine) lastMine = i; });
   let lastDay = "";
+  const areaKeys = kind === "ch" ? msgs.map(msgAreaKey) : [];
+  const areaBar = areaFilterBar(key, areaKeys);
+  if (areaBar) box.append(areaBar);
+  const areaPick = areaFilterOf(key, areaKeys);
   for (const [i, m] of msgs.entries()) {
+    if (kind === "ch" && !areaMatches(areaPick, areaKeys[i])) continue;
     if (m.ts) { const day = mcDayName(m.ts); if (day !== lastDay) { box.appendChild(el("div", { className: "day", textContent: day })); lastDay = day; } }
     const d = document.createElement("div");
     d.className = "msg" + (m.mine ? " mine" : "");
@@ -2393,6 +2525,7 @@ function renderChatInner() {
     }
     const meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = m.time;
+    { const at = kind === "ch" ? areaText(areaKeys[i]) : ""; if (at) meta.append(el("span", { className: "area", textContent: " · " + at })); }
     // Traffic shown (Settings > Traffic and debugging): your own messages get a Route button that opens their journey.
     if (trShown() && m.mine && (m.msgId || m.req !== undefined)) meta.append(el("button", { className: "sm tr-route", textContent: "Route", title: "Show how this message travelled", onclick: ev => { ev.stopPropagation(); trOpenMessage(m); } }));
     // A route chip under messages from others: how far they came.
@@ -2525,7 +2658,7 @@ function onEvent(ev) {
       log(`Node ${short(ev.addr)} (protocol v${ev.version}, max. ${ev.maxText} bytes per message)`);
       break;
     case "joined":
-      state.channels.set(ev.channel, ev.name);
+      { const parts = chSplit(ev.name); state.channels.set(ev.channel, parts.base); if (parts.area) state.chAreas.set(ev.channel, parts.area); else state.chAreas.delete(ev.channel); }
       if (!state.active) state.active = "ch:" + ev.channel;
       renderSide(); renderChat();
       break;
@@ -2565,7 +2698,7 @@ function onEvent(ev) {
       break;
     case "alert": alertOn(ev); break;
     case "channel":
-      addMessage("ch:" + ev.channel, { from: ev.from, text: ev.text, hops: ev.hops, time: now() });
+      addMessage("ch:" + ev.channel, { from: ev.from, text: ev.text, hops: ev.hops, region: ev.region, time: now() });
       if (mentionsMe(ev.text, state.myName)) notifyMention("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text);
       else { playIncoming("channel", "ch:" + ev.channel); pwaIncoming("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text); }
       break;
@@ -9246,6 +9379,10 @@ function renderChatTools() {
     b.onclick = () => setView("invite");
     box.append(el("span", { className: "hint", textContent: "Private channel" }), b);
   }
+  if (kind === "ch") box.prepend(areaChip(false, state.chAreas.get(addr) || "", area => {
+    const base = state.channels.get(addr);
+    if (base && transport) transport.send(Cmd.join("#" + String(base).replace(/^#/, "") + (area ? "@" + area : "")));
+  }));
 }
 
 // Returns true if the view is one of ours.
@@ -9506,6 +9643,19 @@ const HS_FIELDS = [
     ["--mqtt-user", "text", "User name", ""],
     ["--mqtt-pass", "password", "Password", "Stored unencrypted in the data folder."],
   ]],
+  ["APRS (amateur radio)", [
+    ["--aprs-call", "text", "Your call sign", "Your amateur radio call sign, for example OZ1ABC-7. APRS is for licensed radio amateurs."],
+    ["--aprs-is", "text", "APRS internet server", "host:port, for example rotate.aprs2.net:14580. Empty = APRS is off."],
+    ["--aprs-channel", "text", "Channel for APRS messages", "Messages sent to your call sign appear in this channel. Text you write in it that starts with @CALL goes out to that station."],
+    ["--aprs-passcode", "password", "Passcode", "Needed to send anything to APRS. Without it Må:rse only listens."],
+    ["--aprs-finest", "select", "Position detail", "How exactly a position may be shown on APRS. A position you hide in Må:rse is never sent.",
+      [["", "About 1 km (default)"], ["10km", "About 10 km (rougher)"], ["precise", "Exact (about 1 m)"]]],
+    ["--aprs-filter", "text", "What to listen for", "A server filter, for example m/50 for stations within 50 km. Empty = only messages to your call sign."],
+    ["--aprs-kiss", "bool", "Also use my radio TNC (KISS)", "Uses the KISS TNC set up under Connections (--kiss or --kiss-tcp) as an APRS radio port as well."],
+  ]],
+  ["Satellite link", [
+    ["--satellite", "text", "Satellite modem", "Leave empty if you have none. A satellite link is slow and costs money per message, so only urgent things cross it: alerts, direct messages and their acknowledgements. Files and channel chat never do."],
+  ]],
   ["Regions", [
     ["--region", "list", "Regions", "E.g. dk or nordjylland, one per line (at most 8)."],
     ["--strict-region", "bool", "Only messages without a region", "When no regions are selected."],
@@ -9757,7 +9907,7 @@ function mcRefresh() {
 // Redraws only what changed, so a message being typed is not lost.
 function mcRefreshUi() {
   renderMeshcoreList();
-  const sig = JSON.stringify([state.view, mc.open, mc.node, mcMessages(), meshcoreAccess.nodes, meshcoreAccess.scan, meshcoreAccess.repeater, mc.log.length, mc.loggedIn, mc.filter]);
+  const sig = JSON.stringify([state.view, mc.open, mc.node, mcMessages(), meshcoreAccess.nodes, meshcoreAccess.scan, meshcoreAccess.repeater, mc.log.length, mc.loggedIn, mc.filter, meshcoreAccess.scopes, meshcoreAccess.publicScope, store.get("area-filter", {})]);
   if (sig !== mc.sig) {
     mc.sig = sig;
     if (["meshcore", "mcnodes", "node"].includes(state.view)) renderChat();
@@ -9800,7 +9950,8 @@ const MC_KIND_LABEL = { public: "Channel", channel: "Channel", direct: "Contact"
 function mcRow(row) {
   const key = "mc:" + row.kind + ":" + row.id;
   const active = state.view === "meshcore" && mc.open && mc.open.kind === row.kind && mc.open.id === row.id;
-  return listRow({ glyph: row.kind === "direct" ? initialOf(row.title) : "#", title: row.title, sub: row.last ? (row.mine ? "You: " : "") + row.last : "No messages yet", time: mcListTime(row.time),
+  const scope = row.kind === "direct" ? "" : mcScopeOf(row);
+  return listRow({ glyph: row.kind === "direct" ? initialOf(row.title) : "#", title: row.title + (scope && scope !== "?" ? " · " + areaLabel(scope) : ""), sub: row.last ? (row.mine ? "You: " : "") + row.last : "No messages yet", time: mcListTime(row.time),
     badge: row.unread ? (mentioned.has(key) ? "@ " : "") + row.unread : "", mc: true, tag: MC_KIND_LABEL[row.kind] || "Chat", active, ctx: key,
     onClick: () => { markTab("chats"); setView("meshcore"); mcOpenConversation(row); } });
 }
@@ -9858,7 +10009,7 @@ function renderMeshcoreChats(box) {
     const radio = meshcoreAccess.radio || { hashSize: 1, scope: "" };
     const hashSize = el("select", { ariaLabel: "Path hash size" },
       ...[1, 2, 3].map(n => el("option", { value: String(n), textContent: n + (n === 1 ? " byte (default)" : " bytes"), selected: n === radio.hashSize })));
-    const scope = el("input", { placeholder: "Regions, comma separated, e.g. dk, dk-nordjylland (empty: no scope)", ariaLabel: "Region scope", value: radio.scope });
+    const scope = el("input", { placeholder: "Regions, comma separated, e.g. dk, dk-nordjylland (empty: no scope)", ariaLabel: "Default area for new channels and adverts", value: radio.scope });
     const saveRadio = el("button", { type: "button", textContent: "Save sending settings" });
     saveRadio.onclick = () => {
       const region = scope.value.split(",").map(r => r.trim().replace(/^#/, "")).filter(Boolean).join(",");
@@ -9876,7 +10027,7 @@ function renderMeshcoreChats(box) {
       renderChat();
     };
     panel.append(el("h3", { textContent: "Sending settings" }),
-      el("div", { className: "row" }, hashSize), el("div", { className: "row" }, scope, saveRadio),
+      el("div", { className: "row" }, hashSize), el("label", { className: "hint", textContent: "Default area for new channels and adverts" }), el("div", { className: "row" }, scope, saveRadio),
       el("p", { className: "hint", textContent: "Path hash size is how many bytes each repeater adds to a message's path; 2 or 3 bytes need repeaters that support it. A region scope makes only repeaters with that region pass your messages on. With several regions, each message is sent once per region." }));
     if (meshcoreAccess.note) panel.append(el("p", { role: "status", textContent: meshcoreAccess.note }));
     return;
@@ -9893,8 +10044,17 @@ function renderMeshcoreChats(box) {
     star.onclick = () => mcAsk("favorite:" + node.key + ":" + (node.favorite ? 0 : 1), () => mcAsk("nodes"));
     $("chat-tools").append(star);
   }
+  if (o.kind !== "direct") $("chat-tools").prepend(areaChip(true, mcScopeOf(o), area => {
+    const conv = o.kind === "public" ? "public" : "channel-" + o.id;
+    mcAsk("set-scope:" + conv + ":" + hex(enc.encode(area)), () => mcAsk(mcHistoryPayload(o), () => mcAsk("overview")));
+  }));
   const list = el("div", { className: "mc-list" });
-  const messages = mcMessages();
+  const allMessages = mcMessages();
+  const mcKeys = o.kind === "direct" ? [] : allMessages.map(mcMsgAreaKey), mcKey = "mc:" + o.kind + ":" + o.id;
+  const mcBar = areaFilterBar(mcKey, mcKeys, () => { mc.sig = ""; renderChat(); });
+  if (mcBar) list.append(mcBar);
+  const mcPick = areaFilterOf(mcKey, mcKeys);
+  const messages = o.kind === "direct" ? allMessages : allMessages.filter(m => areaMatches(mcPick, mcMsgAreaKey(m)));
   if (!messages.length) list.append(el("p", { className: "hint", textContent: "No messages yet. Say hello." }));
   messages.forEach((m, i) => {
     if (m.timestamp && (i === 0 || mcDayName(messages[i - 1].timestamp) !== mcDayName(m.timestamp))) list.append(el("div", { className: "day", textContent: mcDayName(m.timestamp) }));
@@ -9911,7 +10071,9 @@ function renderMeshcoreChats(box) {
       bub.append(el("div", { className: "from" }, who));
     }
     const t = el("div"); linkify(body, t); t.setAttribute("translate", "no");
-    bub.append(t, el("div", { className: "meta" + (meta.ok ? " ok" : ""), textContent: meta.text }));
+    const metaEl = el("div", { className: "meta" + (meta.ok ? " ok" : ""), textContent: meta.text });
+    { const at = o.kind === "direct" ? "" : areaText(mcMsgAreaKey(m)); if (at) metaEl.append(el("span", { className: "area", textContent: " · " + at })); }
+    bub.append(t, metaEl);
     list.append(bub);
   });
   const max = o.kind === "direct" ? 60 : 90;
@@ -10585,6 +10747,7 @@ function connectMeshcoreAccess(value, operation, payload = "", background = fals
           seq: data.repeaterSeq !== undefined ? data.repeaterSeq : (before.seq || 0), kind: data.repeaterKind ?? before.kind ?? "", data: data.repeaterData ?? before.data ?? "", error: data.error || "" };
       }
       if (data.radio) meshcoreAccess.radio = data.radio;
+      if (data.scopes && typeof data.scopes === "object") meshcoreAccess.scopes = data.scopes;
       if (Array.isArray(data.contacts)) meshcoreAccess.contacts = data.contacts;
       if (Array.isArray(data.conversations)) meshcoreAccess.conversations = data.conversations;
       if (Array.isArray(data.nodes)) { meshcoreAccess.nodes = mcResolveNames(data.nodes); meshcoreAccess.scanning = !!data.scanning; }
@@ -10599,7 +10762,7 @@ function connectMeshcoreAccess(value, operation, payload = "", background = fals
         const previous = meshcoreAccess.direct?.contact === data.contact ? meshcoreAccess.direct : {};
         meshcoreAccess.direct = { ...previous, ...data };
       } else {
-        if (Array.isArray(data.messages)) meshcoreAccess.messages = data.messages;
+        if (Array.isArray(data.messages)) { meshcoreAccess.messages = data.messages; if (typeof data.scope === "string") meshcoreAccess.publicScope = data.scope; }
         if (Number.isSafeInteger(data.unread)) meshcoreAccess.unread = data.unread;
         if (Number.isSafeInteger(data.lastId)) meshcoreAccess.lastId = data.lastId;
       }
@@ -10992,7 +11155,26 @@ function renderApprovedDevices(w) {
 // setting has one home: Regions are set on the Radio page (SetRegions) and are
 // not shown here; the serial port of the LoRa radio sits with the radios.
 const HS_PART = { "VPN / IP tunnel": "connections", "Routing role": "connections", "Backbone (TCP)": "connections",
-  "MQTT / Home Assistant": "connections", "LoRa radio (serial)": "radio", "Storage and mailbox": "computer", "Web client": "computer" };
+  "MQTT / Home Assistant": "connections", "APRS (amateur radio)": "connections", "Satellite link": "connections", "LoRa radio (serial)": "radio", "Storage and mailbox": "computer", "Web client": "computer" };
+// Settings that sit behind "More" (technical), and the technical text of a group.
+const HS_MORE = new Set(["--aprs-passcode", "--aprs-finest", "--aprs-filter", "--aprs-kiss"]);
+const HS_DETAILS = {
+  "APRS (amateur radio)": "APRS-IS is the internet network of amateur radio position and message reports. Each Må:rse node that shares a position becomes an APRS object under your call sign (name M plus the first 8 characters of its address), at most once every 10 minutes. Messages to your call sign go into the channel above and are acknowledged on APRS. Text is limited to 67 ASCII characters per APRS message. With a KISS TNC the packets are AX.25 UI frames to APZMRS.",
+  "Satellite link": "Driver and options, as driver:key=value,... . Available: sim (a test satellite between two hosts: one host has role=ground,listen=host:port, the other role=device,connect=host:port; other keys period, length, offset, latency, loss, seed, budget as messages/seconds, up, down). trillium is reserved for the Trillium modem and gives an error until its driver exists. The link is never a backbone link.",
+};
+// One plain sentence about a gateway: what it is doing now (from the host's status).
+function hsGatewayStatus(title, s) {
+  if (s === undefined) return "";
+  if (s === null) return title === "Satellite link" ? "Not in use." : "APRS is off.";
+  if (title === "Satellite link") {
+    const pass = s.pass_open === null ? "" : s.pass_open ? " A satellite is in view now." : " No satellite in view; messages wait for the next pass.";
+    return (s.connected ? "Connected." : "Not connected.") + pass + ` Waiting: ${s.queued}. Sent: ${s.sent}. Received: ${s.received}.` + (s.dropped ? ` Dropped (queue full): ${s.dropped}.` : "");
+  }
+  const last = s.last_report_unix ? new Date(s.last_report_unix * 1000).toLocaleString() : "none yet";
+  return (s.connected ? "Connected to the APRS server." : "Not connected to the APRS server.") +
+    ` Positions sent: ${s.reports_out}` + (s.hidden ? ` (${s.hidden} kept back: too exact for your setting)` : "") +
+    `. Last position: ${last}. Messages in: ${s.messages_in}, out: ${s.messages_out}.`;
+}
 function renderSettings(box, part = "connections") {
   const titles = { connections: ["Connections", "Everything that is not the radio. Stored in settings.txt; the host restarts on save"],
     computer: ["This computer", "Storage, mailbox and web access. Stored in settings.txt; the host restarts on save"],
@@ -11013,7 +11195,10 @@ function renderSettings(box, part = "connections") {
   for (const [title, fields] of HS_FIELDS) {
     if ((HS_PART[title] || "hidden") !== part) continue;
     wrap.append(el("h3", { textContent: title }));
+    const status = hsGatewayStatus(title, title === "Satellite link" ? d.satellite : title.startsWith("APRS") ? d.aprs : undefined);
+    if (status) wrap.append(el("p", { className: "hint", textContent: status }));
     const f = el("div", { className: "form" });
+    const fm = el("div", { className: "form" });
     for (const [flag, kind, label, hint, choices] of fields) {
       const cur = vals.get(flag) || [];
       let inp;
@@ -11033,11 +11218,18 @@ function renderSettings(box, part = "connections") {
       const lab = el("label", { textContent: label + (cliFlags.has(flag) ? " *" : ""), title: hint });
       const def = hint.match(/Standard ([^ .,]+(?:\.[0-9]+)*(?::[0-9]+)?)/);
       if (def && "placeholder" in inp) inp.placeholder = def[1];
-      f.append(lab, inp);
-      if (hint) { const h = el("div", { className: "hint", textContent: hint }); h.style.cssText = "grid-column:2;margin:-6px 0 4px"; f.append(h); }
+      const to = HS_MORE.has(flag) ? fm : f;
+      to.append(lab, inp);
+      if (hint) { const h = el("div", { className: "hint", textContent: hint }); h.style.cssText = "grid-column:2;margin:-6px 0 4px"; to.append(h); }
       inputs.push([flag, kind, inp]);
     }
     wrap.append(f);
+    if (fm.children.length || HS_DETAILS[title]) {
+      const more = el("details", {}, el("summary", { textContent: "More" }));
+      if (HS_DETAILS[title]) more.append(el("p", { className: "hint", textContent: HS_DETAILS[title] }));
+      more.append(fm);
+      wrap.append(more);
+    }
   }
   // Other options (raw lines) are advanced: shown under This computer only.
   const extra = el("textarea", { rows: 3, value: other.join("\n"), spellcheck: false, placeholder: "One command-line option per line" });
@@ -11826,7 +12018,7 @@ function histDecode(f, t) {
   const a = o => hex(f.slice(o, o + 16));
   switch (t) {
     case 0xb0: return { type: "historyItem", id: readU64(f, 1), ts: rd32(f, 9), outgoing: !!(f[13] & 1), live: !!(f[13] & 2),
-      kind: f[14], st: f[15], hops: f[16], msgId: readU64(f, 17), conv: a(25), from: a(41), content: f.slice(57) };
+      kind: f[14], st: f[15], hops: f[16], msgId: readU64(f, 17), conv: a(25), from: a(41), region: f[57] << 8 | f[58], content: f.slice(59) };
     case 0xb1: return { type: "historyEnd", req: f[1] | f[2] << 8, conv: a(3), count: f[19], more: !!f[20], oldest: readU64(f, 21) };
     case 0xb2: return { type: "readMark", conv: a(1), upTo: readU64(f, 17), unread: f[25] | f[26] << 8 };
     case 0xb3: return { type: "historyInfo", days: f[2] | f[3] << 8, count: rd32(f, 4) };
@@ -11854,7 +12046,7 @@ function histMsg(ev) {
     m.text = `📎 ${name} (${Math.ceil(size / 1024)} KB${mime ? ", " + mime : ""}) – the file is not stored in the history`;
   } else m.text = dec.decode(ev.content);
   if (ev.outgoing) { m.status = HIST_STATUS[ev.st] || "sent"; if (ev.msgId !== "0") { m.msgId = ev.msgId; state.byMsgId.set(ev.msgId, m); } }
-  else m.hops = ev.hops;
+  else { m.hops = ev.hops; m.region = ev.region; }
   return m;
 }
 // Inserts by id (oldest first) and skips duplicates.
@@ -12805,6 +12997,28 @@ async function knownRefresh() {
   } catch (e) { /* no internet: the nodes we hear ourselves are still shown */ }
   KNOWN.busy = false;
 }
+// ----- APRS stations heard by this host's gateway (read only; nothing is sent because of this layer) -----
+// The same layer, colour and wording are in the Android app (Map.kt). Host: GET /api/aprs/stations.
+var APRS = { list: [], gw: false, at: 0, busy: false, timer: null };
+const aprsOn = () => snHasHost() && store.get("map-aprs", APRS.gw);   // off by default unless the gateway is on
+const aprsVia = v => v === "vhf" ? "Heard over amateur radio" : "Heard on the APRS internet";
+const aprsAge = s => s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago";
+async function aprsLoad() {
+  if (!snHasHost() || APRS.busy) return;
+  APRS.busy = true;
+  try {
+    const st = await snApi("GET", "/api/settings");
+    APRS.gw = st.aprs != null;
+    APRS.list = APRS.gw || store.get("map-aprs", false) ? ((await snApi("GET", "/api/aprs/stations")).stations || []) : [];
+    APRS.at = Date.now();
+  } catch { APRS.list = []; }
+  APRS.busy = false;
+  if (state.view === "map") { paintMap(); paintMapChips(); paintMapCard(); }
+}
+function aprsPoints() {
+  if (!aprsOn()) return [];
+  return APRS.list.map(a => Object.assign({ id: "aprs:" + a.call, name: a.call, a }, kmOf(a.lat, a.lon, 56), { lat: a.lat, lon: a.lon }));
+}
 function mapPoints() {
   devGpsApply();
   const pts = [];
@@ -12846,6 +13060,8 @@ function renderMap(box) {
   const wrap = MAPG.wrap;
   if (snHasHost() && !SN.list) snLoad().then(() => { if (state.view === "map") paintMap(); });
   mapStatusLoad();
+  aprsLoad();
+  if (!APRS.timer) APRS.timer = setInterval(() => { if (state.view === "map") aprsLoad(); }, 30000);
   if (!MAPG.gl && (!MAPV.fitted || state.mapRefit || (MAPV.nfit === 0 && mapPoints().length))) { requestAnimationFrame(() => { mapFit(wrap); state.mapRefit = false; paintMap(); }); }
   const pt = state.mapSel && mapPoints().find(p => p.id === state.mapSel);
   if (pt) { MAPV.cx = pt.x; MAPV.cy = pt.y; MAPV.s = Math.max(MAPV.s, 4); MAPV.fitted = true; }
@@ -12869,7 +13085,7 @@ function mapBuild() {
   const file = dbtn("Use without internet", mapOpenPanel, "", "Download the map of Denmark to use it without internet, or remove it"); file.id = "mfilebtn"; file.hidden = true;
   const tool = el("div", { className: "mtool" }, el("span", { className: "sc", id: "mapscale" }), fit, file);
   const legend = el("div", { className: "legend" });
-  legend.innerHTML = '<span><i></i>Person</span><span><i class="sq"></i>Repeater</span><span><i class="nd"></i>Node</span><span><i class="sn"></i>Sensor</span><span><i style="background:none;border:2px solid var(--accent)"></i>You</span>';
+  legend.innerHTML = '<span><i></i>Person</span><span><i class="sq"></i>Repeater</span><span><i class="nd"></i>Node</span><span><i class="sn"></i>Sensor</span><span><i style="background:none;border:2px solid var(--accent)"></i>You</span><span id="lg-aprs" hidden><i class="dia" style="background:#7c3aed"></i>APRS station</span>';
   wrap.append(mgl, mapc, tool, list, el("div", { id: "mcardslot" }), zoom, legend, el("div", { id: "mpromptslot" }), el("div", { id: "mpanelslot" }));
   MAPG.wrap = wrap;
   let drag = null;
@@ -12918,7 +13134,14 @@ function paintMap() {
     const lab = esc(p.kind === "Me" ? t(p.name) : p.name.replace(/^~/, "").slice(0, 16));
     s += `<g data-pt="${p.id}" style="cursor:pointer">${shape}${sel ? `<circle cx="${X}" cy="${Y}" r="13" class="ring"/>` : ""}<text x="${X + 10}" y="${Y + 4}" class="lb">${lab}</text></g>`;
   }
+  for (const p of aprsPoints()) {
+    const X = (p.x - MAPV.cx) * S + W / 2, Y = (p.y - MAPV.cy) * S + H / 2;
+    if (X < -40 || X > W + 40 || Y < -40 || Y > H + 40) continue;
+    const r = state.aprsSel === p.name ? 8 : 6;
+    s += `<g data-ap="${esc(p.name)}" style="cursor:pointer"><polygon points="${X},${Y - r - 2} ${X + r + 2},${Y} ${X},${Y + r + 2} ${X - r - 2},${Y}" fill="#7c3aed" stroke="#fff" stroke-width="2"/><text x="${X + 11}" y="${Y + 4}" class="lb">${esc(p.name)}</text></g>`;
+  }
   c.innerHTML = s + "</svg>";
+  for (const g2 of c.querySelectorAll("[data-ap]")) g2.onclick = () => { state.aprsSel = g2.dataset.ap; state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); };
   for (const g2 of c.querySelectorAll("[data-pt]")) { g2.onclick = () => { state.mapSel = g2.dataset.pt; paintMap(); paintMapList(); paintMapCard(); }; g2.ondblclick = () => { const id = g2.dataset.pt; if (id !== "me") messageNode({ net: "m", id, name: label(id) }); }; }
   const sc = $("mapscale"); if (sc) sc.textContent = "Offline grid · 1 square ≈ " + step + " km";
 }
@@ -12940,6 +13163,13 @@ function paintMapList() {
 function paintMapCard() {
   const slot = $("mcardslot"); if (!slot) return;
   slot.replaceChildren();
+  const ap = state.aprsSel && !state.mapSel && aprsPoints().find(x => x.name === state.aprsSel);
+  if (ap) {
+    const a = ap.a, x = el("button", { className: "ghost icon", title: "Close", type: "button" }); x.innerHTML = '<svg class="i"><use href="#i-x"/></svg>'; x.onclick = () => { state.aprsSel = null; paintMap(); paintMapCard(); };
+    slot.append(el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px;background:#7c3aed;color:#fff", textContent: "A" }),
+      el("div", { className: "grow" }, el("b", { textContent: a.call, translate: false }), el("div", { className: "muted", style: "font-size:12.5px", textContent: "APRS station · " + aprsVia(a.via) + " · " + aprsAge(a.age_s + Math.round((Date.now() - APRS.at) / 1000)) }), a.comment ? el("div", { style: "font-size:13px", textContent: a.comment, translate: false }) : ""), x)));
+    return;
+  }
   const p = state.mapSel && mapPoints().find(x => x.id === state.mapSel);
   if (!p) return;
   const card = el("div", { className: "mcard" }, el("div", { style: "display:flex;gap:10px;align-items:center" }, el("span", { className: "av", style: "width:38px;height:38px", textContent: initialOf(p.kind === "Me" ? t("You") : p.name) }),
@@ -12981,11 +13211,17 @@ function mapShown(p) {
   return f === "all" || c === f || c === "me";
 }
 function paintMapChips() {
+  const lg = $("lg-aprs"); if (lg) lg.hidden = !aprsOn();
   const box = $("mchips"); if (!box) return;
   box.replaceChildren();
   for (const [k, text] of MAP_CHIPS) {
     const b = el("button", { type: "button", textContent: text, className: (state.mapFilter || "all") === k ? "on" : "", ariaPressed: String((state.mapFilter || "all") === k) });
     b.onclick = () => { state.mapFilter = k; paintMapList(); paintMap(); };
+    box.append(b);
+  }
+  if (snHasHost()) {
+    const on = aprsOn(), b = el("button", { type: "button", title: "Amateur radio stations heard by the APRS gateway. Only shown here, nothing is sent.", textContent: "APRS stations", className: on ? "on" : "", ariaPressed: String(on) });
+    b.onclick = () => { store.set("map-aprs", !aprsOn()); if (aprsOn() && !APRS.list.length) aprsLoad(); else state.aprsSel = aprsOn() ? state.aprsSel : null; paintMapChips(); paintMap(); paintMapCard(); };
     box.append(b);
   }
 }
@@ -13091,6 +13327,15 @@ function mapFeatures() {
   }
   return { type: "FeatureCollection", features: feats };
 }
+function mapDiamond() {
+  const c = document.createElement("canvas"); c.width = c.height = 40; const g = c.getContext("2d");
+  g.beginPath(); g.moveTo(20, 4); g.lineTo(36, 20); g.lineTo(20, 36); g.lineTo(4, 20); g.closePath();
+  g.fillStyle = "#7c3aed"; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.stroke();
+  return g.getImageData(0, 0, 40, 40);
+}
+function aprsFeatures() {
+  return { type: "FeatureCollection", features: aprsPoints().map(p => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] }, properties: { call: p.name, sel: state.aprsSel === p.name ? 1 : 0 } })) };
+}
 function mapAddOverlay(map) {
   const accent = cssVar("--accent"), panel = cssVar("--panel"), ink = cssVar("--ink"), bg = cssVar("--bg");
   const add = (n, img) => { if (!map.hasImage(n)) map.addImage(n, img, { pixelRatio: 2 }); };
@@ -13108,13 +13353,22 @@ function mapAddOverlay(map) {
   map.addLayer({ id: "n-sel", type: "circle", source: "nodes", filter: ["==", ["get", "sel"], 1], paint: { "circle-radius": 14, "circle-color": accent, "circle-opacity": 0, "circle-stroke-color": accent, "circle-stroke-width": 2 } });
   map.addLayer({ id: "n-lab", type: "symbol", source: "nodes", layout: { "text-field": ["get", "lab"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-anchor": "left", "text-offset": [1.1, 0], "text-optional": true },
     paint: { "text-color": ink, "text-halo-color": bg, "text-halo-width": 1.6 } });
+  if (!map.hasImage("dm-aprs")) map.addImage("dm-aprs", mapDiamond(), { pixelRatio: 2 });
+  map.addSource("aprs", { type: "geojson", data: aprsFeatures() });
+  map.addLayer({ id: "aprs-d", type: "symbol", source: "aprs", layout: { "icon-image": "dm-aprs", "icon-size": ["case", ["==", ["get", "sel"], 1], 1.3, 1], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  map.addLayer({ id: "aprs-lab", type: "symbol", source: "aprs", minzoom: 8, layout: { "text-field": ["get", "call"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-anchor": "left", "text-offset": [1, 0], "text-optional": true },
+    paint: { "text-color": ink, "text-halo-color": bg, "text-halo-width": 1.6 } });
   if (!MAPG.bound) {
     MAPG.bound = true;
     const hit = ["n-dot", "n-sq", "n-flag", "n-ring-me"];
     map.on("click", e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ["aprs-d"].filter(l => map.getLayer(l)) })[0];
+      if (f) { state.aprsSel = f.properties.call; state.mapSel = null; paintMap(); paintMapList(); paintMapCard(); }
+    });
+    map.on("click", e => {
       const f = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) })[0];
       if (!f) return;
-      state.mapSel = f.properties.id; paintMap(); paintMapList(); paintMapCard();
+      state.aprsSel = null; state.mapSel = f.properties.id; paintMap(); paintMapList(); paintMapCard();
     });
     map.on("dblclick", e => {
       const f = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) })[0];
@@ -13122,12 +13376,14 @@ function mapAddOverlay(map) {
       e.preventDefault();
       const id = f.properties.id; if (id !== "me") messageNode({ net: "m", id, name: label(id) });
     });
-    map.on("mousemove", e => { map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: hit.filter(l => map.getLayer(l)) }).length ? "pointer" : ""; });
+    map.on("mousemove", e => { map.getCanvas().style.cursor = map.queryRenderedFeatures(e.point, { layers: hit.concat(["aprs-d"]).filter(l => map.getLayer(l)) }).length ? "pointer" : ""; });
   }
 }
 function mapGlUpdate() {
   const map = MAPG.map, src = map && map.getSource && map.getSource("nodes");
   if (src) src.setData(mapFeatures());
+  const as = map && map.getSource && map.getSource("aprs");
+  if (as) as.setData(aprsFeatures());
   const sc = $("mapscale"); if (sc) sc.textContent = "";
 }
 

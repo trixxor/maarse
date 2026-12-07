@@ -26,6 +26,8 @@ pub(super) struct Ext {
     pub(super) forced: HashMap<Address, (super::Only, std::time::Instant)>,
     pub(super) sharing: Sharing,
     pub(super) mqtt: Option<Mqtt>,
+    /// The APRS gateway (`--aprs-is`, `--aprs-kiss`).
+    pub(super) aprs: Option<crate::aprs::Aprs>,
     /// Our display name (empty = none), stored in `name.txt`.
     pub(super) name: String,
     /// Display names heard in others' announces. Shown only; not proven.
@@ -69,7 +71,7 @@ impl Ext {
         let name = appdata::clean_name(super::datafiles::read_text(data_dir, "name.txt").as_bytes())
             .map(|n| String::from_utf8_lossy(&n).into_owned())
             .unwrap_or_default();
-        Ext { traces: HashMap::new(), forced: HashMap::new(), sharing, mqtt, name, names: HashMap::new(), kinds: HashMap::new(), site: load_site(data_dir) }
+        Ext { traces: HashMap::new(), forced: HashMap::new(), sharing, mqtt, aprs: None, name, names: HashMap::new(), kinds: HashMap::new(), site: load_site(data_dir) }
     }
 }
 
@@ -291,6 +293,43 @@ impl Node {
                 m.position(&from, hops, p);
             }
         }
+        if let (Some(g), Some(p)) = (self.ext.aprs.as_mut(), &a.position) {
+            let name = a.name.as_ref().map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
+            g.position(self.start.elapsed().as_millis() as u64, &crate::mqtt::hex(&from), &name, p);
+        }
+    }
+
+    /// The channel the APRS gateway serves, if `channel` is it.
+    fn is_aprs_channel(&self, channel: &Address) -> bool {
+        let Some(want) = self.ext.aprs.as_ref().and_then(|a| a.channel_name()) else { return false };
+        self.channels.get(channel).is_some_and(|(n, _)| n.trim_start_matches('#').eq_ignore_ascii_case(want.trim_start_matches('#')))
+    }
+
+    /// Text in the APRS channel that starts with `@CALL ` goes on to that APRS station.
+    pub(super) fn aprs_outbound(&mut self, channel: &Address, text: &[u8]) {
+        if self.is_aprs_channel(channel)
+            && let Some(a) = self.ext.aprs.as_mut()
+        {
+            a.outbound(&String::from_utf8_lossy(text));
+        }
+    }
+
+    /// A packet from APRS: a message for the gateway's callsign goes into the APRS channel.
+    pub(super) fn on_aprs(&mut self, pkt: maarse_hostrules::aprs::Packet) {
+        let Some(a) = self.ext.aprs.as_mut() else { return };
+        // Position packets only feed the map layer; nothing is sent because of them.
+        crate::aprs::note_station(&pkt);
+        let Some((from, msg)) = a.inbound(&pkt) else { return };
+        let Some(want) = a.channel_name().map(str::to_string) else {
+            return self.log(format!("APRS message from {from} dropped: no APRS channel is set"));
+        };
+        let found = self.channels.iter().find(|(_, (n, _))| n.trim_start_matches('#').eq_ignore_ascii_case(want.trim_start_matches('#'))).map(|(a, _)| *a);
+        let Some(channel) = found else {
+            return self.log(format!("APRS message from {from} dropped: this node is not in the channel {want}"));
+        };
+        self.log(format!("APRS message from {from} into {want}"));
+        let shown = format!("[APRS {from}] {msg}");
+        self.command(0, Command::SendChannel { req: 0, channel, text: text(shown.as_bytes()) });
     }
 
     pub(super) fn mqtt_channel(&self, channel: &Address, from: &Address, hops: u8, text: &[u8]) {

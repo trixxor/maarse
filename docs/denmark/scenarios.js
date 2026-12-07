@@ -551,7 +551,157 @@
     build: (land, towns, seed) => city({ seed }),
   };
 
-  const api = { rng, landIndex, generateDenmark, PRESETS, km, offset, nearestTown, DEFAULT_FEATURES, FOREST_DEFAULTS, forest, CITY_DEFAULTS, city, base };
+  // ---------- satellite links and APRS ----------
+  // Small-message satellite modems. Illustrative numbers in the right order of
+  // magnitude, not data sheets: message sizes, how often and how long a
+  // satellite is overhead, how long a message takes and how many it may cost.
+  const SAT_MODEMS = {
+    leo: { name: "Small LEO modem (Swarm-like)", max_up: 192, max_down: 192, period_s: 5400, length_s: 420, offset_s: 0, latency_s: 60, loss_percent: 5, budget: 48, budget_window_s: 86400 },
+    trillium: { name: "Narrow LEO modem (Trillium-like)", max_up: 100, max_down: 100, period_s: 5400, length_s: 600, offset_s: 0, latency_s: 30, loss_percent: 5, budget: 48, budget_window_s: 86400 },
+    sbd: { name: "Iridium SBD-like (almost always a satellite)", max_up: 340, max_down: 270, period_s: 120, length_s: 110, offset_s: 0, latency_s: 20, loss_percent: 3, budget: 100, budget_window_s: 86400 },
+  };
+  // A sat link spec for a scenario: terminal (a) and ground station (b).
+  function satLink(a, b, modem, extra) {
+    const m = SAT_MODEMS[modem] || SAT_MODEMS.trillium;
+    return { a, b, kind: "sat", up: true, label: extra && extra.label || "Satellite link", sat: Object.assign({}, m, { modem: m.name }, extra && extra.sat || {}) };
+  }
+  // The first event of a kind in the trace: [time, line] or null.
+  function firstSatArrival(sim, from, test) {
+    const ev = sim.events(0, 100000, { ev: "sat" }).lines.filter(l => l.from === from && test(l));
+    return ev.length ? ev[0] : null;
+  }
+
+  PRESETS.sat_island = {
+    title: "Island on a satellite link",
+    text: "Anholt has no internet and no mainland radio; its host has only a satellite link to the Aarhus host. The first pass opens at 15 min. Messages written before wait in the host's outbox and cross during the pass (30 s latency, 5 % loss, 48 messages a day). A storm alert from the mainland is sent while the satellite is out of view and crosses first when the next pass opens. Floods, files and public channel chat stay off the link.",
+    build: (land, towns, seed) => {
+      const s = base("Island on a satellite link", 5); quiet(s);   // fixed seed: which radio races win, see README
+      s.mail = ""; s.duration_s = 4 * 3600;
+      s.nodes = [
+        { kind: "host", lat: 56.15, lon: 10.20, internet: true, label: "Aarhus host (ground station)" },
+        { kind: "host", lat: 55.68, lon: 12.57, internet: true, label: "Copenhagen host" },
+        { kind: "handheld", lat: 56.152, lon: 10.21, label: "Mette, Aarhus" },
+        { kind: "handheld", lat: 55.682, lon: 12.58, label: "Jens, Copenhagen" },
+        { kind: "host", lat: 56.717, lon: 11.514, internet: false, label: "Anholt host (satellite terminal)" },
+        { kind: "handheld", lat: 56.719, lon: 11.52, label: "Lone, Anholt" },
+        { kind: "handheld", lat: 56.713, lon: 11.505, label: "Peter, Anholt" },
+      ];
+      s.links = [{ a: 0, b: 1, kind: "tcp", up: true, label: "Backbone Aarhus - Copenhagen" }, satLink(4, 0, "trillium", { label: "Anholt satellite link", sat: { offset_s: 900 } })];
+      s.events = [
+        { t_s: 60, type: "message", from: 5, node: 2 },
+        { t_s: 120, type: "message", from: 6, node: 3 },
+        { t_s: 200, type: "message", from: 2, node: 5 },
+        { t_s: 6000, type: "alert", from: 0, alert: "water", area: { circle: [56.717, 11.514, 8000] }, text: "Storm surge warning for Anholt", severity: 3 },
+        { t_s: 6100, type: "message", from: 3, node: 6 },
+      ];
+      return s;
+    },
+    expect: (sim) => {
+      const m = sim.msgs(0, 10).msgs;
+      const st = sim.call({ cmd: "sat" }).links[0];
+      const al = sim.alert(0);
+      const dlv = (i) => m[i] && m[i][4] !== null ? m[i][4] / 1000 : null;
+      const firstDown = firstSatArrival(sim, 0, l => l.t > 6000000);
+      return [
+        [dlv(0) !== null && dlv(0) >= 900 && dlv(0) < 1600, "the Anholt -> Aarhus message waits for the first pass and arrives inside it"],
+        [dlv(1) !== null && dlv(1) >= 900 && dlv(1) < 1700, "the Anholt -> Copenhagen message also crosses the satellite and then the backbone"],
+        [dlv(2) !== null && dlv(2) < 1600, "the Aarhus -> Anholt message goes down in the first pass window"],
+        [al.inside_received >= 2 && !!firstDown && firstDown.alert === 0, "the alert crosses first when the next pass opens (before the message queued after it)"],
+        [st.up_dir.kept_off > 0 || st.down_dir.kept_off > 0, "floods stay off the link (kept off: " + (st.up_dir.kept_off + st.down_dir.kept_off) + ")"],
+        [st.up_dir.budget_used <= st.budget && st.down_dir.budget_used <= st.budget, "the message budget is never exceeded"],
+      ];
+    },
+    run_s: 4 * 3600,
+  };
+
+  PRESETS.sat_blackout = {
+    title: "Blackout with satellite",
+    text: "Three clusters 100 km apart: Aalborg, Odense and Copenhagen, each a host, two repeaters and a few handhelds, joined by internet links. At 2 min the internet goes down everywhere. Aalborg and Copenhagen each have a satellite terminal host, so a corridor stays open between them: a message from Aalborg to Copenhagen and a warning from Copenhagen to Aalborg cross on the next pass. Odense has no satellite and stays cut off.",
+    build: (land, towns, seed) => {
+      const s = base("Blackout with satellite", 5); quiet(s);
+      s.mail = ""; s.duration_s = 4 * 3600;
+      const cluster = (lat, lon, name, sat) => {
+        const first = s.nodes.length;
+        s.nodes.push({ kind: "host", lat, lon, internet: true, label: name + " host" + (sat ? " (satellite)" : "") });
+        s.nodes.push({ kind: "repeater", lat: lat + 0.04, lon: lon + 0.05, label: name + " repeater 1" });
+        s.nodes.push({ kind: "repeater", lat: lat - 0.03, lon: lon - 0.06, label: name + " repeater 2" });
+        for (let k = 0; k < 3; k++) s.nodes.push({ kind: "handheld", lat: lat + 0.01 * (k - 1), lon: lon + 0.015 * k, label: name + " " + (k + 1) });
+        return first;
+      };
+      const aal = cluster(57.048, 9.919, "Aalborg", true), ode = cluster(55.40, 10.39, "Odense", false), cph = cluster(55.68, 12.57, "Copenhagen", true);
+      s.links = [
+        { a: aal, b: ode, kind: "tcp", up: true, label: "Backbone Aalborg - Odense" },
+        { a: ode, b: cph, kind: "tcp", up: true, label: "Backbone Odense - Copenhagen" },
+        satLink(aal, cph, "leo", { label: "Satellite corridor Aalborg - Copenhagen", sat: { offset_s: 600 } }),
+      ];
+      s.events = [
+        { t_s: 20, type: "message", from: aal + 3, node: cph + 3 },
+        { t_s: 120, type: "internet_down" },
+        { t_s: 300, type: "message", from: aal + 3, node: cph + 4 },
+        { t_s: 330, type: "message", from: aal + 4, node: ode + 3 },
+        { t_s: 360, type: "message", from: cph + 5, node: aal + 5 },
+        { t_s: 400, type: "alert", from: cph, alert: "weather", area: { circle: [57.048, 9.919, 10000] }, text: "Storm warning for Aalborg", severity: 3 },
+      ];
+      return s;
+    },
+    expect: (sim) => {
+      const m = sim.msgs(0, 10).msgs;
+      const dlv = (i) => m[i] && m[i][4] !== null ? m[i][4] / 1000 : null;
+      const al = sim.alert(0);
+      return [
+        [dlv(0) !== null && dlv(0) < 60, "before the blackout the message crosses on the backbone within a minute"],
+        [dlv(1) !== null && dlv(1) >= 600 && dlv(1) < 1100, "during the blackout Aalborg -> Copenhagen waits for the pass and arrives inside it"],
+        [dlv(2) === null, "Aalborg -> Odense never arrives (no satellite, no radio, no internet)"],
+        [dlv(3) !== null && dlv(3) >= 600, "Copenhagen -> Aalborg also crosses the corridor"],
+        [al.inside_received >= 1, "the Copenhagen warning reaches Aalborg over the satellite"],
+      ];
+    },
+    run_s: 4 * 3600,
+  };
+
+  PRESETS.aprs_gateway = {
+    title: "APRS gateway",
+    text: "A host near Aarhus runs an APRS gateway (callsign OZ1MRS-10) with a KISS TNC on VHF. Må:rse positions leave as APRS objects, but only for people who share them: Anna shares to 1 km, Dan to 10 km, Cat to 1 m (finer than the gateway allows: held back), Ben shares nothing (never leaves). Fake stations beacon in the APRS-IS cloud and on VHF. At 3 min OZ9XYZ-7 sends a message to the gateway: it appears in the Må:rse channel and is acknowledged. At 9 min Anna writes @OZ9XYZ-7 on the channel and the text goes out. Open the APRS window (Build, Satellite and APRS) to read the raw lines.",
+    build: (land, towns, seed) => {
+      const s = base("APRS gateway", 5); quiet(s);
+      s.mail = ""; s.duration_s = 3600;
+      s.nodes = [
+        { kind: "host", lat: 56.15, lon: 10.20, internet: true, label: "Aarhus host (APRS gateway)", precision: "km1", aprs: { call: "OZ1MRS-10", channel: "aprs", finest: "km1", min_interval_s: 600, rf: true, rf_range_km: 30 } },
+        { kind: "repeater", lat: 56.19, lon: 10.12, label: "Repeater" },
+        { kind: "handheld", lat: 56.158, lon: 10.215, label: "Anna", precision: "km1" },
+        { kind: "handheld", lat: 56.146, lon: 10.228, label: "Ben (shares nothing)", precision: "off" },
+        { kind: "handheld", lat: 56.141, lon: 10.19, label: "Cat (1 m)", precision: "precise" },
+        { kind: "handheld", lat: 56.162, lon: 10.175, label: "Dan", precision: "km10" },
+        { kind: "handheld", lat: 56.2, lon: 10.28, label: "Eva, outside range of Anna", precision: "km1" },
+      ];
+      s.links = [];
+      s.aprs_stations = [
+        { call: "OZ7SIM-9", lat: 56.05, lon: 9.85, route: [[56.05, 9.85], [56.28, 10.45]], speed_kmh: 70, beacon_s: 120, comment: "Mobile on the road", symbol: "/>" },
+        { call: "OZ2WX", lat: 56.33, lon: 10.15, beacon_s: 600, comment: "Weather station", symbol: "/_" },
+        { call: "OZ5HAM", lat: 56.19, lon: 10.30, beacon_s: 300, comment: "Home station on VHF", symbol: "/-", rf_only: true, says: [{ t_s: 420, text: "Hello from VHF" }] },
+        { call: "OZ9XYZ-7", lat: 56.6, lon: 10.0, beacon_s: 900, comment: "Friend of the mesh", symbol: "/[", says: [{ t_s: 180, text: "Anyone on the mesh?" }, { t_s: 240, text: "Hello OZ5OTHER, not for the gateway", to: "OZ5OTHER" }] },
+        { call: "OZ4FAR", lat: 57.4, lon: 10.5, beacon_s: 300, comment: "Far VHF station", symbol: "/-", rf_only: true, says: [{ t_s: 300, text: "Can you hear me?" }] },
+      ];
+      s.events = [{ t_s: 540, type: "aprs_chat", node: 2, index: 0, text: "@OZ9XYZ-7 Yes, Aarhus mesh here. Welcome!" }];
+      return s;
+    },
+    expect: (sim) => {
+      const a = sim.call({ cmd: "aprs" }), g = a.gateways[0];
+      const log = sim.call({ cmd: "aprs_log", since: 0, max: 5000 }).lines;
+      const objs = log.filter(l => l.dir === "is-out" && l.line.includes(":;M"));
+      return [
+        [g.positions_out >= 3 && g.blocked.includes(3) && g.blocked.includes(4), "positions leave only for people who share: Ben (off) and Cat (1 m) are held back"],
+        [!objs.some(l => /Ben|Cat/.test(l.note)), "no object report for Ben or Cat"],
+        [g.msgs_in === 2 && g.not_for_us === 1 && g.acks_out === 2, "two messages for the gateway callsign (APRS-IS and VHF) are taken and acknowledged; the one for another callsign is ignored"],
+        [g.mesh_rx >= 1, "the APRS message reaches the Må:rse channel"],
+        [g.msgs_out === 1 && g.acks_in === 1, "the channel text addressed @OZ9XYZ-7 goes out to APRS and is acknowledged"],
+        [log.some(l => l.dir === "rf-in" && l.line.startsWith("OZ5HAM>")) && !log.some(l => l.dir === "rf-in" && l.line.startsWith("OZ4FAR>")), "the TNC hears the VHF station in range and not the far one"],
+      ];
+    },
+    run_s: 3600,
+  };
+
+  const api = { rng, landIndex, generateDenmark, PRESETS, km, offset, nearestTown, DEFAULT_FEATURES, FOREST_DEFAULTS, forest, CITY_DEFAULTS, city, base, SAT_MODEMS, satLink };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DkScenarios = api;
 })(typeof window !== "undefined" ? window : globalThis);

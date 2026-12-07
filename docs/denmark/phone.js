@@ -36,6 +36,10 @@
       get length() { return mem.size; },
     };
     try { Object.defineProperty(window, "localStorage", { value: storage, configurable: true }); } catch (e) { /* keep the real one */ }
+    // A document inside srcdoc may report the origin "null" (the browser decides): URLs built from
+    // location.origin then fail. Give them a placeholder base; the simulated socket ignores the address.
+    const RealURL = window.URL;
+    window.URL = class extends RealURL { constructor(u, b) { super(u, b === "null" ? "http://sim.local" : b); } };
     class SimSocket {
       constructor(url) {
         this.url = String(url);
@@ -64,9 +68,28 @@
     }
     SimSocket.CONNECTING = 0; SimSocket.OPEN = 1; SimSocket.CLOSING = 2; SimSocket.CLOSED = 3;
     window.WebSocket = SimSocket;
+    // REST: the web client asks the host for the APRS stations its gateway has heard.
+    const aprsWait = new Map();
+    let aprsId = 0;
+    const realFetch = window.fetch ? window.fetch.bind(window) : null;
+    window.fetch = (url, opts) => {
+      if (!/\/api\/aprs\/stations(\?|$)/.test(String(url && url.url || url))) return realFetch ? realFetch(url, opts) : Promise.reject(new Error("offline"));
+      return new Promise((resolve) => {
+        const id = ++aprsId;
+        aprsWait.set(id, resolve);
+        parent.postMessage({ simPhone: phoneId, aprs: 1, id }, "*");
+      });
+    };
     window.addEventListener("message", (e) => {
       const d = e.data;
       if (!d || e.source !== parent) return;
+      if (d.simAprs) {
+        const r = aprsWait.get(d.simAprs.id);
+        aprsWait.delete(d.simAprs.id);
+        // The real host answers with 200 and {stations: []} when there is no gateway.
+        if (r) r(new Response(JSON.stringify({ stations: d.simAprs.data.stations || [] }), { status: 200, headers: { "content-type": "application/json" } }));
+        return;
+      }
       const s = window.__simSocket;
       if (d.simFrames && s && s.onmessage) for (const f of d.simFrames) s.onmessage({ data: new Uint8Array(f).buffer });
       if (d.simDrop && s) s.close();
@@ -364,6 +387,12 @@
     if (!p || !p.frame || e.source !== p.frame.contentWindow) return;
     const s = sim();
     if (!s || p.node < 0) return;
+    if (d.aprs) { // GET /api/aprs/stations of the node's host, from the engine's APRS table
+      let data = { on: false, stations: [] };
+      try { data = s.call({ cmd: "phone_aprs", node: p.node }); } catch (err) { /* engine without the command */ }
+      p.frame.contentWindow.postMessage({ simAprs: { id: d.id, data } }, "*");
+      return;
+    }
     if (d.text) return; // JSON over the socket is maarse-host only (MeshCore); not simulated
     p.sent++;
     try { s.call({ cmd: "phone_cmd", node: p.node, screen: LETTERS.indexOf(p.id) + 1, frame: d.frame }); }

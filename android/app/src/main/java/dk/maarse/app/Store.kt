@@ -28,6 +28,8 @@ data class Msg(
     /** An attachment: path in the app's files, and its MIME type. */
     val file: String? = null,
     val mime: String? = null,
+    /** Area ID a received channel message was sent to (0 = none). */
+    val region: Int = 0,
 )
 
 /** A node we have heard of. */
@@ -72,6 +74,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         // A fresh install creates version 2 through onCreate: add the columns there too.
         runCatching { db.execSQL("ALTER TABLE msg ADD COLUMN file TEXT") }
         runCatching { db.execSQL("ALTER TABLE msg ADD COLUMN mime TEXT") }
+        runCatching { db.execSQL("ALTER TABLE msg ADD COLUMN region INTEGER") }
         // Role and person claim of a node, from its announce.
         runCatching { db.execSQL("ALTER TABLE node ADD COLUMN role INTEGER") }
         runCatching { db.execSQL("ALTER TABLE node ADD COLUMN person INTEGER") }
@@ -90,6 +93,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         val v = ContentValues().apply {
             put("conv", m.conv); put("mine", if (m.mine) 1 else 0); put("sender", m.from); put("text", m.text)
             put("ts", m.ts); put("status", m.status); put("msg_id", m.msgId); put("hops", m.hops)
+            if (m.region != 0) put("region", m.region)
             if (histId != null) put("hist_id", histId)
         }
         return writableDatabase.insertWithOnConflict("msg", null, v, SQLiteDatabase.CONFLICT_IGNORE)
@@ -150,6 +154,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         c.getInt(c.getColumnIndexOrThrow("hops")),
         c.getColumnIndex("file").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) },
         c.getColumnIndex("mime").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getString(it) },
+        c.getColumnIndex("region").takeIf { it >= 0 && !c.isNull(it) }?.let { c.getInt(it) } ?: 0,
     )
 
     fun saveNode(n: NodeEntry) {
@@ -207,6 +212,12 @@ class Prefs(ctx: Context) {
     var equipment: WarDrive.Equipment?
         get() = p.getString("wardrivingEquipment", null)?.let { s -> runCatching { WarDrive.parseEquipment(org.json.JSONObject(s)) }.getOrNull() }
         set(v) = p.edit().putString("wardrivingEquipment", v?.let { WarDrive.equipmentJson(it).toString() }).apply()
+    /** ATAK on this phone: the bridge is off until the person turns it on (see [AtakBridge]). */
+    var atak: Boolean get() = p.getBoolean("atak", false); set(v) = p.edit().putBoolean("atak", v).apply()
+    /** The UDP port ATAK reads CoT from (ATAK's default input is 4242). */
+    var atakInPort: Int get() = p.getInt("atakIn", 4242); set(v) = p.edit().putInt("atakIn", v).apply()
+    /** The loopback UDP port Må:rse listens on for ATAK's output and chat. */
+    var atakListenPort: Int get() = p.getInt("atakListen", 4243); set(v) = p.edit().putInt("atakListen", v).apply()
     var notifyMessages: Boolean get() = p.getBoolean("notifyMsg", true); set(v) = p.edit().putBoolean("notifyMsg", v).apply()
     /** MeshCore nodes in the node list outside their own filter. */
     var showMeshcoreNodes: Boolean get() = p.getBoolean("showMcNodes", true); set(v) = p.edit().putBoolean("showMcNodes", v).apply()
@@ -236,6 +247,13 @@ class Prefs(ctx: Context) {
     var mcNames: Map<String, String>
         get() = runCatching { JSONObject(p.getString("mcNames", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
         set(v) = p.edit().putString("mcNames", JSONObject(v).toString()).apply()
+    /** The area filter chosen in each open chat (conversation to scope string), kept on the device. Absent = All. */
+    fun areaFilter(conv: String): String? = runCatching { JSONObject(p.getString("areaFilters", "{}")!!).optString(conv).ifEmpty { null } }.getOrNull()
+    fun setAreaFilter(conv: String, value: String?) {
+        val o = runCatching { JSONObject(p.getString("areaFilters", "{}")!!) }.getOrDefault(JSONObject())
+        if (value == null) o.remove(conv) else o.put(conv, value)
+        p.edit().putString("areaFilters", o.toString()).apply()
+    }
     var notifyChannels: Boolean get() = p.getBoolean("notifyCh", false); set(v) = p.edit().putBoolean("notifyCh", v).apply()
 
     var nicknames: Map<String, String>

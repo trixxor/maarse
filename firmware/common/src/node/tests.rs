@@ -917,3 +917,59 @@ fn a_sleeping_sensor_node_wakes_its_radio_in_modem_mode() {
         assert!(woke.is_some(), "modem {modem}: the radio stays asleep");
     }
 }
+
+fn events_out() -> Vec<Event> {
+    let mut v = Vec::new();
+    while let Ok(f) = USB_OUT.try_receive() {
+        if let Ok(e) = Event::decode(&f[2..]) {
+            v.push(e);
+        }
+    }
+    v
+}
+
+#[test]
+fn joining_a_channel_again_changes_its_area_and_the_app_hears_it() {
+    let _alone = alone();
+    let n = node();
+    let join = |n: &mut Radio, name: &str| {
+        let f = heapless::Vec::from_slice(&Command::JoinChannel { name: text(name.as_bytes()) }.encode()[2..]).unwrap();
+        n.on_frame(f);
+    };
+    join(n, "#test@nordjylland");
+    join(n, "#test@midtjylland");
+    join(n, "#test");
+    let joined: Vec<_> = events_out()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::ChannelJoined { channel, name } => Some((channel, std::string::String::from_utf8_lossy(&name).into_owned())),
+            _ => None,
+        })
+        .collect();
+    let joined: Vec<_> = joined.into_iter().filter(|j| j.1 != "public").collect();
+    let names: Vec<_> = joined.iter().map(|j| j.1.as_str()).collect();
+    assert_eq!(names, ["#test@nordjylland", "#test@midtjylland", "#test"]);
+    assert!(joined.iter().all(|j| j.0 == joined[0].0), "the area must not change the channel address");
+    assert_eq!(n.channels.iter().filter(|c| c.2.starts_with("#test")).count(), 1);
+}
+
+#[test]
+fn a_received_channel_message_carries_the_area_it_was_sent_to() {
+    let _alone = alone();
+    let n = node();
+    let f = heapless::Vec::from_slice(&Command::JoinChannel { name: text(b"#test@nordjylland") }.encode()[2..]).unwrap();
+    n.on_frame(f);
+    let _ = events_out();
+    let key = hashtag_key("#test");
+    let ch = channel_address(&key);
+    let from = Identity::generate(&mut OsRng).address();
+    let mut out = [0u8; 255];
+    let len = seal::seal_channel(&key, &from, [1; 8], b"hi", &mut out).unwrap();
+    let region = maarse_core::region::region_id("nordjylland");
+    n.on_deliver_in(PacketType::Channel, ch, &out[..len], 2, region);
+    let got = events_out();
+    assert!(
+        got.iter().any(|e| matches!(e, Event::ChannelReceived { region: r, hops: 2, .. } if *r == region && *r != 0)),
+        "{got:?}"
+    );
+}

@@ -108,7 +108,7 @@ function decodeEvent(f) {
     case 0x81: return { t: "Info", addr: r.addr(1), repeater: r.u8(17) !== 0, version: r.u8(18), maxText: r.u8(19), maxFile: f.length >= 24 ? r.u32(20) : 0, identity: f.length >= 88 ? f.slice(24, 88) : null };
     case 0x82: return { t: "Sent", req: r.u16(1), msgId: r.u64(3) };
     case 0x83: return { t: "Direct", from: r.addr(1), hops: r.u8(17), text: r.txt(18) };
-    case 0x84: return { t: "Channel", channel: r.addr(1), from: r.addr(17), hops: r.u8(33), text: r.txt(34) };
+    case 0x84: return { t: "Channel", channel: r.addr(1), from: r.addr(17), hops: r.u8(33), region: r.u8(34) << 8 | r.u8(35), text: r.txt(36) };
     case 0x85: return { t: "Acked", msgId: r.u64(1) };
     case 0x86: return { t: "Route", dest: r.addr(1), hops: r.u8(17) };
     case 0x87: return { t: "Heard", addr: r.addr(1), hops: r.u8(17), identity: f.length >= 82 ? f.slice(18, 82) : null };
@@ -159,7 +159,7 @@ function decodeEvent(f) {
     case 0xb7: return { t: "PersonPhrase", phrase: r.txt(1) };
     case 0xb8: return { t: "PersonBackup", code: r.txt(1) };
     case 0xac: return alert(r);
-    case 0xb0: return { t: "HistoryItem", id: r.u64(1), ts: r.u32(9), outgoing: (r.u8(13) & 1) !== 0, live: (r.u8(13) & 2) !== 0, kind: r.u8(14), st: r.u8(15), hops: r.u8(16), msgId: r.u64(17), conv: r.addr(25), from: r.addr(41), content: sub(57) };
+    case 0xb0: return { t: "HistoryItem", id: r.u64(1), ts: r.u32(9), outgoing: (r.u8(13) & 1) !== 0, live: (r.u8(13) & 2) !== 0, kind: r.u8(14), st: r.u8(15), hops: r.u8(16), msgId: r.u64(17), conv: r.addr(25), from: r.addr(41), region: r.u8(57) << 8 | r.u8(58), content: sub(59) };
     case 0xb1: return { t: "HistoryEnd", req: r.u16(1), conv: r.addr(3), count: r.u8(19), more: r.u8(20) !== 0, oldest: r.u64(21) };
     case 0xb2: return { t: "ReadMark", conv: r.addr(1), upTo: r.u64(17), unread: r.u16(25) };
     case 0xb3: return { t: "HistoryInfo", days: r.u16(2), count: r.u32(4) };
@@ -170,15 +170,17 @@ function decodeEvent(f) {
 
 /** App data fields as in maarse-core::appdata (0x03 position, 0x04 telemetry, 0x05 name, 0x07 caps). */
 function nodeInfo(addr, hops, b) {
-  const ev = { t: "NodeInfo", addr, hops, name: null, mv: null, usb: null, lat: null, lon: null, caps: null };
+  const ev = { t: "NodeInfo", addr, hops, name: null, mv: null, usb: null, lat: null, lon: null, caps: null, role: null, person: false, prec: null };
   let i = 0;
   while (i + 1 < b.length) {
     const t = b[i], n = b[i + 1];
     const d = new Rd(b.subarray(i + 2, Math.min(i + 2 + n, b.length)));
-    if (t === 0x03 && n >= 9) { ev.lat = d.i32(1) / 1e7; ev.lon = d.i32(5) / 1e7; }
+    if (t === 0x03 && n >= 9) { ev.prec = d.u8(0); ev.lat = d.i32(1) / 1e7; ev.lon = d.i32(5) / 1e7; }
     if (t === 0x04 && n >= 10) { ev.mv = d.u16(0); ev.usb = (d.u8(2) & 1) !== 0; }
     if (t === 0x05 && n > 0) ev.name = d.txt(0).replace(/[\x00-\x1f\x7f]/g, "").trim();
+    if (t === 0x06 && n >= 1) ev.role = d.u8(0);
     if (t === 0x07 && n >= 1) ev.caps = d.u8(0);
+    if (t === 0x08 && n >= 17) ev.person = true;
     i += 2 + n;
   }
   return ev;

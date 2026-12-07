@@ -53,7 +53,7 @@ class Node:
             txt = ", ".join(f"{STATS.get(k, k)}={v}" for k, v in items)
         elif typ in (0x83, 0x84):
             o = 16 if typ == 0x83 else 32
-            txt = f"from={b[o-16:o].hex()[:8]}… hops={b[o]} text={b[o+1:].decode(errors='replace')!r}"
+            txt = f"from={b[o-16:o].hex()[:8]}… hops={b[o]} text={b[o+(1 if typ == 0x83 else 3):].decode(errors='replace')!r}"
         elif typ in (0x86, 0x87):
             txt = f"{b[:16].hex()[:8]}… hops={b[16]}"
         elif typ == 0x8e:

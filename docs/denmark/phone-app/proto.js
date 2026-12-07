@@ -108,7 +108,7 @@ function decodeEvent(f) {
     case 0x81: return { t: "Info", addr: r.addr(1), repeater: r.u8(17) !== 0, version: r.u8(18), maxText: r.u8(19), maxFile: f.length >= 24 ? r.u32(20) : 0, identity: f.length >= 88 ? f.slice(24, 88) : null };
     case 0x82: return { t: "Sent", req: r.u16(1), msgId: r.u64(3) };
     case 0x83: return { t: "Direct", from: r.addr(1), hops: r.u8(17), text: r.txt(18) };
-    case 0x84: return { t: "Channel", channel: r.addr(1), from: r.addr(17), hops: r.u8(33), text: r.txt(34) };
+    case 0x84: return { t: "Channel", channel: r.addr(1), from: r.addr(17), hops: r.u8(33), region: r.u8(34) << 8 | r.u8(35), text: r.txt(36) };
     case 0x85: return { t: "Acked", msgId: r.u64(1) };
     case 0x86: return { t: "Route", dest: r.addr(1), hops: r.u8(17) };
     case 0x87: return { t: "Heard", addr: r.addr(1), hops: r.u8(17), identity: f.length >= 82 ? f.slice(18, 82) : null };
@@ -159,7 +159,7 @@ function decodeEvent(f) {
     case 0xb7: return { t: "PersonPhrase", phrase: r.txt(1) };
     case 0xb8: return { t: "PersonBackup", code: r.txt(1) };
     case 0xac: return alert(r);
-    case 0xb0: return { t: "HistoryItem", id: r.u64(1), ts: r.u32(9), outgoing: (r.u8(13) & 1) !== 0, live: (r.u8(13) & 2) !== 0, kind: r.u8(14), st: r.u8(15), hops: r.u8(16), msgId: r.u64(17), conv: r.addr(25), from: r.addr(41), content: sub(57) };
+    case 0xb0: return { t: "HistoryItem", id: r.u64(1), ts: r.u32(9), outgoing: (r.u8(13) & 1) !== 0, live: (r.u8(13) & 2) !== 0, kind: r.u8(14), st: r.u8(15), hops: r.u8(16), msgId: r.u64(17), conv: r.addr(25), from: r.addr(41), region: r.u8(57) << 8 | r.u8(58), content: sub(59) };
     case 0xb1: return { t: "HistoryEnd", req: r.u16(1), conv: r.addr(3), count: r.u8(19), more: r.u8(20) !== 0, oldest: r.u64(21) };
     case 0xb2: return { t: "ReadMark", conv: r.addr(1), upTo: r.u64(17), unread: r.u16(25) };
     case 0xb3: return { t: "HistoryInfo", days: r.u16(2), count: r.u32(4) };

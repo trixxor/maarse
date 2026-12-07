@@ -54,7 +54,7 @@ impl Node {
     pub(super) fn hist_observe(&mut self, ev: &Event) {
         let Some(h) = self.hist.store.as_mut() else { return };
         let me = self.addr;
-        let base = |kind, conv, from, hops, content: &[u8]| Item {
+        let base = |kind, conv, from, hops, region, content: &[u8]| Item {
             id: 0,
             ts: unix_now(),
             kind,
@@ -64,20 +64,21 @@ impl Node {
             msg_id: 0,
             conv,
             from,
+            region,
             content: content.to_vec(),
         };
         match ev {
             Event::DirectReceived { from, hops, text } => {
-                h.add(base(history::KIND_DIRECT, *from, *from, *hops, text));
+                h.add(base(history::KIND_DIRECT, *from, *from, *hops, 0, text));
             }
-            Event::ChannelReceived { channel, from, hops, text } if *from != me => {
-                h.add(base(history::KIND_CHANNEL, *channel, *from, *hops, text));
+            Event::ChannelReceived { channel, from, hops, region, text } if *from != me => {
+                h.add(base(history::KIND_CHANNEL, *channel, *from, *hops, *region, text));
             }
             // A page or a page picture belongs to Pages, never to a chat (it
             // counted as an unread message from that node).
             Event::FileIncoming { mime, name, .. } if super::pages::is_page_file(mime, name) => {}
             Event::FileIncoming { from, size, mime, name, .. } => {
-                h.add(base(history::KIND_FILE, *from, *from, 0, &history::file_content(*size, mime, name)));
+                h.add(base(history::KIND_FILE, *from, *from, 0, 0, &history::file_content(*size, mime, name)));
             }
             Event::Acked { msg_id } => {
                 h.set_state(*msg_id, history::ST_ACKED);
@@ -107,6 +108,7 @@ impl Node {
             msg_id,
             conv,
             from,
+            region: 0,
             content: content.to_vec(),
         });
         self.broadcast_raw(&history::item_frame(&it, true), Some(id));
@@ -130,6 +132,7 @@ impl Node {
             msg_id: 0,
             conv,
             from,
+            region: 0,
             content: content.to_vec(),
         });
         self.broadcast_raw(&history::item_frame(&it, true), None);

@@ -177,7 +177,8 @@ sealed class Ev {
     data class Info(val addr: String, val repeater: Boolean, val version: Int, val maxText: Int, val maxFile: Long, val identity: String? = null) : Ev()
     data class Sent(val req: Int, val msgId: Long) : Ev()
     data class Direct(val from: String, val hops: Int, val text: String) : Ev()
-    data class Channel(val channel: String, val from: String, val hops: Int, val text: String) : Ev()
+    /** region: area ID the message was sent to (0 = none). */
+    data class Channel(val channel: String, val from: String, val hops: Int, val text: String, val region: Int = 0) : Ev()
     data class Acked(val msgId: Long) : Ev()
     data class Route(val dest: String, val hops: Int) : Ev()
     /** `identity`: the node's public key (hex, 64 bytes), when the host sends it. */
@@ -233,6 +234,8 @@ sealed class Ev {
     data class HistoryItem(
         val id: Long, val ts: Long, val outgoing: Boolean, val live: Boolean, val kind: Int, val st: Int,
         val hops: Int, val msgId: Long, val conv: String, val from: String, val content: ByteArray,
+        /** Area ID of a channel message (0 = none). */
+        val region: Int = 0,
     ) : Ev()
     data class HistoryEnd(val req: Int, val conv: String, val count: Int, val more: Boolean, val oldest: Long) : Ev()
     data class ReadMark(val conv: String, val upTo: Long, val unread: Int) : Ev()
@@ -279,7 +282,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0x81 -> Ev.Info(r.addr(1), r.u8(17) != 0, r.u8(18), r.u8(19), if (f.size >= 24) r.u32(20) else 0, if (f.size >= 88) f.copyOfRange(24, 88).hex() else null)
         0x82 -> Ev.Sent(r.u16(1), r.u64(3))
         0x83 -> Ev.Direct(r.addr(1), r.u8(17), r.txt(18))
-        0x84 -> Ev.Channel(r.addr(1), r.addr(17), r.u8(33), r.txt(34))
+        0x84 -> Ev.Channel(r.addr(1), r.addr(17), r.u8(33), r.txt(36), r.u8(34) shl 8 or r.u8(35))
         0x85 -> Ev.Acked(r.u64(1))
         0x86 -> Ev.Route(r.addr(1), r.u8(17))
         0x87 -> Ev.Heard(r.addr(1), r.u8(17), if (f.size >= 82) f.copyOfRange(18, 82).hex() else null)
@@ -344,7 +347,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0xb8 -> Ev.PersonBackup(r.txt(1))
         0xbc -> if (f.size >= 7) Ev.MeshCoreProof(r.u16(1), r.u16(3), r.u16(5), f.copyOfRange(7, f.size)) else Ev.Unknown(t)
         0xb0 -> Ev.HistoryItem(r.u64(1), r.u32(9), r.u8(13) and 1 != 0, r.u8(13) and 2 != 0, r.u8(14), r.u8(15),
-            r.u8(16), r.u64(17), r.addr(25), r.addr(41), f.copyOfRange(minOf(57, f.size), f.size))
+            r.u8(16), r.u64(17), r.addr(25), r.addr(41), f.copyOfRange(minOf(59, f.size), f.size), r.u8(57) shl 8 or r.u8(58))
         0xb1 -> Ev.HistoryEnd(r.u16(1), r.addr(3), r.u8(19), r.u8(20) != 0, r.u64(21))
         0xb2 -> Ev.ReadMark(r.addr(1), r.u64(17), r.u16(25))
         0xb3 -> Ev.HistoryInfo(r.u16(2), r.u32(4))

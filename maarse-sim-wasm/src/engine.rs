@@ -1823,7 +1823,7 @@ impl Engine {
                     let tj = self.tag_json(id);
                     self.tr(format!("{{\"t\":{},\"ev\":\"cancel\",\"n\":{node},\"pid\":\"{id:016x}\"{tj}}}", self.now));
                 }
-                Action::Deliver { ptype, dest, payload, hops } => self.on_deliver(node, ptype, dest, &payload, hops),
+                Action::Deliver { ptype, dest, payload, hops, .. } => self.on_deliver(node, ptype, dest, &payload, hops),
                 Action::RouteLearned { dest, hops } => {
                     self.phone_on_route(node, dest, hops);
                     let d = self.nodes.iter().position(|n| n.router.addr == dest).map_or(-1, |i| i as i64);

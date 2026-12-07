@@ -1162,7 +1162,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     dest,
                     payload,
                     hops,
-                } => self.on_deliver(ptype, dest, &payload, hops),
+                    region,
+                } => self.on_deliver_in(ptype, dest, &payload, hops, region),
                 Action::RouteLearned { dest, hops } => {
                     emit(&Event::RouteLearned { dest, hops });
                     self.flush_mail(dest);
@@ -1319,6 +1320,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     fn on_deliver(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8) {
+        self.on_deliver_in(ptype, dest, payload, hops, 0);
+    }
+
+    /// `region`: the region the packet was sent to (0 = none).
+    fn on_deliver_in(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8, region: u16) {
         match ptype {
             PacketType::KeyRequest if dest == self.addr => {
                 // Someone needs our key: announce soon (at most every 30 s).
@@ -1440,6 +1446,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         channel: dest,
                         from,
                         hops,
+                        region,
                         text: text(&out[..n]),
                     });
                 }

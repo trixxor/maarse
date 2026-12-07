@@ -1639,7 +1639,7 @@ impl Node {
                     "why": format!("sent after {delay_ms} ms (a flood waits for a time slot, so that neighbours that already sent it can cancel ours)"),
                 })),
                 Action::Transmit { .. } => None,
-                Action::Deliver { ptype, dest, hops, payload } => {
+                Action::Deliver { ptype, dest, hops, payload, .. } => {
                     Some(serde_json::json!({"action": "deliver", "ptype": format!("{ptype:?}"), "dest": crate::debug::hex(&dest.0), "hops": hops, "size": payload.len(), "link": self.link_name(self.rx_link)}))
                 }
                 // The ack event (node/traffic.rs) says more.
@@ -1718,7 +1718,8 @@ impl Node {
                     dest,
                     payload,
                     hops,
-                } => self.on_deliver(ptype, dest, &payload, hops),
+                    region,
+                } => self.on_deliver_in(ptype, dest, &payload, hops, region),
                 Action::RouteLearned { dest, hops } => {
                     self.broadcast(&Event::RouteLearned { dest, hops });
                     self.flush_mailbox(dest);
@@ -2132,7 +2133,13 @@ impl Node {
 
     // ---------- reception ----------
 
+    #[cfg(test)]
     fn on_deliver(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8) {
+        self.on_deliver_in(ptype, dest, payload, hops, 0);
+    }
+
+    /// `region`: the region the packet was sent to (0 = none).
+    fn on_deliver_in(&mut self, ptype: PacketType, dest: Address, payload: &[u8], hops: u8, region: u16) {
         match ptype {
             PacketType::Announce if dest != self.addr => { self.on_announce(dest, payload, hops); }
             // Someone asks who we are: announce. Who another node is: answer
@@ -2197,6 +2204,7 @@ impl Node {
                             channel: dest,
                             from: peer,
                             hops,
+                            region,
                             text: text(&out[..n]),
                         });
                     }
@@ -6040,6 +6048,75 @@ mod filebox_node_tests {
         )));
         let _ = fs::remove_dir_all(dir);
         let _ = fs::remove_dir_all(dir_b);
+    }
+}
+
+#[cfg(test)]
+mod channel_area_tests {
+    //! A channel's area (region): changed by joining again, shown on received messages.
+    use super::*;
+    use std::sync::mpsc::{Receiver, channel};
+
+    fn node(name: &str) -> (Node, Receiver<Vec<u8>>) {
+        let dir = std::env::temp_dir().join(format!("maarse-area-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut n = Node::new(&file_interop_tests::cfg(dir)).unwrap();
+        let (tx, rx) = channel();
+        n.clients.insert(1, tx);
+        (n, rx)
+    }
+
+    fn joined(rx: &Receiver<Vec<u8>>) -> Vec<(Address, String)> {
+        rx.try_iter()
+            .filter_map(|f| Event::decode(&f[2..]).ok())
+            .filter_map(|e| match e {
+                Event::ChannelJoined { channel, name } => Some((channel, String::from_utf8_lossy(&name).into_owned())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn joining_again_changes_the_area_and_saves_it() {
+        let (mut n, rx) = node("rejoin");
+        let join = |n: &mut Node, name: &str| n.command(1, Command::JoinChannel { name: text(name.as_bytes()) });
+        join(&mut n, "#test@nordjylland");
+        join(&mut n, "#test@midtjylland");
+        join(&mut n, "#test");
+        let got = joined(&rx);
+        assert_eq!(got.len(), 3);
+        assert!(got.iter().all(|(a, _)| *a == got[0].0), "the area must not change the channel address");
+        assert_eq!(got[0].1, "#test@nordjylland");
+        assert_eq!(got[1].1, "#test@midtjylland");
+        assert_eq!(got[2].1, "#test");
+        // One entry, now without area, and the file has the same single line.
+        assert_eq!(n.channels.values().filter(|(name, _)| name.starts_with("#test")).count(), 1);
+        let saved = fs::read_to_string(n.data_dir.join("channels.txt")).unwrap();
+        assert_eq!(saved.lines().filter(|l| l.starts_with("#test")).collect::<Vec<_>>(), ["#test"]);
+        join(&mut n, "#test@sjaelland");
+        let saved = fs::read_to_string(n.data_dir.join("channels.txt")).unwrap();
+        assert!(saved.lines().any(|l| l == "#test@sjaelland"), "{saved}");
+    }
+
+    #[test]
+    fn a_received_message_shows_and_keeps_its_area() {
+        let (mut n, rx) = node("recv");
+        n.command(1, Command::JoinChannel { name: text(b"#test") });
+        let (_, key) = normalize_channel("#test");
+        let ch = channel_address(&key);
+        let from = Address([9; 16]);
+        let mut out = [0u8; 255];
+        let len = seal::seal_channel(&key, &from, [1; 8], b"hello", &mut out).unwrap();
+        n.on_deliver_in(PacketType::Channel, ch, &out[..len], 1, 0x1234);
+        let ev: Vec<Event> = rx.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()).collect();
+        assert!(
+            ev.iter().any(|e| matches!(e, Event::ChannelReceived { region: 0x1234, hops: 1, .. })),
+            "{ev:?}"
+        );
+        let h = n.hist.store.as_ref().expect("history is on in the test config");
+        let (items, _) = h.page(Some(ch), 0, 10);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].region, 0x1234);
     }
 }
 

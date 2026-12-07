@@ -45,6 +45,8 @@ pub struct Item {
     pub msg_id: u64,
     pub conv: Address,
     pub from: Address,
+    /// Region a channel message was sent to (0 = none; always 0 for other kinds).
+    pub region: u16,
     pub content: Vec<u8>,
 }
 
@@ -117,7 +119,7 @@ pub fn frame(kind: u8, body: &[u8]) -> Vec<u8> {
 }
 
 pub fn item_frame(it: &Item, live: bool) -> Vec<u8> {
-    let mut b = Vec::with_capacity(56 + it.content.len());
+    let mut b = Vec::with_capacity(58 + it.content.len());
     b.extend_from_slice(&it.id.to_le_bytes());
     b.extend_from_slice(&it.ts.to_le_bytes());
     let flags = if it.outgoing { FLAG_OUTGOING } else { 0 } | if live { FLAG_LIVE } else { 0 };
@@ -125,6 +127,7 @@ pub fn item_frame(it: &Item, live: bool) -> Vec<u8> {
     b.extend_from_slice(&it.msg_id.to_le_bytes());
     b.extend_from_slice(&it.conv.0);
     b.extend_from_slice(&it.from.0);
+    b.extend_from_slice(&it.region.to_be_bytes());
     b.extend_from_slice(&it.content[..it.content.len().min(MAX_CONTENT)]);
     frame(EV_ITEM, &b)
 }

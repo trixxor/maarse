@@ -1658,7 +1658,7 @@ function decodeEvent(f) {
                      identity: f.length >= 88 ? f.slice(24, 88) : null };
     case 0x82: return { type: "sent", req: f[1] | f[2] << 8, msgId: readU64(f, 3) };
     case 0x83: return { type: "direct", from: a(1), hops: f[17], text: txt(18) };
-    case 0x84: return { type: "channel", channel: a(1), from: a(17), hops: f[33], text: txt(34) };
+    case 0x84: return { type: "channel", channel: a(1), from: a(17), hops: f[33], region: f[34] << 8 | f[35], text: txt(36) };
     case 0x85: return { type: "acked", msgId: readU64(f, 1) };
     case 0x86: return { type: "route", dest: a(1), hops: f[17] };
     case 0x87: return { type: "heard", addr: a(1), hops: f[17], identity: f.length >= 82 ? f.slice(18, 82) : null };
@@ -11868,7 +11868,7 @@ function histDecode(f, t) {
   const a = o => hex(f.slice(o, o + 16));
   switch (t) {
     case 0xb0: return { type: "historyItem", id: readU64(f, 1), ts: rd32(f, 9), outgoing: !!(f[13] & 1), live: !!(f[13] & 2),
-      kind: f[14], st: f[15], hops: f[16], msgId: readU64(f, 17), conv: a(25), from: a(41), content: f.slice(57) };
+      kind: f[14], st: f[15], hops: f[16], msgId: readU64(f, 17), conv: a(25), from: a(41), region: f[57] << 8 | f[58], content: f.slice(59) };
     case 0xb1: return { type: "historyEnd", req: f[1] | f[2] << 8, conv: a(3), count: f[19], more: !!f[20], oldest: readU64(f, 21) };
     case 0xb2: return { type: "readMark", conv: a(1), upTo: readU64(f, 17), unread: f[25] | f[26] << 8 };
     case 0xb3: return { type: "historyInfo", days: f[2] | f[3] << 8, count: rd32(f, 4) };

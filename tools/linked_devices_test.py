@@ -159,10 +159,10 @@ try:
     c.wait(lambda f: f[0] == 0x88 and f[17:] == b"#linked")
     time.sleep(1)
     b.send(frame(0x03, struct.pack("<H", 12), ch, b"From the phone"))
-    fc = c.wait(lambda f: f[0] == 0x84 and f[34:] == b"From the phone", what="C got the channel message")
+    fc = c.wait(lambda f: f[0] == 0x84 and f[36:] == b"From the phone", what="C got the channel message")
     assert fc[17:33] == M, f"C sees the channel message from {fc[17:33].hex()[:8]}, not the person"
-    a.wait(lambda f: f[0] == 0xb0 and f[57:].decode(errors="replace") == "From the phone", what="A shows it as its own")
-    assert not any(f[0] == 0x84 and f[34:] == b"From the phone" for f in a.events), "A shows the phone's message as from another"
+    a.wait(lambda f: f[0] == 0xb0 and f[59:].decode(errors="replace") == "From the phone", what="A shows it as its own")
+    assert not any(f[0] == 0x84 and f[36:] == b"From the phone" for f in a.events), "A shows the phone's message as from another"
     print("3a. channel: C sees the person; A shows the phone's message as its own")
 
     # 3b. A new device E (with history) is linked and syncs: it gets the
@@ -176,7 +176,7 @@ try:
     a.send(frame(0x35, struct.pack("<H", 21), E))
     e.wait(lambda f: f[0] == 0xb6 and f[1] == 2, what="E member")
     e.send(frame(0x37, struct.pack("<H", 22), bytes([9])))
-    hist = lambda f, t: f[0] == 0xb0 and f[57:].decode(errors="replace") == t
+    hist = lambda f, t: f[0] == 0xb0 and f[59:].decode(errors="replace") == t
     e.wait(lambda f: hist(f, "Hello person"), secs=30, what="E got the old message by sync")
     e.wait(lambda f: hist(f, "Hi from the PC"), secs=30, what="E got the old sent message by sync")
     assert not any(f[0] == 0x83 for f in e.events), "a synced message must not look new"
@@ -210,7 +210,7 @@ try:
     time.sleep(1)
     b.send(frame(0x03, struct.pack("<H", 13), ch, b"Phone to E"))
     e.wait(lambda f: hist(f, "Phone to E"), what="E shows the phone's message as its own")
-    assert not any(f[0] == 0x84 and f[34:] == b"Phone to E" for f in e.events), "E shows the phone's message as from another device"
+    assert not any(f[0] == 0x84 and f[36:] == b"Phone to E" for f in e.events), "E shows the phone's message as from another device"
     print("3d. channel: E shows the phone's message as its own without a certificate")
 
     # 4. The phone is off; C writes to the person. C's host keeps it under the

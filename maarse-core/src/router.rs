@@ -402,6 +402,8 @@ pub enum Action {
         dest: Address,
         payload: Buf,
         hops: u8,
+        /// Region the packet was sent to (0 = none).
+        region: u16,
     },
     /// We have found a route.
     RouteLearned { dest: Address, hops: u8 },
@@ -2653,6 +2655,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     dest: self.addr,
                     payload: Buf::from_slice(msg).unwrap_or_default(),
                     hops: 0,
+                    region: 0,
                 });
             }
             // Delivered (again): tell the carrier, so it stops. With app acks
@@ -3283,6 +3286,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     dest: self.addr,
                     payload: Buf::from_slice(data).unwrap_or_default(),
                     hops: h.hops,
+                    region: 0,
                 });
             }
             // Do not answer right away: wait for more copies along other routes and
@@ -3522,6 +3526,7 @@ impl<const R: usize, const D: usize> Router<R, D> {
                     dest,
                     payload: Buf::from_slice(&p).unwrap_or_default(),
                     hops: h.hops,
+                    region: 0,
                 });
             }
             _ if h.dest == self.addr
@@ -3848,6 +3853,7 @@ fn deliver(pkt: &Packet, out: &mut Actions) {
         dest: pkt.header.dest,
         payload: Buf::from_slice(payload).unwrap_or_default(),
         hops: pkt.header.hops,
+        region: pkt.header.region,
     });
 }
 

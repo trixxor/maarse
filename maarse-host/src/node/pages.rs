@@ -288,9 +288,13 @@ impl Node {
         !self.pages.off && self.router.role != maarse_core::Role::Client
     }
 
+    /// This node's value for [`PAGES_STATE`].
+    pub(super) fn pages_state_value(&self) -> u8 {
+        if self.pages.off { 3 } else if self.router.role == maarse_core::Role::Client { 2 } else { 1 }
+    }
+
     pub(super) fn publish_pages_state(&self) {
-        let state = if self.pages.off { 3 } else if self.router.role == maarse_core::Role::Client { 2 } else { 1 };
-        PAGES_STATE.store(state, std::sync::atomic::Ordering::Relaxed);
+        PAGES_STATE.store(self.pages_state_value(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Markup for the answer to `path`.

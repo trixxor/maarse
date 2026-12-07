@@ -5482,7 +5482,8 @@ pub(super) mod file_interop_tests {
             let node = Node::new(&c).unwrap();
             let on = node.pages_on();
             let markup = node.page_markup("index");
-            let state = super::pages::PAGES_STATE.load(std::sync::atomic::Ordering::Relaxed);
+            // The node's own value: the global PAGES_STATE is also written by nodes in tests running at the same time.
+            let state = node.pages_state_value();
             let _ = std::fs::remove_dir_all(&dir);
             (on, markup.contains("Hello"), state)
         };
@@ -6100,6 +6101,9 @@ mod channel_area_tests {
 
     #[test]
     fn a_received_message_shows_and_keeps_its_area() {
+        // A received message makes the radios beep through the global device list, which the
+        // firmware update tests fill with fake radios: run one at a time with them.
+        let _one = crate::fwupdate::tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let (mut n, rx) = node("recv");
         n.hist = hist::Hist::open(&n.data_dir, Some(30));
         n.command(1, Command::JoinChannel { name: text(b"#test") });

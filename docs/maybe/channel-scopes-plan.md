@@ -68,6 +68,51 @@ Words: "Area" in the UI; "region scope" only under Details. No new tab.
   the car shows all messages regardless of filter.
 - Setup flows and connection modes are not touched (who-is-the-node rule).
 
+### Exact UI texts (identical on Android and web, so `i18n/da.json` keys match)
+
+| English (key) | Danish |
+| --- | --- |
+| Everywhere | Overalt |
+| Who gets your messages? | Hvem får dine beskeder? |
+| Your area: {0} | Dit område: {0} |
+| More areas | Flere områder |
+| Other area name | Andet områdenavn |
+| Only repeaters in this area pass your messages on. You still receive messages from everywhere your radio hears. | Kun repeatere i dette område sender dine beskeder videre. Du modtager stadig beskeder fra alle steder, din radio kan høre. |
+| Use up to 24 letters, digits or -. | Brug op til 24 bogstaver, tal eller -. |
+| All | Alle |
+| No area | Uden område |
+| Other area | Andet område |
+| Area | Område |
+| Default area for new channels and adverts | Standardområde for nye kanaler og adverts |
+| Denmark | Danmark |
+| North Jutland | Nordjylland |
+| Central Jutland | Midtjylland |
+| Southern Denmark | Syddanmark |
+| Zealand | Sjælland |
+| Capital Region | Hovedstaden |
+
+Area names map: `dk` Denmark, `nordjylland` North Jutland, `midtjylland` Central Jutland,
+`syddanmark` Southern Denmark, `sjaelland` Zealand, `hovedstaden` Capital Region; any
+other name is shown as typed. Each UI agent writes its new Danish strings to
+`i18n/pending-<android|web>.json`; the lead merges them into `i18n/da.json`.
+
+### Data the UI uses (built in batches A and B)
+
+- **Må:rse:** `ChannelReceived` and `HistoryItem` carry `region` (u16, 0 = none);
+  Android `Ev.Channel.region`, web decoder field `region`. The client turns the ID
+  into a name with its own `regionId(name)` (FNV, test vectors in
+  `maarse-core/tests/region_vectors.json`) over the known names: the six above, the
+  areas of the person's joined channels, and the node's regions (`GetRegions`).
+  No match: "Other area". A channel's area is the `@region` part of its name in
+  `ChannelJoined`; set it with `JoinChannel` `name@area` (or plain `name` to clear).
+  Messages we send store no area: show none on them.
+- **MeshCore** (backbone JSON): each history message has `scope` (`""` none, `"?"`
+  unknown, else the name); history replies have top-level `scope` (the
+  conversation's area); `overview` conversations have `scope` and `overview` has a
+  `scopes` map (`{"public": "dk", "channel-hike": "nordjylland"}`); set with
+  operation `set-scope:<conversation>:<hex of name, empty = clear>`, conversation
+  `public` or `channel-<name>`; its reply has `scopes`.
+
 ## Batches
 
 ### A: Må:rse core, firmware, host (agent 1)

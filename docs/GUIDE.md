@@ -998,6 +998,8 @@ connected, the backbone cannot be reached, the account has no access, or the
 backbone is reached but the radio gateway is not connected to it. The client tries
 as soon as the node is online and again every 10 seconds after a failure.
 
+**Areas of MeshCore channels.** Besides the default region in *Sending settings*, Public and every channel can have its own area (the backbone file `scopes.txt` in the person folder, lines `<conversation> <region>`, written by the operation `set-scope:<conversation>:<hex of the region, empty to clear>`). A channel with an area goes out as one copy with that region's transport code, so only repeaters that know the area pass it on; without an area the default region list applies. Received channel messages carry the area they were sent to (`scope` in the history: empty for none, `?` for a code that matches no known name; known names are dk, nordjylland, midtjylland, syddanmark, sjaelland, hovedstaden and the person's own areas). An area is for sorting and saving airtime, not access control. Adverts, direct messages and repeater requests keep the default region list.
+
 **Name.** Your Må:rse name (Settings → Your name) is also the MeshCore node's name;
 it goes out with the next advert.
 

@@ -7,6 +7,7 @@
 #include <cctype>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <SHA256.h>
 
 #define SEND_TIMEOUT_BASE_MILLIS          500
@@ -172,26 +173,47 @@ void VirtualNode::onChannelMessageRecv(const mesh::GroupChannel& channel, mesh::
   printf("%s [%s] PUBLIC (%s, hops %d): %s\n", ts().c_str(), tag(), pkt->isRouteDirect() ? "direct" : "flood",
          pkt->getPathHashCount(), text);
   fflush(stdout);
-  if (_public && memcmp(channel.secret, _public->channel.secret, sizeof(channel.secret)) == 0) {
-    logMessage("public", false, timestamp, text);
-    return;
-  }
+  const std::string conversation = conversationOf(channel);
+  if (conversation.empty()) return;
+  logMessage(conversation, false, timestamp, text, receivedArea(pkt));
+}
+
+// The conversation a group channel belongs to: "public", "channel-<name>", or empty if it is not ours.
+std::string VirtualNode::conversationOf(const mesh::GroupChannel& channel) {
+  if (_public && memcmp(channel.secret, _public->channel.secret, sizeof(channel.secret)) == 0) return "public";
   for (int index = 1; index < MAX_GROUP_CHANNELS; ++index) {
     ChannelDetails details{};
     if (getChannel(index, details) && details.name[0] && memcmp(channel.secret, details.channel.secret, sizeof(channel.secret)) == 0) {
-      logMessage(std::string("channel-") + details.name, false, timestamp, text);
-      return;
+      return std::string("channel-") + details.name;
     }
   }
+  return std::string();
 }
 
-void VirtualNode::logMessage(const std::string& conversation, bool outgoing, uint32_t timestamp, const char* message) {
+// The area a received packet was sent to: "-" without a transport code, the name of the first known
+// area whose code matches, otherwise "?". Known: the built-in Danish names, the radio.txt regions and
+// the areas in scopes.txt. Only names can be recognised, so an unlisted area shows as "?".
+std::string VirtualNode::receivedArea(const mesh::Packet* pkt) const {
+  if (!pkt->hasTransportCodes()) return "-";
+  std::set<std::string> known = {"dk", "nordjylland", "midtjylland", "syddanmark", "sjaelland", "hovedstaden"};
+  for (const auto& region : _radioRegions) known.insert(region);
+  for (const auto& entry : _scopes) known.insert(entry.second);
+  for (const auto& name : known) {
+    std::array<uint8_t, 16> key;
+    if (regionKey(name, key) && transportCode(pkt, key) == pkt->transport_codes[0]) return name;
+  }
+  return "?";
+}
+
+void VirtualNode::logMessage(const std::string& conversation, bool outgoing, uint32_t timestamp, const char* message, const std::string& area) {
   if (!_service) return;
   const size_t length = strnlen(message, MAX_TEXT_LEN);
   char encoded[MAX_TEXT_LEN * 2 + 1];
   mesh::Utils::toHex(encoded, reinterpret_cast<const uint8_t*>(message), length);
   if (FILE* out = fopen(path((conversation + "-history.txt").c_str()).c_str(), "ab")) {
-    fprintf(out, "%s %u %s\n", outgoing ? "out" : "in", timestamp, encoded);
+    // "<in|out> <time> <hex> [<area>]"; the area is "-" for none and "?" for a tag that is not known.
+    if (area.empty()) fprintf(out, "%s %u %s\n", outgoing ? "out" : "in", timestamp, encoded);
+    else fprintf(out, "%s %u %s %s\n", outgoing ? "out" : "in", timestamp, encoded, area.c_str());
     fclose(out);
   }
 }
@@ -226,21 +248,78 @@ void VirtualNode::reloadRadio() {
   record >> size >> regions;
   _hashSize = (size >= 1 && size <= 3) ? (uint8_t)size : 1;
   _scopeKeys.clear();
+  _radioRegions.clear();
   std::istringstream list(regions);
   std::string region;
   while (_scopeKeys.size() < 8 && std::getline(list, region, ',')) {
     if (!region.empty() && region[0] == '#') region.erase(0, 1);
-    if (region.empty() || region.size() > 30) continue;
-    const std::string tagged = "#" + region;
-    SHA256 sha;
-    uint8_t digest[32];
-    sha.update(tagged.data(), tagged.size());
-    sha.finalize(digest, sizeof(digest));
     std::array<uint8_t, 16> key;
-    memcpy(key.data(), digest, key.size());
+    if (!regionKey(region, key)) continue;
     _scopeKeys.push_back(key);
+    _radioRegions.push_back(region);
   }
   printf("[%s] radio: path hash %u byte(s), %u scope(s)\n", tag(), _hashSize, (unsigned)_scopeKeys.size());
+}
+
+// The MeshCore region key: SHA-256 of "#name" cut to 16 bytes. False for a name that cannot be used.
+bool VirtualNode::regionKey(const std::string& region, std::array<uint8_t, 16>& key) {
+  if (region.empty() || region.size() > 30) return false;
+  const std::string tagged = "#" + region;
+  SHA256 sha;
+  uint8_t digest[32];
+  sha.update(tagged.data(), tagged.size());
+  sha.finalize(digest, sizeof(digest));
+  memcpy(key.data(), digest, key.size());
+  return true;
+}
+
+// The transport code of a packet for a region key (HMAC-SHA256 of the payload type and payload, as
+// MeshCore's TransportKey::calcTransportCode); codes 0000 and FFFF are reserved.
+uint16_t VirtualNode::transportCode(const mesh::Packet* pkt, const std::array<uint8_t, 16>& key) {
+  uint16_t code = 0;
+  SHA256 sha;
+  sha.resetHMAC(key.data(), key.size());
+  const uint8_t type = pkt->getPayloadType();
+  sha.update(&type, 1);
+  sha.update(pkt->payload, pkt->payload_len);
+  sha.finalizeHMAC(key.data(), key.size(), &code, 2);
+  if (code == 0) code++;
+  else if (code == 0xFFFF) code--;
+  return code;
+}
+
+// scopes.txt: "<conversation> <region>" per line. Re-read like radio.txt; a line that does not parse is ignored.
+void VirtualNode::reloadScopes() {
+  std::ifstream file(path("scopes.txt"), std::ios::binary);
+  const std::string config((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  if (config == _scopesConfig) return;
+  _scopesConfig = config;
+  _scopes.clear();
+  std::istringstream lines(config);
+  std::string line;
+  while (std::getline(lines, line)) {
+    std::istringstream fields(line);
+    std::string conversation, region, extra;
+    if (!(fields >> conversation >> region) || (fields >> extra)) continue;
+    if (!region.empty() && region[0] == '#') region.erase(0, 1);
+    std::array<uint8_t, 16> key;
+    if (regionKey(region, key)) _scopes[conversation] = region;
+  }
+  printf("[%s] scopes: %u conversation(s) with an area\n", tag(), (unsigned)_scopes.size());
+}
+
+// The area of a conversation: its scopes.txt entry, or empty.
+std::string VirtualNode::areaOf(const std::string& conversation) const {
+  const auto found = _scopes.find(conversation);
+  return found == _scopes.end() ? std::string() : found->second;
+}
+
+// Exactly one copy, with the transport code of the given region.
+void VirtualNode::floodScoped(mesh::Packet* pkt, const std::string& region, uint32_t delay_millis) {
+  std::array<uint8_t, 16> key;
+  if (!regionKey(region, key)) { floodOut(pkt, delay_millis); return; }
+  uint16_t codes[2] = {transportCode(pkt, key), 0};
+  sendFlood(pkt, codes, delay_millis, _hashSize);
 }
 
 // Every flood goes out with the configured path hash size. With scopes set it goes out once per
@@ -257,17 +336,7 @@ void VirtualNode::floodOut(mesh::Packet* pkt, uint32_t delay_millis) {
       if (!out) continue;
       *out = *pkt;
     }
-    const auto& key = _scopeKeys[i];
-    uint16_t codes[2];
-    SHA256 sha;
-    sha.resetHMAC(key.data(), key.size());
-    const uint8_t type = out->getPayloadType();
-    sha.update(&type, 1);
-    sha.update(out->payload, out->payload_len);
-    sha.finalizeHMAC(key.data(), key.size(), &codes[0], 2);
-    if (codes[0] == 0) codes[0]++;           // codes 0000 and FFFF are reserved
-    else if (codes[0] == 0xFFFF) codes[0]--;
-    codes[1] = 0;
+    uint16_t codes[2] = {transportCode(out, _scopeKeys[i]), 0};
     sendFlood(out, codes, delay_millis + i * 400, _hashSize);
   }
 }
@@ -298,9 +367,16 @@ bool VirtualNode::sendChannelMessage(const ChannelDetails& details, const std::s
   sent.timestamp = timestamp;
   packet->calculatePacketHash(sent.hash);
   sent.tracksHash = true;
-  floodOut(packet);
+  // The channel's own area (one copy), else the radio.txt behaviour. The history line records the area
+  // used: "-" for none, or when radio.txt sends several copies.
+  std::string area = areaOf(conversation);
+  if (!area.empty()) floodScoped(packet, area);
+  else {
+    floodOut(packet);
+    area = _radioRegions.size() == 1 ? _radioRegions[0] : "-";
+  }
   trackSent(sent);
-  logMessage(conversation, true, timestamp, message);
+  logMessage(conversation, true, timestamp, message, area);
   return true;
 }
 

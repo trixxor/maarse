@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <array>
+#include <map>
 #include "VirtualRadio.h"
 
 class SystemMillis : public mesh::MillisecondClock {
@@ -64,9 +65,23 @@ class VirtualNode : public BaseChatMesh, ContactVisitor {
   uint8_t _hashSize = 1;
   std::vector<std::array<uint8_t, 16>> _scopeKeys;   // one MeshCore region key per scope; empty: unscoped
   std::string _radioConfig;
+  std::vector<std::string> _radioRegions;           // the region names from radio.txt
   void floodOut(mesh::Packet* pkt, uint32_t delay_millis = 0);
+
+  // ---- per-conversation areas, from the person's scopes.txt ("<conversation> <region>" per line,
+  // conversation = public or channel-<name>). A channel with an area goes out as exactly one copy with
+  // that region's transport code; without one the radio.txt behaviour in floodOut applies.
+  std::map<std::string, std::string> _scopes;
+  std::string _scopesConfig;
+  static bool regionKey(const std::string& region, std::array<uint8_t, 16>& key);
+  static uint16_t transportCode(const mesh::Packet* pkt, const std::array<uint8_t, 16>& key);
+  void floodScoped(mesh::Packet* pkt, const std::string& region, uint32_t delay_millis = 0);
+  std::string areaOf(const std::string& conversation) const;
+  std::string conversationOf(const mesh::GroupChannel& channel);
+  std::string receivedArea(const mesh::Packet* pkt) const;
 public:
   void reloadRadio();
+  void reloadScopes();
   void renameTo(const char* name);
 private:
   // What happened to the messages sent from here: repeaters that passed a channel message on,
@@ -119,7 +134,7 @@ private:
   void startScan(int secs, uint8_t filter);
   void printScan();
   void publishScan();
-  void logMessage(const std::string& conversation, bool outgoing, uint32_t timestamp, const char* message);
+  void logMessage(const std::string& conversation, bool outgoing, uint32_t timestamp, const char* message, const std::string& area = std::string());
   bool sendChannelMessage(const ChannelDetails& details, const std::string& conversation, const char* message);
   void printHeard();
   std::string nameFor(const uint8_t* pub_key) ;
@@ -152,7 +167,10 @@ protected:
   uint32_t calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t path_len) const override;
   void onSendTimeout() override;
   void sendFloodScoped(const ContactInfo&, mesh::Packet* pkt, uint32_t delay_millis = 0) override { floodOut(pkt, delay_millis); }
-  void sendFloodScoped(const mesh::GroupChannel&, mesh::Packet* pkt, uint32_t delay_millis = 0) override { floodOut(pkt, delay_millis); }
+  void sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pkt, uint32_t delay_millis = 0) override {
+    const std::string area = areaOf(conversationOf(channel));
+    if (area.empty()) floodOut(pkt, delay_millis); else floodScoped(pkt, area, delay_millis);
+  }
 
 public:
   VirtualNode(VirtualRadio& radio, mesh::RNG& rng, mesh::RTCClock& rtc)

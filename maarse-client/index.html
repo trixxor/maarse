@@ -2256,8 +2256,8 @@ function knownAreas() {
 }
 function areaOfId(id) { for (const n of knownAreas()) if (regionId(n) === id) return n; return null; }
 // An area key: "" no area, "?" an area we cannot name, else the name. Our own messages have none (null: not counted, never hidden).
-function msgAreaKey(m) { return m.mine || !m.region ? null : areaOfId(m.region) || "?"; }
-function mcMsgAreaKey(m) { return m.mine || !m.scope ? null : m.scope; }
+function msgAreaKey(m) { return m.mine ? null : !m.region ? "" : areaOfId(m.region) || "?"; }
+function mcMsgAreaKey(m) { return m.mine ? null : m.scope || ""; }
 const areaText = key => !key ? "" : key === "?" ? t("Other area") : areaLabel(key);
 // MeshCore: the area of a conversation (public, or a joined channel), from the newest answers.
 function mcScopeOf(o) {

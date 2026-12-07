@@ -12,7 +12,7 @@
 - Msg got `region` (DB column added in Db.onOpen); channel names with `@area` are shown without the area (Node.convTitle).
 
 ## Left / not checked
-- Phone check (adb) not done unless listed in the final report.
+- Phone check not done: adb showed no attached device (2026-12-07). Check chip, sheet, labels, filter in dark/light and font 1.3 once a phone is attached.
 
 ## Rerun
 cd android && ./gradlew assembleDebug testDebugUnitTest --tests '*AreasTest'

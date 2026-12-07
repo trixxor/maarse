@@ -4534,6 +4534,23 @@
     "ATAK input port": "ATAK input-port",
     "Må:rse listens on": "Må:rse lytter på",
     "Other apps": "Andre apps",
-    "On": "Til"
+    "On": "Til",
+    "Everywhere": "Overalt",
+    "Who gets your messages?": "Hvem får dine beskeder?",
+    "Your area: {0}": "Dit område: {0}",
+    "More areas": "Flere områder",
+    "Other area name": "Andet områdenavn",
+    "Only repeaters in this area pass your messages on. You still receive messages from everywhere your radio hears.": "Kun repeatere i dette område sender dine beskeder videre. Du modtager stadig beskeder fra alle steder, din radio kan høre.",
+    "Use up to 24 letters, digits or -.": "Brug op til 24 bogstaver, tal eller -.",
+    "No area": "Uden område",
+    "Other area": "Andet område",
+    "Area": "Område",
+    "Default area for new channels and adverts": "Standardområde for nye kanaler og adverts",
+    "Denmark": "Danmark",
+    "North Jutland": "Nordjylland",
+    "Central Jutland": "Midtjylland",
+    "Southern Denmark": "Syddanmark",
+    "Zealand": "Sjælland",
+    "Capital Region": "Hovedstaden"
   }
 }

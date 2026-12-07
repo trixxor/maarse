@@ -100,7 +100,7 @@ fun AreaSheet(current: String, meshcore: Boolean, onPick: (String) -> Unit, onDi
                 label = { RawText(tr("Other area name"), maxLines = 1) },
                 supportingText = if (typedOk) null else ({ RawText(tr("Use up to 24 letters, digits or -.")) }),
             )
-            TextButton(onClick = { onPick(typed.trim().lowercase()) }, enabled = typed.isNotBlank() && typedOk) { RawText(tr("Use")) }
+            TextButton(onClick = { onPick(typed.trim().lowercase()) }, enabled = typed.isNotBlank() && typedOk) { RawText(tr("Save")) }
         }
         RawText(
             tr("Only repeaters in this area pass your messages on. You still receive messages from everywhere your radio hears."),

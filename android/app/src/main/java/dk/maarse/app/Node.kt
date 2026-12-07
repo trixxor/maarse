@@ -147,8 +147,15 @@ object Node : LinkListener {
 
     fun convTitle(conv: String): String {
         val (k, a) = conv.split(":", limit = 2)
-        return if (k == "ch") "#" + (channels.value[a] ?: shortAddr(a)) else label(a)
+        return if (k == "ch") "#" + (channels.value[a]?.let { Areas.baseName(it) } ?: shortAddr(a)) else label(a)
     }
+
+    /** The area of a joined channel ("" = everywhere), the part after @ in its name. */
+    fun channelArea(conv: String): String = channels.value[conv.substringAfter(":")]?.let { Areas.ofChannel(it) }.orEmpty()
+
+    /** Names of areas known here: the person's channel areas and the areas the node serves (for resolving received area IDs). */
+    fun knownAreas(): List<String> =
+        channels.value.values.map { Areas.ofChannel(it) }.filter { it.isNotEmpty() } + (regions.value?.names?.split(",")?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }.orEmpty())
 
     /** Is a LoRa radio in use right now: as the node itself, or as the modem of this phone's node or server. */
     fun hasRadio(): Boolean = prefs.mode == Mode.BLE || ((prefs.mode == Mode.PHONE || prefs.mode == Mode.SERVER) && ModemBridge.enabled(app))
@@ -692,6 +699,12 @@ object Node : LinkListener {
 
     fun joinChannel(name: String) { send(Cmd.join(name.trim().removePrefix("#"))) }
 
+    /** Sets the area of a joined channel: join again as `name@area`, or plain `name` to send everywhere. */
+    fun setChannelArea(conv: String, area: String) {
+        val base = Areas.baseName(channels.value[conv.substringAfter(":")] ?: return)
+        send(Cmd.join(if (area.isEmpty()) base else "$base@$area"))
+    }
+
     /** The safety number with `addr`, or null while a key is missing. */
     fun safetyNumber(addr: String): String? {
         val mine = myKey.value ?: return null
@@ -751,7 +764,9 @@ object Node : LinkListener {
         val repeaterKey: String = "", val repeaterStatus: String = "", val totalUnread: Int = 0,
         val repeaterSeq: Long = 0, val repeaterKind: String = "", val repeaterData: String = "",
         val conversations: List<McConversation> = emptyList(), val nodes: List<McNode> = emptyList(), val scanning: Boolean = false,
-        val items: List<McMessage> = emptyList(), val scan: McScan = McScan(), val radio: McRadio = McRadio())
+        val items: List<McMessage> = emptyList(), val scan: McScan = McScan(), val radio: McRadio = McRadio(),
+        /** Area of each MeshCore channel: "public" or "channel-<name>" to the area name (absent = everywhere). */
+        val scopes: Map<String, String> = emptyMap())
     /** One row of the MeshCore conversation list; kind is public, channel or direct. */
     data class McConversation(val kind: String, val id: String, val title: String, val last: String, val mine: Boolean,
                               val unread: Int, val time: Long)
@@ -808,7 +823,9 @@ object Node : LinkListener {
                               val items: List<McMessage> = emptyList())
     /** A message in a MeshCore conversation. repeats: repeaters that passed our message on (-1: not known); delivered: acknowledged. */
     data class McMessage(val id: Long, val text: String, val mine: Boolean, val ts: Long, val repeats: Int = -1,
-                         val delivered: Boolean = false, val snr: Double = 0.0)
+                         val delivered: Boolean = false, val snr: Double = 0.0,
+                         /** Area the message was sent to: "" none, "?" an area we do not know, else its name. */
+                         val scope: String = "")
     /** Scan progress from the radio: waiting for it to start, listening now, nodes that answered so far. */
     /** Outgoing MeshCore flood settings: path hash size (1-3 bytes) and region scope ("" for none). */
     data class McRadio(val hashSize: Int = 1, val scope: String = "")
@@ -965,7 +982,7 @@ object Node : LinkListener {
                             List(array.length()) { index ->
                                 val o = array.getJSONObject(index)
                                 McMessage(o.optLong("id"), o.optString("text"), o.optBoolean("mine"), o.optLong("timestamp"),
-                                    if (o.has("repeats")) o.optInt("repeats") else -1, o.optBoolean("delivered"), o.optDouble("snr", 0.0))
+                                    if (o.has("repeats")) o.optInt("repeats") else -1, o.optBoolean("delivered"), o.optDouble("snr", 0.0), o.optString("scope"))
                             }
                         }
                         val contacts = json.optJSONArray("contacts")?.let { array -> List(array.length()) { array.optString(it) } }
@@ -992,6 +1009,10 @@ object Node : LinkListener {
                             results = if (background) previous.results else results,
                             messages = if (contact == null && channelName == null) messages ?: previous.messages else previous.messages,
                             items = if (contact == null && channelName == null) items ?: previous.items else previous.items,
+                            scopes = json.optJSONObject("scopes")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotEmpty() } }
+                                ?: (if (json.has("scope") && channelName != null) previous.scopes + ("channel-$channelName" to json.optString("scope"))
+                                    else if (json.has("scope") && contact == null && json.has("messages")) previous.scopes + ("public" to json.optString("scope"))
+                                    else previous.scopes).filterValues { it.isNotEmpty() },
                             radio = json.optJSONObject("radio")?.let { McRadio(it.optInt("hashSize", 1).coerceIn(1, 3), it.optString("scope")) } ?: previous.radio,
                             scan = json.optJSONObject("scan")?.let { McScan(it.optBoolean("waiting"), it.optBoolean("active"), it.optInt("found")) } ?: previous.scan,
                             unread = if (contact == null && channelName == null) json.optInt("unread", previous.unread) else previous.unread,
@@ -1162,8 +1183,8 @@ object Node : LinkListener {
 
     private fun setStatus(row: Long, s: String, msgId: Long? = null) { db.setStatus(row, s, msgId); bump() }
 
-    private fun incoming(conv: String, from: String, text: String, hops: Int, notifyTitle: String) {
-        db.insert(Msg(0, conv, false, from, text, System.currentTimeMillis(), "", 0, hops))
+    private fun incoming(conv: String, from: String, text: String, hops: Int, notifyTitle: String, region: Int = 0) {
+        db.insert(Msg(0, conv, false, from, text, System.currentTimeMillis(), "", 0, hops, region = region))
         bump()
         if (!CarInbox.inView(openConv, conv, appVisible)) {
             unread.update { it + (conv to (it[conv] ?: 0) + 1) }
@@ -1267,7 +1288,7 @@ object Node : LinkListener {
                 AtakBridge.onDirect(ev.from, ev.text)
             }
             is Ev.Channel -> incoming("ch:${ev.channel}", ev.from, ev.text, ev.hops,
-                "#${channels.value[ev.channel] ?: "channel"} · ${label(ev.from)}")
+                "#${channels.value[ev.channel]?.let { Areas.baseName(it) } ?: "channel"} · ${label(ev.from)}", ev.region)
             is Ev.Stats -> stats.update { PositionSource.mergeStats(it, ev.items) }.also { updateOffline(); History.onStats(stats.value) }
             is Ev.Gps -> gps.value = ev.info
             is Ev.Sweep -> addSweep(ev)
@@ -1335,7 +1356,7 @@ object Node : LinkListener {
         val existing = if (ev.outgoing && ev.msgId != 0L) db.byMsgId(ev.msgId) else null
         if (existing != null) { db.setStatus(existing, st); bump(); return }
         if (db.adopt(ev.id, conv, ev.outgoing, ev.from, text, ev.ts * 1000)) return
-        val row = db.insert(Msg(0, conv, ev.outgoing, ev.from, text, ev.ts * 1000, st, ev.msgId, ev.hops), ev.id)
+        val row = db.insert(Msg(0, conv, ev.outgoing, ev.from, text, ev.ts * 1000, st, ev.msgId, ev.hops, region = if (ev.outgoing) 0 else ev.region), ev.id)
         if (row > 0) bump()
     }
 

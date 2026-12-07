@@ -1,6 +1,7 @@
 package dk.maarse.app.ui
 
 import androidx.activity.compose.BackHandler
+import dk.maarse.app.Areas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -109,6 +110,9 @@ private fun payload(c: Node.McConversation, verb: String, argument: String = "")
     }
 }
 
+/** The conversation name the backbone uses for areas: "public" or "channel-<name>" (null for a direct chat). */
+private fun scopeKey(c: Node.McConversation) = if (c.kind == "public") "public" else "channel-${c.id}"
+
 private fun historyPayload(c: Node.McConversation) = if (c.kind == "public") "public-history" else payload(c, "history")
 
 private val zone: ZoneId get() = ZoneId.systemDefault()
@@ -211,7 +215,8 @@ fun McChatRow(c: Node.McConversation, mc: Node.MeshCoreAccess, onClick: () -> Un
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RawText(c.title, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val area = if (c.kind == "direct") "" else mc.scopes[scopeKey(c)].orEmpty()
+                    RawText(if (area.isEmpty()) c.title else c.title + " · " + areaTitle(area), Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     NetworkTag(kind)
                 }
                 Text(listTime(c.time), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = if (c.unread > 0) Mc.color else muted)
@@ -254,7 +259,7 @@ fun McSendingSettings(radio: Node.McRadio, onDone: () -> Unit) {
                     for (n in 1..3) @OptIn(ExperimentalMaterial3Api::class) FilterChip(size == n, { size = n }, label = { Text(plural(n, "byte"), maxLines = 1) })
                 }
                 OutlinedTextField(region, { region = it.replace(" ", "").replace("#", "") }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Regions, e.g. dk,dk-nordjylland", maxLines = 1) })
+                    label = { Text("Default area for new channels and adverts", maxLines = 1) })
                 Text("2 or 3 bytes need repeaters that support it. A region scope makes only repeaters with that region pass your messages on. With several regions, each message is sent once per region.", style = MaterialTheme.typography.bodySmall, color = muted)
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -336,11 +341,21 @@ fun McChatScreen(c: Node.McConversation, onBack: () -> Unit) {
         }
     }
     BackHandler(onBack = onBack)
-    val items = when (c.kind) {
+    val allItems = when (c.kind) {
         "public" -> mc.items
         "channel" -> mc.channel?.takeIf { it.contact == c.id }?.items.orEmpty()
         else -> mc.direct?.takeIf { it.contact == c.id }?.items.orEmpty()
     }
+    // Area chip, labels and filter, in channels only. My own messages stay visible under every filter.
+    val hasArea = c.kind != "direct"
+    val areaNow = if (hasArea) mc.scopes[scopeKey(c)].orEmpty() else ""
+    val areaOptions = if (hasArea) Areas.filterOptions(allItems.filter { !it.mine }.map { it.scope }) else emptyList()
+    val prefKey = "mc:" + c.kind + ":" + c.id
+    var filterRaw by remember(prefKey) { mutableStateOf(Node.prefs.areaFilter(prefKey)) }
+    val areaFilter: String? = when (filterRaw) { null -> null; "-" -> ""; else -> filterRaw }.takeIf { it == null || it in areaOptions }
+    val items = if (areaFilter == null) allItems else allItems.filter { it.mine || it.scope == areaFilter }
+    var areaOpen by remember { mutableStateOf(false) }
+    val areaScope = rememberCoroutineScope()
     val lastId = when (c.kind) {
         "public" -> mc.lastId
         "channel" -> mc.channel?.takeIf { it.contact == c.id }?.lastId ?: 0
@@ -373,10 +388,19 @@ fun McChatScreen(c: Node.McConversation, onBack: () -> Unit) {
                     }, style = MaterialTheme.typography.labelSmall, color = Mc.color, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (hasArea) AreaChip(areaNow, meshcore = true, modifier = Modifier.padding(end = 4.dp)) { areaOpen = true }
             if (node != null) IconButton(onClick = { Node.mcAsk("favorite:${node.key}:${if (node.favorite) 0 else 1}"); Node.mcAsk("nodes") }) {
                 Icon(if (node.favorite) Icons.Default.Star else Icons.Default.StarBorder, tr(if (node.favorite) "Remove from favourites" else "Add to favourites"),
                     tint = if (node.favorite) Mc.color else muted)
             }
+        }
+        if (areaOpen) AreaSheet(areaNow, meshcore = true, onDismiss = { areaOpen = false }, onPick = { area ->
+            areaOpen = false
+            areaScope.launch { Node.mcCall("set-scope:${scopeKey(c)}:${area.toByteArray().hex()}"); Node.mcAsk("overview") }
+        })
+        if (areaOptions.isNotEmpty()) AreaFilterRow(areaOptions, areaFilter) { v ->
+            filterRaw = when (v) { null -> null; "" -> "-"; else -> v }
+            Node.prefs.setAreaFilter(prefKey, filterRaw)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
             if (items.isEmpty()) item { Text("No messages yet. Say hello.", Modifier.padding(16.dp), color = muted) }
@@ -432,6 +456,7 @@ private fun McBubble(c: Node.McConversation, m: Node.McMessage, open: Boolean, l
     val delivered = m.mine && (m.delivered || m.repeats > 0)
     val meta: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!m.mine) AreaLabel(m.scope)
             Text(clock(m.ts), maxLines = 1, style = MaterialTheme.typography.labelSmall, color = muted)
             if (m.mine) Icon(if (delivered) Icons.Filled.DoneAll else Icons.Filled.Done, if (delivered) "Delivered" else "Sent", Modifier.size(15.dp),
                 tint = if (delivered) MaterialTheme.colorScheme.primary else muted)

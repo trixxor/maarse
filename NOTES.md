@@ -1,4 +1,18 @@
-# Batch B notes
+# Batch C (Android UI, channel areas)
 
-All 6 items done. Worker compiled with clang-cl+Ninja against MeshCore 75b04ef (checkout in scratchpad); not run.
-Rerun: cargo test -p maarse-host meshcore; cmake -S tools/meshcore-host -B <dir> -G Ninja -DMESHCORE_DIR=<checkout> -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+## Done
+1. Area chip in the channel header (Må:rse channels, violet for MeshCore Public/channels) + sheet "Who gets your messages?" (ui/AreasUi.kt).
+   Må:rse sets via `Node.setChannelArea` (JoinChannel `name@area` / plain `name`); MeshCore via `Node.mcCall("set-scope:<conv>:<hex>")`.
+2. Muted area label on received messages (BubbleMeta / McBubble). Må:rse area ID resolved with `Areas.regionId` over the six names + channel areas + node regions.
+3. Filter chips only with 2+ different areas among received messages; stored per chat in Prefs.areaFilter ("-" = No area). Own messages always stay visible.
+4. Chats list: " · <area>" after the name (Må:rse and MeshCore rows).
+5. MeshCore Sending settings field relabelled.
+6. AreasTest (reads maarse-core/tests/region_vectors.json by walking up from the working dir).
+7. i18n/pending-android.json (also has "Use", not in the plan table).
+- Msg got `region` (DB column added in Db.onOpen); channel names with `@area` are shown without the area (Node.convTitle).
+
+## Left / not checked
+- Phone check (adb) not done unless listed in the final report.
+
+## Rerun
+cd android && ./gradlew assembleDebug testDebugUnitTest --tests '*AreasTest'

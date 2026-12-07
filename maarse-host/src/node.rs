@@ -6101,10 +6101,13 @@ mod channel_area_tests {
     #[test]
     fn a_received_message_shows_and_keeps_its_area() {
         let (mut n, rx) = node("recv");
+        n.hist = hist::Hist::open(&n.data_dir, Some(30));
         n.command(1, Command::JoinChannel { name: text(b"#test") });
         let (_, key) = normalize_channel("#test");
         let ch = channel_address(&key);
         let from = Address([9; 16]);
+        // No name lookup: it would send a command to every radio (shared state between tests).
+        n.name_lookups.insert(from, Instant::now());
         let mut out = [0u8; 255];
         let len = seal::seal_channel(&key, &from, [1; 8], b"hello", &mut out).unwrap();
         n.on_deliver_in(PacketType::Channel, ch, &out[..len], 1, 0x1234);
@@ -6113,7 +6116,7 @@ mod channel_area_tests {
             ev.iter().any(|e| matches!(e, Event::ChannelReceived { region: 0x1234, hops: 1, .. })),
             "{ev:?}"
         );
-        let h = n.hist.store.as_ref().expect("history is on in the test config");
+        let h = n.hist.store.as_ref().expect("history is on");
         let (items, _) = h.page(Some(ch), 0, 10);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].region, 0x1234);

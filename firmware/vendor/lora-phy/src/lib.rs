@@ -63,6 +63,13 @@ where
         Ok(lora)
     }
 
+    /// Direct access to the radio driver, for the lab GFSK test (Må:rse patch). After raw use,
+    /// call `init()` to get LoRa back.
+    #[cfg(feature = "raw")]
+    pub fn radio_kind_mut(&mut self) -> &mut RK {
+        &mut self.radio_kind
+    }
+
     /// Wait for an IRQ event to occur
     pub async fn wait_for_irq(&mut self) -> Result<(), RadioError> {
         self.radio_kind.await_irq().await

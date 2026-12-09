@@ -13,6 +13,8 @@
 
 mod battery;
 mod ble;
+#[cfg(feature = "gfsk-lab")]
+mod gfsk_lab;
 mod ota;
 mod radio;
 #[cfg(feature = "sensor")]
@@ -261,6 +263,11 @@ async fn main(spawner: Spawner) {
     // ----- LoRa -----
     let mut spi_cfg = spim::Config::default();
     spi_cfg.frequency = spim::Frequency::M1;
+    // Lab build: the SX1262 takes up to 16 MHz; 8 MHz is the fastest the nRF SPIM2 does.
+    #[cfg(all(feature = "gfsk-lab", not(feature = "gfsk-lab-slowspi")))]
+    {
+        spi_cfg.frequency = spim::Frequency::M8;
+    }
     let spim = Spim::new(p.SPI2, Irqs, sck, miso, mosi, spi_cfg);
     let spi = ExclusiveDevice::new(spim, cs, Delay).unwrap();
     let (mut spi, mut reset, busy) = (spi, reset, busy);
@@ -288,6 +295,11 @@ async fn main(spawner: Spawner) {
     let radio_ok = lora.is_some();
     #[cfg(feature = "board-wismesh-tag")]
     tag::RADIO_FAILED.store(!radio_ok, core::sync::atomic::Ordering::Relaxed);
+    #[cfg(feature = "gfsk-lab")]
+    if let Some(lora) = lora {
+        spawner.spawn(gfsk_lab::lab_task(lora, led.0).unwrap());
+    }
+    #[cfg(not(feature = "gfsk-lab"))]
     if let Some(lora) = lora {
         spawner.spawn(radio::radio_task(lora, led.0, led.1, rng.next_u64(), radio_cfg).unwrap());
     }
@@ -350,6 +362,9 @@ async fn main(spawner: Spawner) {
     }
 
     // ----- USB -----
+    #[cfg(feature = "gfsk-lab")]
+    spawner.spawn(gfsk_lab::usb_task(p.USBD, Irqs).unwrap());
+    #[cfg(not(feature = "gfsk-lab"))]
     if !low_power {
         spawner.spawn(usb::usb_task(p.USBD, Irqs).unwrap());
     }
@@ -379,9 +394,17 @@ async fn main(spawner: Spawner) {
     }
 
     // ----- the node itself -----
-    let mut node =
-        maarse_fw_common::node::FwNode::new(identity, rng, flash, radio_cfg, radio_ok);
-    node.run().await;
+    #[cfg(feature = "gfsk-lab")]
+    {
+        let _ = (identity, rng, flash, radio_cfg, radio_ok);
+        core::future::pending::<()>().await;
+    }
+    #[cfg(not(feature = "gfsk-lab"))]
+    {
+        let mut node =
+            maarse_fw_common::node::FwNode::new(identity, rng, flash, radio_cfg, radio_ok);
+        node.run().await;
+    }
 }
 
 /// Talks directly to the SX1262 over SPI before lora-phy takes over: reads the sync

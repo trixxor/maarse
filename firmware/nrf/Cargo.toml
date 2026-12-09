@@ -17,6 +17,10 @@ board-wismesh-tag = ["embassy-nrf/nfc-pins-as-gpio"]
 board-xiao-nrf52840 = []
 # Sensor setups: for boards with free pins.
 sensor = ["maarse-fw-common/sensor"]
+# Lab only: raw GFSK test console instead of the node (docs/maybe/gfsk-stage0-notes.md).
+gfsk-lab = ["lora-phy/raw"]
+# Lab only: keep the SPI at 1 MHz like the release build (default of gfsk-lab is 8 MHz).
+gfsk-lab-slowspi = ["gfsk-lab"]
 
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["inline-asm"] }

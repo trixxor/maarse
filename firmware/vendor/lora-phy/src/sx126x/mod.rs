@@ -76,6 +76,40 @@ where
         Self { intf, config }
     }
 
+    /// Raw command write (Må:rse patch, feature `raw`): waits for BUSY afterwards.
+    #[cfg(feature = "raw")]
+    pub async fn raw_write(&mut self, cmd: &[u8]) -> Result<(), RadioError> {
+        self.intf.write(cmd, false).await
+    }
+
+    /// Raw command followed by a payload in one chip-select window (WriteBuffer).
+    #[cfg(feature = "raw")]
+    pub async fn raw_write_payload(&mut self, cmd: &[u8], payload: &[u8]) -> Result<(), RadioError> {
+        self.intf.write_with_payload(cmd, payload, false).await
+    }
+
+    /// Raw read: the status byte is returned and `out` is filled.
+    #[cfg(feature = "raw")]
+    pub async fn raw_read(&mut self, cmd: &[u8], out: &mut [u8]) -> Result<u8, RadioError> {
+        self.intf.read_with_status(cmd, out).await
+    }
+
+    /// RF switch: 0 = off, 1 = receive, 2 = transmit.
+    #[cfg(feature = "raw")]
+    pub async fn raw_rf_switch(&mut self, mode: u8) -> Result<(), RadioError> {
+        match mode {
+            1 => self.intf.iv.enable_rf_switch_rx().await,
+            2 => self.intf.iv.enable_rf_switch_tx().await,
+            _ => self.intf.iv.disable_rf_switch().await,
+        }
+    }
+
+    /// Waits for DIO1 to go high.
+    #[cfg(feature = "raw")]
+    pub async fn raw_wait_irq(&mut self) -> Result<(), RadioError> {
+        self.intf.iv.await_irq().await
+    }
+
     // Utility functions
     async fn add_register_to_retention_list(&mut self, register: Register) -> Result<(), RadioError> {
         let mut buffer = [0x00u8; (1 + (2 * MAX_NUMBER_REGS_IN_RETENTION)) as usize];

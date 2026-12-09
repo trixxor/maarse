@@ -20,7 +20,25 @@ pub trait OtaPort: Staging {
     /// Installs the verified image in the staging area and restarts.
     /// Only returns on error.
     fn install(&mut self, m: &Manifest) -> &'static str;
+    /// True when this run is a trial of a new firmware (not yet confirmed).
+    /// Boards without rollback never have a trial.
+    fn on_trial(&self) -> bool {
+        false
+    }
+    /// True when the last update was rolled back to this firmware.
+    fn rolled_back(&self) -> bool {
+        false
+    }
+    /// Ends the trial. `keep`: mark the running firmware good. Otherwise
+    /// mark it bad and restart into the previous one (does not return).
+    /// Returns false if the mark could not be written.
+    fn confirm(&mut self, _keep: bool) -> bool {
+        false
+    }
 }
+
+/// How long a new firmware may run on trial without `OtaConfirm`.
+pub const TRIAL_SECS: u64 = 15 * 60;
 
 /// The release key the firmware trusts.
 fn release_key() -> Option<[u8; 32]> {
@@ -44,6 +62,12 @@ pub struct OtaManager {
     rx: Receiver,
     key: Option<[u8; 32]>,
     install_at: Option<Instant>,
+    /// The end of the firmware trial (none when not on trial).
+    trial_until: Option<Instant>,
+    /// A requested rollback, delayed so the reply gets out first.
+    reject_at: Option<Instant>,
+    /// The last update was rolled back (until the next `OtaBegin`).
+    rolled_back: bool,
     /// The board ID, learned from the port the first time a command arrives
     /// (0 on a board that cannot be updated).
     board: u16,
@@ -57,19 +81,48 @@ impl Default for OtaManager {
 
 impl OtaManager {
     pub fn new() -> Self {
-        OtaManager { rx: Receiver::new(), key: release_key(), install_at: None, board: 0 }
+        OtaManager {
+            rx: Receiver::new(),
+            key: release_key(),
+            install_at: None,
+            trial_until: None,
+            reject_at: None,
+            rolled_back: false,
+            board: 0,
+        }
+    }
+
+    /// Called once at start-up: picks up a trial or a rollback from the board.
+    pub fn start(&mut self, port: Option<&mut dyn OtaPort>) {
+        if let Some(p) = port {
+            self.board = p.board();
+            self.rolled_back = p.rolled_back();
+            if p.on_trial() {
+                self.trial_until = Some(Instant::now() + Duration::from_secs(TRIAL_SECS));
+            }
+        }
+    }
+
+    /// True while a new firmware runs on trial.
+    pub fn on_trial(&self) -> bool {
+        self.trial_until.is_some()
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.install_at
+        [self.install_at, self.trial_until, self.reject_at].into_iter().flatten().min()
     }
 
     fn state(&self, req: u16, code: u8, msg: &str) -> Event {
         let m = self.rx.manifest;
+        // On trial, `next` holds the seconds left.
+        let next = match (code, self.trial_until) {
+            (ota_state::TRIAL, Some(t)) => t.saturating_duration_since(Instant::now()).as_secs() as u32,
+            _ => self.rx.next,
+        };
         Event::OtaState {
             req,
             state: code,
-            next: self.rx.next,
+            next,
             size: m.map_or(0, |m| m.size),
             version: m.map_or(0, |m| m.version),
             current: fw_version(),
@@ -86,8 +139,11 @@ impl OtaManager {
     fn current(&self, req: u16, msg: &str) -> Event {
         let code = if self.install_at.is_some() {
             ota_state::INSTALLING
+        } else if self.trial_until.is_some() {
+            ota_state::TRIAL
         } else {
             match self.rx.state {
+                State::Idle if self.rolled_back => ota_state::ROLLED_BACK,
                 State::Idle => ota_state::IDLE,
                 State::Receiving => ota_state::RECEIVING,
                 State::Verified => ota_state::VERIFIED,
@@ -100,13 +156,37 @@ impl OtaManager {
     /// radio from an administrator (then "allow older version" is ignored).
     pub fn handle(&mut self, port: Option<&mut dyn OtaPort>, cmd: &Command, remote: bool) -> Event {
         let req = match cmd {
-            Command::OtaBegin { req, .. } | Command::OtaChunk { req, .. } | Command::OtaEnd { req, .. } => *req,
+            Command::OtaBegin { req, .. }
+            | Command::OtaChunk { req, .. }
+            | Command::OtaEnd { req, .. }
+            | Command::OtaConfirm { req, .. } => *req,
             _ => 0,
         };
         let Some(port) = port else {
             return self.state(req, ota_state::UNSUPPORTED, "This board cannot be updated over the air");
         };
         self.board = port.board();
+        if let Command::OtaConfirm { keep, .. } = cmd {
+            if self.trial_until.is_none() {
+                return self.current(req, "No firmware trial is running");
+            }
+            if *keep {
+                if !port.confirm(true) {
+                    // The trial keeps running: a later Confirm may still work,
+                    // and a restart rolls back as before.
+                    return self.state(req, ota_state::ERROR, "Could not save the confirmation; try again");
+                }
+                self.trial_until = None;
+                self.reject_at = None;
+                return self.current(req, "Firmware confirmed");
+            }
+            let delay = if remote { INSTALL_DELAY_REMOTE } else { INSTALL_DELAY_LOCAL };
+            self.reject_at.get_or_insert(Instant::now() + delay);
+            return self.current(req, "Rolling back to the previous firmware");
+        }
+        if matches!(cmd, Command::OtaBegin { .. }) && self.trial_until.is_some() {
+            return self.state(req, ota_state::ERROR, "Confirm or roll back the new firmware first");
+        }
         let Some(key) = self.key else {
             return self.state(req, ota_state::UNSUPPORTED, "OTA is disabled without a valid release key");
         };
@@ -115,6 +195,7 @@ impl OtaManager {
         }
         let res = match cmd {
             Command::OtaBegin { flags, manifest, .. } => {
+                self.rolled_back = false;
                 let policy = Policy {
                     public_key: key,
                     board: port.board(),
@@ -149,8 +230,23 @@ impl OtaManager {
     /// Called when [`Self::deadline`] is reached. Returns an error text if
     /// the installation could not start (otherwise the node restarts).
     pub fn on_timer(&mut self, port: Option<&mut dyn OtaPort>) -> Option<&'static str> {
+        let now = Instant::now();
+        let expired = self.trial_until.is_some_and(|t| now >= t);
+        let rejected = self.reject_at.is_some_and(|t| now >= t);
+        if expired || rejected {
+            // Does not return on a board with rollback.
+            self.trial_until = None;
+            self.reject_at = None;
+            return match port {
+                Some(p) => {
+                    p.confirm(false);
+                    Some("Rollback failed")
+                }
+                None => Some("Rollback aborted: no OTA port"),
+            };
+        }
         let at = self.install_at?;
-        if Instant::now() < at {
+        if now < at {
             return None;
         }
         self.install_at = None;

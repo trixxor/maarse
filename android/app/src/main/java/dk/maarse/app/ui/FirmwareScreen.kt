@@ -91,8 +91,21 @@ fun FirmwareSection() {
                 gh == null && own == null -> tr("Running {0} · up to date", dev.optString("current_text"))
                 else -> tr("Running {0}", dev.optString("current_text"))
             }
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (dev.optBoolean("can_update")) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val trial = dev.optBoolean("trial")
+            if (trial) {
+                // The new firmware runs on trial: keep it, or the radio goes back by itself.
+                Text(tr("Testing the new firmware – {0} min left", maxOf(1, (dev.optInt("trial_left") + 59) / 60)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = { Firmware.confirm(dev.optInt("id"), true) }) { Text(tr("Keep this version")) }
+                    // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+                    if (dev.optString("kind") == "wifi-modem") Text(tr("To go back, restart the radio."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = { Firmware.confirm(dev.optInt("id"), false) }) { Text(tr("Go back")) }
+                }
+            } else {
+                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (dev.optBoolean("rolled_back")) Text(tr("The new firmware did not start properly, so the radio went back to the previous version."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (dev.optBoolean("can_update") && !trial) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val board = dev.optString("board_name")
                 if (gh != null) Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), dev.optString("name"), board, gh, "github") }) { Text(tr("Update to {0}", gh)) }
                 if (own != null && own != gh) OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), dev.optString("name"), board, own, "local") }) { Text(tr("Update to {0} (my file)", own)) }

@@ -1344,8 +1344,20 @@ function fwRender() {
     else if (d.state === 5) line = "cannot be updated over the air" + (d.note ? ": " + d.note : "");
     else if (!d.board) line = "older firmware that cannot update itself: update it once over USB with the web flasher";
     else line = "running " + d.current_text + (d.github_newer || d.local_newer ? "" : " · up to date");
+    if (d.trial) line = `Testing the new firmware – ${Math.max(1, Math.ceil(d.trial_left / 60))} min left`;
     h.textContent = `${kind} · ${d.name} · ${line} `; row.append(h);
-    if (d.can_update) {
+    if (d.trial) {
+      // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+      const choices = d.kind === "wifi-modem" ? [["Keep this version", true]] : [["Keep this version", true], ["Go back", false]];
+      for (const [label, keep] of choices) {
+        const k = document.createElement("button"); k.className = keep ? "b on" : "b"; k.textContent = label;
+        k.onclick = () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep }); row.append(k, " ");
+      }
+      if (d.kind === "wifi-modem") { const w = document.createElement("span"); w.className = "help"; w.textContent = "To go back, restart the radio."; row.append(w); }
+    } else if (d.rolled_back) {
+      const w = document.createElement("div"); w.className = "help"; w.textContent = "The new firmware did not start properly, so the radio went back to the previous version."; row.append(w);
+    }
+    if (d.can_update && !d.trial) {
       if (d.github_newer) { const u = document.createElement("button"); u.className = "b on"; u.textContent = "Update to " + d.github_newer; u.disabled = busy; u.onclick = () => fwUpdate(d, "github", d.github_newer); row.append(u, " "); }
       if (d.local_newer && d.local_newer !== d.github_newer) { const u = document.createElement("button"); u.className = "b"; u.textContent = "Update to " + d.local_newer + " (my file)"; u.disabled = busy; u.onclick = () => fwUpdate(d, "local", d.local_newer); row.append(u); }
     }

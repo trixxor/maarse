@@ -12,14 +12,17 @@
 //! ```
 //!
 //! The new firmware is written to the partition that is not running, and
-//! verified (signature + SHA-256). Then `otadata` points to it, and
-//! the node restarts. If the new app is invalid, the bootloader starts the
-//! old one. The running app is marked as valid at start-up ([`mark_booted`]),
-//! so a bootloader with rollback enabled does not roll back.
+//! verified (signature + SHA-256). Then `otadata` points to it (state `New`),
+//! and the node restarts. The new firmware runs on trial: until it gets
+//! `OtaConfirm` (keep) it is not marked `Valid`. Any restart before that, or
+//! 15 minutes without a confirmation, marks it `Invalid` and restarts; the
+//! bootloader then starts the old firmware. (The stock bootloader has no
+//! rollback of its own; it only skips an `Invalid` otadata entry.)
 
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
-use esp_bootloader_esp_idf::partitions::{self, PARTITION_TABLE_MAX_LEN};
+use embedded_storage::nor_flash::NorFlash;
+use esp_bootloader_esp_idf::partitions::{self, AppPartitionSubType, PARTITION_TABLE_MAX_LEN};
 use esp_storage::FlashStorage;
 use maarse_crypto::ota::{Manifest, board};
 use maarse_fw_common::storage::OtaConfig;
@@ -33,9 +36,18 @@ const OTA_0: u32 = 0x10000;
 const OTA_1: u32 = 0x220000;
 const SLOT: u32 = 0x200000;
 
-/// Marks the running app as valid and finds the staging area (the
-/// partition that is not running). `None` with the old partition table
-/// (`factory`): then the node can only be updated over USB with espflash.
+/// The result of the early boot check.
+enum Boot {
+    Normal,
+    /// First run of a new firmware: on trial until `OtaConfirm`.
+    Trial,
+    /// The last update was rolled back to this firmware.
+    RolledBack,
+}
+
+/// Finds the staging area (the partition that is not running) and does the
+/// rollback check (see the module text). `None` with the old partition
+/// table (`factory`): then the node can only be updated over USB with espflash.
 pub fn config(flash: &mut FlashStorage<'static>, meta: u32) -> Option<OtaConfig<FlashStorage<'static>>> {
     let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
     let booted = {
@@ -47,16 +59,66 @@ pub fn config(flash: &mut FlashStorage<'static>, meta: u32) -> Option<OtaConfig<
         OTA_1 => OTA_0,
         _ => return None,
     };
-    mark_booted(flash);
-    Some(OtaConfig { board: BOARD, staging, capacity: SLOT, meta, install })
+    let boot = boot_check(flash, booted);
+    let rolled_back = matches!(boot, Boot::RolledBack);
+    if rolled_back {
+        // The rejected image must not be applied again from an old, verified staging area.
+        let _ = NorFlash::erase(flash, meta, meta + 4096);
+    }
+    Some(OtaConfig {
+        board: BOARD,
+        staging,
+        capacity: SLOT,
+        meta,
+        install,
+        trial: matches!(boot, Boot::Trial),
+        rolled_back,
+        finish: Some(finish),
+    })
 }
 
-fn mark_booted(flash: &mut FlashStorage<'static>) {
+/// Rule: any restart before `OtaConfirm` is a rollback. The new image's state
+/// is `New` at its first start (set by `install`); it becomes `PendingVerify`
+/// then. Seeing `PendingVerify` again means it restarted without being
+/// confirmed: mark it `Invalid` and restart (the bootloader then starts the
+/// other slot). An `Invalid`/`Aborted` selected slot that is not the running
+/// one means the update was rolled back.
+fn boot_check(flash: &mut FlashStorage<'static>, booted: u32) -> Boot {
     let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
-    if let Ok(mut ota) = OtaUpdater::new(flash, &mut buf)
-        && matches!(ota.current_ota_state(), Ok(OtaImageState::New | OtaImageState::PendingVerify))
-    {
-        let _ = ota.set_current_ota_state(OtaImageState::Valid);
+    let Ok(mut ota) = OtaUpdater::new(flash, &mut buf) else { return Boot::Normal };
+    let (Ok(state), Ok(sel)) = (ota.current_ota_state(), ota.selected_partition()) else {
+        return Boot::Normal;
+    };
+    let selected = match sel {
+        AppPartitionSubType::Ota0 => OTA_0,
+        AppPartitionSubType::Ota1 => OTA_1,
+        _ => return Boot::Normal,
+    };
+    match state {
+        OtaImageState::New if selected == booted => {
+            let _ = ota.set_current_ota_state(OtaImageState::PendingVerify);
+            Boot::Trial
+        }
+        OtaImageState::PendingVerify if selected == booted => {
+            let _ = ota.set_current_ota_state(OtaImageState::Invalid);
+            esp_hal::system::software_reset()
+        }
+        OtaImageState::Invalid | OtaImageState::Aborted if selected != booted => Boot::RolledBack,
+        _ => Boot::Normal,
+    }
+}
+
+/// Ends the trial: `keep` marks the running app good; otherwise it is marked
+/// bad and the node restarts into the previous firmware.
+/// Returns false if the state could not be written.
+fn finish(flash: &mut FlashStorage<'static>, keep: bool) -> bool {
+    let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
+    let Ok(mut ota) = OtaUpdater::new(flash, &mut buf) else { return false };
+    if keep {
+        ota.set_current_ota_state(OtaImageState::Valid).is_ok()
+    } else {
+        let _ = ota.set_current_ota_state(OtaImageState::Invalid);
+        esp_hal::system::software_reset()
     }
 }
 

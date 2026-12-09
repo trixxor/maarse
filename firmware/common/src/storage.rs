@@ -221,6 +221,13 @@ pub struct OtaConfig<F> {
     /// Installs the verified image and restarts; only returns
     /// on error.
     pub install: fn(&mut F, &maarse_crypto::ota::Manifest, &OtaConfig<F>) -> &'static str,
+    /// This run is a trial of a new firmware (see [`crate::ota::OtaPort::on_trial`]).
+    pub trial: bool,
+    /// The last update was rolled back to this firmware.
+    pub rolled_back: bool,
+    /// Ends the trial: `true` keeps the new firmware, `false` rolls back
+    /// (restarts, does not return). `None` on boards without rollback.
+    pub finish: Option<fn(&mut F, bool) -> bool>,
 }
 
 impl<F: NorFlash> FlashSettings<F> {
@@ -534,6 +541,24 @@ impl<F: NorFlash> crate::ota::OtaPort for FlashSettings<F> {
         let err = (o.install)(&mut self.flash, m, &o);
         self.ota = Some(o);
         err
+    }
+    fn on_trial(&self) -> bool {
+        self.ota.as_ref().is_some_and(|o| o.trial)
+    }
+    fn rolled_back(&self) -> bool {
+        self.ota.as_ref().is_some_and(|o| o.rolled_back)
+    }
+    fn confirm(&mut self, keep: bool) -> bool {
+        if let Some(o) = self.ota.as_mut()
+            && let Some(f) = o.finish
+        {
+            let ok = f(&mut self.flash, keep);
+            if keep && ok {
+                o.trial = false;
+            }
+            return ok;
+        }
+        false
     }
 }
 

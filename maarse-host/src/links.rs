@@ -791,12 +791,38 @@ pub fn spawn_serial_named(port: String, baud: u32, name: String, tx: Sender<In>)
     });
 }
 
+/// A serial port with a short read timeout (so the link loop stays responsive) but a long write
+/// timeout: a radio that erases a flash sector stops draining USB for ~100 ms, and a 10 ms write
+/// timeout then killed the link in the middle of a firmware push (Windows error 121).
+struct SerialPortIo(Box<dyn serialport::SerialPort>);
+
+const SERIAL_READ_TIMEOUT: Duration = Duration::from_millis(10);
+const SERIAL_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
+impl std::io::Read for SerialPortIo {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl std::io::Write for SerialPortIo {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = self.0.set_timeout(SERIAL_WRITE_TIMEOUT);
+        let r = self.0.write(buf);
+        let _ = self.0.set_timeout(SERIAL_READ_TIMEOUT);
+        r
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
 /// Reads and writes in the same thread. The port is deliberately not cloned: on Windows
 /// `try_clone` creates a handle that can be inherited (DuplicateHandle with
 /// bInheritHandle = TRUE), and then the process from a restart would keep the port
 /// locked forever ("Access denied").
 fn run_serial(port: Box<dyn serialport::SerialPort>, name: String, tx: &Sender<In>) {
-    run_modem(port, name, "usb-modem", tx);
+    run_modem(SerialPortIo(port), name, "usb-modem", tx);
 }
 
 // ---------- radios on USB (names for the settings page) ----------

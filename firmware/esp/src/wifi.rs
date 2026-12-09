@@ -35,9 +35,10 @@ const RETRY: Duration = Duration::from_secs(5);
 /// Region greeting a host may send first (see maarse-host links.rs); skipped.
 const REGION_HELLO: [u8; 3] = [0xFF, b'R', b'G'];
 /// A host's firmware-update command: `0xFF 'O' 'T' | companion frame (no
-/// length)`. Only `OtaBegin`/`OtaChunk`/`OtaEnd`/`OtaStatus` get through, and
-/// the node itself checks signature, board and version, so the link needs no
-/// trust. The reply goes back as `length | 0x7D | OtaState frame`.
+/// length)`. Only `OtaBegin`/`OtaChunk`/`OtaEnd`/`OtaStatus` and `OtaConfirm` (keep)
+/// get through, and the node itself checks signature, board and version, so the
+/// link needs no trust. "Go back" (`OtaConfirm` without keep) is refused here:
+/// it would let anyone on the network force a downgrade. The reply goes back as `length | 0x7D | OtaState frame`.
 const OTA_MARK: [u8; 3] = [0xFF, b'O', b'T'];
 /// Marker in the SNR byte of a frame from the node that carries a companion event.
 const EVT_MARK: u8 = 0x7D;
@@ -50,7 +51,7 @@ async fn ota_from_host(frame: &[u8]) {
     let Ok(cmd) = Command::decode(frame) else { return };
     let cmd = match cmd {
         Command::OtaBegin { req, flags, manifest } => Command::OtaBegin { req, flags: flags & !OTA_ALLOW_DOWNGRADE, manifest },
-        c @ (Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaStatus) => c,
+        c @ (Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaStatus | Command::OtaConfirm { keep: true, .. }) => c,
         _ => return,
     };
     let enc = cmd.encode();

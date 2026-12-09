@@ -240,6 +240,11 @@ pub enum Command {
     OtaEnd { req: u16, apply: bool },
     /// 0x1b: how far along is an update? The reply is `OtaState`.
     OtaStatus,
+    /// 0x1c: ends a firmware trial. `keep`: the new firmware stays (it is
+    /// marked good); otherwise the node goes back to the previous firmware
+    /// now. Without a trial it only returns the state. The reply is `OtaState`.
+    /// Can be sent via `Remote` (administrators).
+    OtaConfirm { req: u16, keep: bool },
     /// 0x14: how large a file may be sent to `dest` along the current route?
     /// The reply is `FileLimit`. Firmware nodes do not know the command (they
     /// answer with `Error`); the client then uses `Info.max_file`.
@@ -505,6 +510,13 @@ pub mod ota_state {
     pub const ERROR: u8 = 4;
     /// The board does not support over-the-air updates.
     pub const UNSUPPORTED: u8 = 5;
+    /// The node runs a new firmware on trial: `next` holds the seconds left.
+    /// Without `OtaConfirm` (keep) any restart or the end of the time goes
+    /// back to the previous firmware.
+    pub const TRIAL: u8 = 6;
+    /// The last update was rolled back to this firmware. Reported by
+    /// `OtaStatus` until the next `OtaBegin`.
+    pub const ROLLED_BACK: u8 = 7;
 }
 
 /// Flag in `Command::OtaBegin`.
@@ -1375,6 +1387,7 @@ impl Command {
             }
             Command::OtaEnd { req, apply } => w.start(0x1a).b(&req.to_le_bytes()).b(&[*apply as u8]),
             Command::OtaStatus => w.start(0x1b),
+            Command::OtaConfirm { req, keep } => w.start(0x1c).b(&req.to_le_bytes()).b(&[*keep as u8]),
             Command::GetFileLimit { dest } => w.start(0x14).b(&dest.0),
             Command::SetIdentity { confirm, secret } => {
                 let flags = if *confirm { IDENTITY_CONFIRM } else { 0 };
@@ -1491,6 +1504,7 @@ impl Command {
             0x19 => Command::OtaChunk { req: r.u16()?, offset: r.u32()?, data: r.text()? },
             0x1a => Command::OtaEnd { req: r.u16()?, apply: r.u8()? != 0 },
             0x1b => Command::OtaStatus,
+            0x1c => Command::OtaConfirm { req: r.u16()?, keep: r.u8()? != 0 },
             0x14 => Command::GetFileLimit { dest: r.addr()? },
             0x34 => {
                 let confirm = r.u8()? & IDENTITY_CONFIRM != 0;
@@ -2261,6 +2275,8 @@ mod tests {
         roundtrip_cmd(Command::OtaChunk { req: 2, offset: 4096, data: text(&[1; 240]) });
         roundtrip_cmd(Command::OtaEnd { req: 3, apply: true });
         roundtrip_cmd(Command::OtaStatus);
+        roundtrip_cmd(Command::OtaConfirm { req: 4, keep: true });
+        roundtrip_cmd(Command::OtaConfirm { req: 5, keep: false });
         roundtrip_cmd(Command::SetIdentity { confirm: true, secret: [7; 64] });
         roundtrip_cmd(Command::LinkDevice { req: 4, device: Address([3; 16]) });
         roundtrip_cmd(Command::GetPerson);

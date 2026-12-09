@@ -128,4 +128,8 @@ object Firmware {
     }
 
     fun stop() = call("POST", "/api/firmware/stop", "{}".toByteArray()) { take(it) }
+
+    /** "Keep this version" (true) or "Go back" (false) for a radio that is testing new firmware. */
+    fun confirm(id: Int, keep: Boolean) =
+        call("POST", "/api/firmware/confirm", """{"id":$id,"keep":$keep}""".toByteArray()) { take(it) }
 }

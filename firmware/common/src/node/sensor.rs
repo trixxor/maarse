@@ -971,7 +971,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let wants_sleep = self.sensor.engine.as_ref().is_some_and(|e| e.recipe().flags & sensor::FLAG_SLEEP != 0);
         let on_usb = crate::power::EXT_POWER.load(Relaxed) == 1;
         let secs = self.sensor.next_cycle.saturating_duration_since(now).as_secs();
-        if wants_sleep && !on_usb && !self.host_routes() && !self.client_present() && secs >= MIN_SLEEP_S && now >= self.sensor.grace_until {
+        // A restart during a firmware trial would roll the update back, so no deep sleep then.
+        if wants_sleep && !self.ota.on_trial() && !on_usb && !self.host_routes() && !self.client_present() && secs >= MIN_SLEEP_S && now >= self.sensor.grace_until {
             self.sensor_save();
             let pins = self.sensor.engine.as_ref().map(|e| e.recipe().wake_pins()).unwrap_or_default();
             bus::WAKE_PINS.lock(|w| *w.borrow_mut() = pins);

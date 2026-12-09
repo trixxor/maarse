@@ -5551,8 +5551,19 @@ function fwDeviceRow(d) {
   if (d.state === 255) line.textContent = "Waiting for an answer. A radio with older firmware never answers: update it once over USB with the web flasher, and from then on it updates here.";
   else if (d.state === 5) line.textContent = "This radio cannot be updated over the air" + (d.note ? ": " + d.note : ".");
   else if (!d.board) line.textContent = "Older firmware that cannot update itself. Update it once over USB with the web flasher; after that it updates here.";
+  else if (d.trial) {
+    // The new firmware runs on trial: it must be kept, or the radio goes back by itself.
+    line.textContent = `Testing the new firmware – ${Math.max(1, Math.ceil(d.trial_left / 60))} min left`;
+    row.append(line, el("div", { className: "row" },
+      el("button", { className: "primary", textContent: "Keep this version", onclick: () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep: true }) }),
+      // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+      d.kind === "wifi-modem" ? el("span", { className: "hint", textContent: "To go back, restart the radio." })
+        : el("button", { textContent: "Go back", onclick: () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep: false }) })));
+    return row;
+  }
   else { line.textContent = `Running ${d.current_text}` + (d.github_newer || d.local_newer ? "" : " · up to date"); canAct = true; }
   row.append(line);
+  if (d.rolled_back) row.append(el("div", { className: "warn", textContent: "The new firmware did not start properly, so the radio went back to the previous version." }));
   if (canAct) {
     const btns = el("div", { className: "row" });
     const busy = fw.data?.job?.state === "running";

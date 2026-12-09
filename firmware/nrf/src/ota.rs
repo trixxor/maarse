@@ -56,6 +56,10 @@ pub fn config() -> OtaConfig<Nvmc<'static>> {
         capacity: (META - STAGING).min(STAGING - APP_START),
         meta: META,
         install,
+        // No rollback on this board: it never has a trial.
+        trial: false,
+        rolled_back: false,
+        finish: None,
     }
 }
 

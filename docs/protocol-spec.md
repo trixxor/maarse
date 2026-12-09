@@ -1585,17 +1585,22 @@ Wi-Fi modem    after "MM": node -> host: length (u16 LE) | snr (i8) | packet
 
 **Firmware updates through a modem link** (`maarse-host/src/fwupdate.rs`). The
 host updates the radios attached to it. On a USB or Bluetooth modem it writes
-the companion commands `OtaBegin`/`OtaChunk`/`OtaEnd`/`OtaStatus` to the same
+the companion commands `OtaBegin`/`OtaChunk`/`OtaEnd`/`OtaStatus`/`OtaConfirm` to the same
 stream (the node also answers them in modem mode) and reads `OtaState`
 (0x9a) and `OtaInfo` (0x9b) frames back. A Wi-Fi modem carries them on its link: host -> node
 `length | 0xFF 'O' 'T' | command frame (no length)`, node -> host
-`length | 0x7D | OtaState or OtaInfo frame (no length)`. The node accepts only those four
-commands from the link and ignores the "allow an older version" flag there;
-it checks signature, board, version and SHA-256 itself, so the link needs no
-trust (a host that is not yours can send an update the node refuses, nothing
-more). Chunks are 200 bytes (a multiple of 4, and the whole frame stays under
-the 255-byte packet limit). Firmware from before this change does not answer
-on a Wi-Fi link and must be updated once over USB.
+`length | 0x7D | OtaState or OtaInfo frame (no length)`. The node accepts only those five
+commands from the link, ignores the "allow an older version" flag there and
+refuses `OtaConfirm` without keep ("go back" would be a downgrade); it checks
+signature, board, version and SHA-256 itself, so the link needs no trust (a host
+that is not yours can send an update the node refuses, or keep a signed image
+that is already running on trial, nothing more). Going back by hand needs USB,
+Bluetooth or a restart of the radio. Chunks are 240 bytes (a multiple of 4, and the whole frame stays under
+the 255-byte packet limit). The host keeps up to 8 chunks in flight
+(`WINDOW`), follows the highest `next` the node reports, and when nothing moves
+for the reply wait it asks `OtaStatus` and resends from the node's offset;
+measured over USB on a Heltec V4 about 40 KB/s (the image in about 30 s),
+against 11-13 KB/s with one chunk in flight.
 
 ### 8.3 DHT purpose and records
 
@@ -1818,6 +1823,7 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x19 | OtaChunk | req (2) \| offset (u32) \| data | offset and length multiples of 4 except the last |
 | 0x1a | OtaEnd | req (2) \| apply (1) | |
 | 0x1b | OtaStatus | – | |
+| 0x1c | OtaConfirm | req (2) \| keep (1) | ends a firmware trial: keep = 1 keeps the new firmware, 0 rolls back to the previous one now (restart, after a short delay so the reply gets out). Without a trial: reply with the state only. Local, via `Remote` (administrators) and on the Wi-Fi modem link; reply `OtaState` |
 | 0x20 | TraceRoute | req (2) \| dest (16) \[\| via (1)\] | reply `TraceResult`; `via` 0 (or absent) = the node's choice, 1 = look for the route and send the probe over the radio only, 2 = over the internet links only (a host with both kinds of link; other nodes ignore it; a host without that kind answers `Error`) |
 | 0x45 | DhtCheck | req (2) | host only (a radio node ignores it): checks the backbone DHT (contacts answer, other hosts hold the records this host publishes and agree on them, a lookup succeeds); reply one `DhtLine` per finding, the last one marked |
 | 0x21 | GetNeighbors | – | reply one or more `Neighbors` |
@@ -1923,7 +1929,15 @@ Error codes (`companion.rs`, module `error_code`): 1 `UNKNOWN_DEST`, 2 `TOO_LARG
 7 `FILE_TOO_LARGE`, 8 `NO_FILE`, 9 `NOT_OVER_TCP`.
 
 OTA states (`ota_state`): 0 idle, 1 receiving, 2 verified, 3 installing,
-4 error, 5 unsupported.
+4 error, 5 unsupported, 6 trial, 7 rolled back.
+
+Firmware trial (ESP32-S3 boards): a freshly installed firmware runs on trial.
+`OtaState` has state 6 and `next` holds the seconds left (15 minutes from
+start). Only `OtaConfirm` with keep = 1 makes it permanent. Any restart before
+that, `OtaConfirm` with keep = 0, or the end of the 15 minutes marks it bad and
+the bootloader starts the previous firmware, which reports state 7 from
+`OtaStatus` until the next `OtaBegin`. While on trial the node refuses
+`OtaBegin` and does not enter sensor deep sleep. nRF52840 boards have no trial.
 
 Wi-Fi states (`wifi_state`): 0 off, 1 joining, 2 online, 3 linked,
 10 skipped after crash, 11 bad settings, 12 driver failed.

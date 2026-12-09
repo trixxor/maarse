@@ -619,6 +619,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         // The first announce 5-35 s after the start, at random: after a power
         // cut many nodes start at the same moment and would collide.
         n.next_announce = Instant::now() + Duration::from_millis(5000 + n.rng.next_u64() % 30_000);
+        // A new firmware on trial or a rolled-back update (see `ota`).
+        {
+            let FwNode { settings, ota, .. } = &mut *n;
+            ota.start(settings.ota());
+        }
         // Contacts stored in flash: a reboot does not forget them.
         {
             let FwNode { settings, known, pinned, .. } = &mut *n;
@@ -1678,6 +1683,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         | Command::OtaChunk { .. }
                         | Command::OtaEnd { .. }
                         | Command::OtaStatus
+                        | Command::OtaConfirm { .. }
                         | Command::Sensor { .. }
                         | Command::SweepRecStart { .. }
                         | Command::SweepRecStop
@@ -1776,7 +1782,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 // Stratum 1: passed on to neighbours in our hellos.
                 self.router.clock.set(unix, now_ms(), 1);
             }
-            Command::OtaBegin { .. } | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaStatus => {
+            Command::OtaBegin { .. } | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaStatus | Command::OtaConfirm { .. } => {
                 let ev = self.ota.handle(self.settings.ota(), &cmd, false);
                 emit(&ev);
                 // `OtaStatus` also says which board this is, so a host picks the right image.
@@ -2127,7 +2133,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let updates_node = matches!(&command,
             Ok(Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio | Command::SetRole { .. } | Command::SetBlePin { .. } | Command::OtaBegin { .. }
                 | Command::SetBleName { .. } | Command::SetName { .. } | Command::SetRegions { .. } | Command::SetSharing(_) | Command::SetSite(_)
-                | Command::OtaChunk { .. } | Command::OtaEnd { .. }))
+                | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaConfirm { .. }))
             || matches!(&command, Ok(Command::Sensor { op, .. })
                 if matches!(*op, maarse_core::sensor::op::WRITE_RECIPE | maarse_core::sensor::op::ADD_OWNER | maarse_core::sensor::op::REMOVE_OWNER));
         if updates_node && !self.reserve_control_counter(key, counter) {
@@ -2259,7 +2265,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 c @ (Command::OtaBegin { .. }
                 | Command::OtaChunk { .. }
                 | Command::OtaEnd { .. }
-                | Command::OtaStatus),
+                | Command::OtaStatus
+                | Command::OtaConfirm { .. }),
             ) => {
                 let ev = self.ota.handle(self.settings.ota(), &c, true);
                 reply(self, ev);

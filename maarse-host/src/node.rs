@@ -4475,6 +4475,7 @@ impl Node {
                         | Command::OtaChunk { .. }
                         | Command::OtaEnd { .. }
                         | Command::OtaStatus
+                        | Command::OtaConfirm { .. }
                         | Command::Sensor { .. }
                         | Command::SweepRecStart { .. }
                         | Command::SweepRecStop
@@ -4516,7 +4517,7 @@ impl Node {
                 self.send_client(id, &self.regions_event());
             }
             Command::GetRegions => self.send_client(id, &self.regions_event()),
-            Command::OtaBegin { req, .. } | Command::OtaChunk { req, .. } | Command::OtaEnd { req, .. } => {
+            Command::OtaBegin { req, .. } | Command::OtaChunk { req, .. } | Command::OtaEnd { req, .. } | Command::OtaConfirm { req, .. } => {
                 self.send_client(id, &ota_unsupported(req))
             }
             Command::OtaStatus => self.send_client(id, &ota_unsupported(0)),

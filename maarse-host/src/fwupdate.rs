@@ -22,6 +22,8 @@
 //! POST /api/firmware/upload?name=f    a .manifest or .bin file from the person's PC (raw body);
 //!                                     `&source=github` when the app downloaded it from the release
 //! POST /api/firmware/update           {"id": link, "source": "github" | "local"}
+//! POST /api/firmware/confirm          {"id": link, "keep": true|false}: keep the firmware that is
+//!                                     being tested, or go back to the previous one
 //! POST /api/firmware/stop             stop the running job
 //! ```
 //! The Android app has no `curl`: it downloads the two files itself and posts
@@ -34,14 +36,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where the newest release's firmware is published.
 pub const LATEST_URL: &str = "https://github.com/trixxor/maarse/releases/latest/download/";
-/// Bytes per `OtaChunk` (a multiple of 4; a Wi-Fi frame must stay under 255).
-const CHUNK: usize = 200;
+/// Bytes per `OtaChunk` (a multiple of 4, at most `MAX_TEXT`; a Wi-Fi frame must stay under 255).
+const CHUNK: usize = 240;
+/// Chunks in flight at once. Measured on a Heltec V4 over USB: 1 chunk 13 KB/s, 4 chunks 40 KB/s,
+/// 8 chunks 43 KB/s. The node writes in order and answers a chunk at a wrong offset with where it is.
+const WINDOW: usize = 8;
 /// How long a node may be silent before we ask it where it is.
+#[cfg(not(test))]
 const REPLY_WAIT: Duration = Duration::from_secs(4);
+#[cfg(test)]
+const REPLY_WAIT: Duration = Duration::from_millis(400);
 /// Silent this many times in a row: give up.
 const MAX_SILENT: u32 = 8;
 const LARGEST_IMAGE: usize = 3 * 1024 * 1024;
@@ -81,6 +89,8 @@ struct Job {
     version: u32,
     text: String,
     started: i64,
+    /// Seconds left of the trial of the new firmware (0: not testing).
+    trial_left: u32,
 }
 
 #[derive(Default)]
@@ -366,15 +376,26 @@ pub fn start(id: u32, source: &str) -> Result<String, String> {
         d.waiter = Some(tx);
     }
     STOP.store(false, Ordering::Relaxed);
-    let job = Job { id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version: img.manifest.version, text: "Starting".into(), started: now() };
+    let job = Job { id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version: img.manifest.version, text: "Starting".into(), started: now(), trial_left: 0 };
     store().job = Some(job);
-    let manifest_bytes = img.manifest_bytes;
+    let manifest_bytes = img.manifest_bytes.clone();
+    GO_BACK.store(false, Ordering::Relaxed);
+    let dev_name = name.clone();
+    let version = img.manifest.version;
     std::thread::Builder::new()
         .name("firmware-update".into())
         .spawn(move || {
-            let result = run_job(&send, &rx, &manifest_bytes, &image);
+            let mut result = run_job(&send, &rx, &manifest_bytes, &image);
             if let Some(d) = devs().iter_mut().find(|d| d.id == id) {
                 d.waiter = None;
+            }
+            if result.is_ok() {
+                // The node restarts into its trial period: watch it come back and confirm it.
+                set_job(|j| {
+                    j.sent = j.total;
+                    j.text = "Restarting the radio".into();
+                });
+                result = await_restart(&dev_name, version);
             }
             set_job(|j| match result {
                 Ok(t) => {
@@ -401,14 +422,31 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
     while rx.try_recv().is_ok() {} // Old answers.
     begin()?;
     let mut silent = 0;
-    // The offset whose acknowledgement we wait for; `None` before the first chunk and after a silence.
-    let mut expect: Option<u32> = None;
+    // `acked`: the offset the node says it expects next (`None` before the first answer).
+    // `sent`: the offset after the last chunk we sent; up to `WINDOW` chunks fly at once.
+    let mut acked: Option<u32> = None;
+    let mut sent: u32 = 0;
     let mut resync = true;
+    let mut ended = false;
+    let mut progress = Instant::now();
     loop {
         if STOP.load(Ordering::Relaxed) {
             return Err("Stopped. The node keeps what it has and can continue later.".into());
         }
-        let ev = match rx.recv_timeout(REPLY_WAIT) {
+        // Keep the window full. A lost chunk makes the node answer "wrong offset" with where it is,
+        // so `acked` stops moving; the silence rule below then asks and resends from there.
+        if let Some(a) = acked.filter(|_| !resync) {
+            let limit = (a as usize + WINDOW * CHUNK).min(image.len());
+            while (sent as usize) < limit {
+                let start = sent as usize;
+                let end = (start + CHUNK).min(image.len());
+                command(send, Command::OtaChunk { req: 0, offset: sent, data: text(&image[start..end]) })?;
+                sent = end as u32;
+            }
+        }
+        let stalled = acked.is_some() && !resync && progress.elapsed() >= REPLY_WAIT;
+        let got = if stalled { Err(RecvTimeoutError::Timeout) } else { rx.recv_timeout(REPLY_WAIT) };
+        let ev = match got {
             Ok(ev) => ev,
             Err(RecvTimeoutError::Timeout) => {
                 silent += 1;
@@ -416,6 +454,7 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
                     return Err("The node does not answer. Check its power and Wi-Fi, then continue.".into());
                 }
                 resync = true;
+                progress = Instant::now();
                 command(send, Command::OtaStatus)?;
                 continue;
             }
@@ -424,38 +463,142 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
         silent = 0;
         match ev.state {
             ota_state::RECEIVING => {
-                // Only the acknowledgement of the last chunk moves us on, unless we asked where the node is.
-                if !resync && expect != Some(ev.next) {
-                    continue;
+                if resync {
+                    // We asked where the node is: start again from there.
+                    resync = false;
+                    acked = Some(ev.next);
+                    sent = ev.next;
+                    progress = Instant::now();
+                } else if acked.is_some_and(|a| ev.next > a) {
+                    acked = Some(ev.next);
+                    sent = sent.max(ev.next);
+                    progress = Instant::now();
                 }
-                resync = false;
-                let next = ev.next as usize;
+                let next = acked.unwrap_or(0);
                 set_job(|j| {
-                    j.sent = next as u32;
+                    j.sent = next;
                     j.text = "Sending".into();
                 });
-                if next >= image.len() {
-                    continue; // The node is about to answer "verified".
-                }
-                let end = (next + CHUNK).min(image.len());
-                expect = Some(end as u32);
-                command(send, Command::OtaChunk { req: 0, offset: next as u32, data: text(&image[next..end]) })?;
             }
             ota_state::VERIFIED => {
-                set_job(|j| j.text = "Checked; installing".into());
-                command(send, Command::OtaEnd { req: 0, apply: true })?;
+                if !ended {
+                    ended = true;
+                    set_job(|j| j.text = "Checked; installing".into());
+                    command(send, Command::OtaEnd { req: 0, apply: true })?;
+                }
             }
             ota_state::INSTALLING => {
                 return Ok("Installed. The node restarts and comes back in about a minute.".into());
             }
             ota_state::IDLE if resync => {
-                resync = false;
+                // The node forgot the transfer: begin again; its answer says where to continue.
                 begin()?;
             }
             ota_state::IDLE => {}
             _ => return Err(if ev.text.is_empty() { "The node refused the update.".into() } else { ev.text }),
         }
     }
+}
+
+/// How long we wait for a radio to come back after an install: the 15 minute trial plus a margin.
+#[cfg(not(test))]
+const RESTART_WAIT: Duration = Duration::from_secs(16 * 60);
+#[cfg(test)]
+const RESTART_WAIT: Duration = Duration::from_secs(3);
+#[cfg(not(test))]
+const POLL: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const POLL: Duration = Duration::from_millis(30);
+
+/// Set when the person pressed "Go back" during the trial.
+static GO_BACK: AtomicBool = AtomicBool::new(false);
+
+/// After the install: wait for the radio (found again by name, its link id changes), and when it
+/// runs the new version on trial and keeps answering, confirm it. Reports a rollback plainly.
+fn await_restart(name: &str, version: u32) -> Result<String, String> {
+    let deadline = std::time::Instant::now() + RESTART_WAIT;
+    let mut cur: Option<(u32, Receiver<Ota>)> = None;
+    let mut trial_answers = 0;
+    let mut confirmed = false;
+    let result = loop {
+        if STOP.load(Ordering::Relaxed) {
+            break Err("Stopped. The radio is on its own now; if it is still testing the new firmware, use Keep this version or Go back.".into());
+        }
+        if std::time::Instant::now() > deadline {
+            break Err("The radio did not come back with the new firmware. It has probably gone back to the previous version.".into());
+        }
+        let found = devs().iter().find(|d| d.name == name).map(|d| (d.id, d.send.clone()));
+        let Some((id, send)) = found else {
+            std::thread::sleep(POLL);
+            continue;
+        };
+        if cur.as_ref().map(|c| c.0) != Some(id) {
+            let (tx, rx) = channel::<Ota>();
+            if let Some(d) = devs().iter_mut().find(|d| d.id == id) {
+                d.waiter = Some(tx);
+            }
+            cur = Some((id, rx));
+        }
+        send(Command::OtaStatus.encode().to_vec());
+        let Ok(ev) = cur.as_ref().unwrap().1.recv_timeout(REPLY_WAIT) else { continue };
+        match ev.state {
+            ota_state::ROLLED_BACK => {
+                break if GO_BACK.load(Ordering::Relaxed) {
+                    Ok("Went back to the previous firmware, as you asked.".into())
+                } else {
+                    Err("The new firmware did not start properly, so the radio went back to the previous version.".into())
+                };
+            }
+            ota_state::TRIAL if ev.current == version => {
+                set_job(|j| {
+                    j.trial_left = ev.next;
+                    j.text = "Testing the new firmware".into();
+                });
+                trial_answers += 1;
+                // The radio has answered twice in a row on the new firmware: it works. Keep it.
+                // Sent again on every later trial answer, in case a Confirm frame was lost.
+                if trial_answers >= 2 && !GO_BACK.load(Ordering::Relaxed) {
+                    confirmed = true;
+                    send(Command::OtaConfirm { req: 0, keep: true }.encode().to_vec());
+                }
+            }
+            ota_state::IDLE if ev.current == version => {
+                break Ok(if confirmed || trial_answers > 0 {
+                    "The new firmware works and is kept.".into()
+                } else {
+                    "Installed. The radio runs the new firmware.".into()
+                });
+            }
+            _ => {}
+        }
+        std::thread::sleep(POLL);
+    };
+    if let Some((id, _)) = cur
+        && let Some(d) = devs().iter_mut().find(|d| d.id == id)
+    {
+        d.waiter = None;
+    }
+    set_job(|j| j.trial_left = 0);
+    result
+}
+
+/// "Keep this version" or "Go back" for a radio that is testing new firmware.
+pub fn confirm(id: u32, keep: bool) -> Result<String, String> {
+    let (send, last, kind) = {
+        let d = devs();
+        let dev = d.iter().find(|d| d.id == id).ok_or("That device is not connected any more.")?;
+        (dev.send.clone(), dev.last.clone(), dev.kind)
+    };
+    if last.is_none_or(|l| l.state != ota_state::TRIAL) {
+        return Err("This radio is not testing new firmware.".into());
+    }
+    // The radio refuses "go back" over Wi-Fi (anyone on the network could force a downgrade).
+    if !keep && kind == "wifi-modem" {
+        return Err("Going back is not possible over Wi-Fi. Restart the radio (or connect it by USB or Bluetooth) and it goes back to the previous version.".into());
+    }
+    GO_BACK.store(!keep, Ordering::Relaxed);
+    command(&send, Command::OtaConfirm { req: 0, keep })?;
+    Ok(if keep { "Keeping the new firmware.".into() } else { "Going back to the previous firmware.".into() })
 }
 
 pub fn stop() {
@@ -488,6 +631,9 @@ pub fn status_json() -> J {
                 "current": current, "current_text": if current == 0 { String::new() } else { ver(current) },
                 // 255: has not answered yet; 5: this board cannot be updated over the air.
                 "state": state, "note": note,
+                // Testing new firmware: seconds left before the radio goes back by itself.
+                "trial": state == ota_state::TRIAL, "trial_left": if state == ota_state::TRIAL { d.last.as_ref().map_or(0, |l| l.next) } else { 0 },
+                "rolled_back": state == ota_state::ROLLED_BACK,
                 "can_update": board != 0 && state != ota_state::UNSUPPORTED && state != 255,
                 "github_newer": if board == 0 { None } else { newer("github").map(ver) },
                 "local_newer": if board == 0 { None } else { newer("local").map(ver) },
@@ -503,7 +649,7 @@ pub fn status_json() -> J {
         "local": local,
         "can_verify": release_key().is_some(),
         "job": s.job.as_ref().map(|j| json!({"id": j.id, "name": j.name, "state": j.state, "sent": j.sent, "total": j.total,
-                                              "version": ver(j.version), "text": j.text, "started": j.started})),
+                                              "version": ver(j.version), "text": j.text, "started": j.started, "trial_left": j.trial_left})),
     })
 }
 
@@ -548,6 +694,14 @@ pub fn api(method: &str, path: &str, query: &str, body: &[u8]) -> Option<(&'stat
                 return Some(("400 Bad Request", json!({"message": "Say which device."}).to_string()));
             };
             let r = start(id as u32, source);
+            with_message(status_json(), r.is_ok(), &r.unwrap_or_else(|e| e))
+        }
+        ("POST", "/api/firmware/confirm") => {
+            let j: J = serde_json::from_slice(body).unwrap_or(J::Null);
+            let (Some(id), Some(keep)) = (j["id"].as_u64(), j["keep"].as_bool()) else {
+                return Some(("400 Bad Request", json!({"message": "Say which device and keep or go back."}).to_string()));
+            };
+            let r = confirm(id as u32, keep);
             with_message(status_json(), r.is_ok(), &r.unwrap_or_else(|e| e))
         }
         ("POST", "/api/firmware/stop") => {
@@ -601,6 +755,24 @@ pub(crate) mod testkit {
         running: u32,
         /// What the node would boot after the update.
         pub installed: Vec<u8>,
+        new_version: u32,
+        /// How the node fares after the install (`Plain`: old behaviour, no trial).
+        pub booted: Boot,
+        /// Loses every n-th chunk on the way in (0: none).
+        pub lose_every: u32,
+        chunks: u32,
+    }
+
+    /// What the restarted node does with the new firmware.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    pub enum Boot {
+        Plain,
+        /// Running the new firmware on trial.
+        Trial,
+        /// The trial was confirmed.
+        Kept,
+        /// The new firmware failed: the old one runs again and says so.
+        Back,
     }
 
     impl NodeSim {
@@ -612,6 +784,10 @@ pub(crate) mod testkit {
                 board,
                 running,
                 installed: Vec::new(),
+                new_version: running,
+                booted: Boot::Trial,
+                lose_every: 0,
+                chunks: 0,
             }
         }
 
@@ -619,6 +795,12 @@ pub(crate) mod testkit {
         pub fn handle(&mut self, frame: &[u8]) -> Vec<Vec<u8>> {
             let cmd = Command::decode(frame).unwrap();
             let is_status = matches!(cmd, Command::OtaStatus);
+            if matches!(cmd, Command::OtaChunk { .. }) {
+                self.chunks += 1;
+                if self.lose_every > 0 && self.chunks % self.lose_every == 0 {
+                    return Vec::new();
+                }
+            }
             let (state, msg) = match cmd {
                 Command::OtaBegin { manifest, .. } => match Manifest::parse(&manifest).and_then(|m| self.rx.begin(&mut self.flash, m, &self.policy, false)) {
                     Ok(_) => (ota_state::RECEIVING, String::new()),
@@ -630,12 +812,28 @@ pub(crate) mod testkit {
                     Err(_) => (ota_state::RECEIVING, "wrong offset".into()),
                 },
                 Command::OtaEnd { .. } => {
-                    self.installed = self.flash.0[..self.rx.manifest.unwrap().size as usize].to_vec();
+                    let m = self.rx.manifest.unwrap();
+                    self.installed = self.flash.0[..m.size as usize].to_vec();
+                    self.new_version = m.version;
                     (ota_state::INSTALLING, String::new())
                 }
+                Command::OtaConfirm { keep, .. } => {
+                    if self.booted == Boot::Trial {
+                        self.booted = if keep { Boot::Kept } else { Boot::Back };
+                    }
+                    (ota_state::IDLE, String::new())
+                }
+                _ if !self.installed.is_empty() => match self.booted {
+                    // The node has restarted: what it says depends on how the new firmware fared.
+                    Boot::Trial => (ota_state::TRIAL, String::new()),
+                    Boot::Back => (ota_state::ROLLED_BACK, String::new()),
+                    _ => (ota_state::IDLE, String::new()),
+                },
                 _ => (ota_state::IDLE, String::new()),
             };
-            let ev = Event::OtaState { req: 0, state, next: self.rx.next, size: 0, version: 0, current: self.running, text: text(msg.as_bytes()) };
+            let current = if self.booted == Boot::Back || self.installed.is_empty() { self.running } else { self.new_version };
+            let next = if state == ota_state::TRIAL { 880 } else { self.rx.next };
+            let ev = Event::OtaState { req: 0, state, next, size: 0, version: 0, current, text: text(msg.as_bytes()) };
             let mut out = vec![ev.encode()[2..].to_vec()];
             if is_status {
                 out.push(Event::OtaInfo { board: self.board }.encode()[2..].to_vec());
@@ -647,7 +845,7 @@ pub(crate) mod testkit {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::testkit::NodeSim;
+    use super::testkit::{Boot, NodeSim};
     use super::*;
     use maarse_crypto::ota::SigningKey;
     use std::sync::atomic::AtomicU32;
@@ -699,6 +897,7 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(100));
         assert!(status_json()["devices"][0]["can_update"].as_bool().unwrap(), "{}", status_json());
         assert_eq!(status_json()["devices"][0]["local_newer"], json!("0.2.0"));
+        sim.lock().unwrap().booted = Boot::Plain;
         assert!(start(900, "local").is_ok());
         for _ in 0..200 {
             std::thread::sleep(Duration::from_millis(50));
@@ -709,6 +908,104 @@ pub(crate) mod tests {
         assert_eq!(status_json()["job"]["state"], json!("done"), "{}", status_json()["job"]);
         assert_eq!(sim.lock().unwrap().installed, image);
         link_down(900);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lost_chunks_are_resent_from_where_the_node_is() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp();
+        open(&dir);
+        let key = SigningKey::from_bytes(&[12u8; 32]);
+        let image = test_image(40_000);
+        let m = Manifest::sign(&key, ota::board::HELTEC_V4, 0x000200, &image);
+        save_manifest("local", &m.to_bytes()).unwrap();
+        save_image("local", &image).unwrap();
+        let (send, sim) = fake_node(901, key.verifying_key().to_bytes(), ota::board::HELTEC_V4, 0x000100);
+        link_up(901, "wifi-modem", "wifi-modem 10.0.0.8", send);
+        std::thread::sleep(Duration::from_millis(100));
+        {
+            let mut n = sim.lock().unwrap();
+            n.booted = Boot::Plain;
+            n.lose_every = 37;
+        }
+        assert!(start(901, "local").is_ok());
+        for _ in 0..400 {
+            std::thread::sleep(Duration::from_millis(50));
+            if status_json()["job"]["state"] != json!("running") {
+                break;
+            }
+        }
+        assert_eq!(status_json()["job"]["state"], json!("done"), "{}", status_json()["job"]);
+        assert_eq!(sim.lock().unwrap().installed, image);
+        link_down(901);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Runs a whole update against a node that behaves as `boot` and returns the job when it ends.
+    fn run_update(link: u32, seed: u8, boot: Boot) -> (J, Arc<Mutex<NodeSim>>) {
+        let dir = temp();
+        open(&dir);
+        let key = SigningKey::from_bytes(&[seed; 32]);
+        let image = test_image(3000);
+        let m = Manifest::sign(&key, ota::board::HELTEC_V4, 0x000200, &image);
+        save_manifest("local", &m.to_bytes()).unwrap();
+        save_image("local", &image).unwrap();
+        let (send, sim) = fake_node(link, key.verifying_key().to_bytes(), ota::board::HELTEC_V4, 0x000100);
+        sim.lock().unwrap().booted = boot;
+        link_up(link, "usb-modem", "COM77", send);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(start(link, "local").is_ok());
+        for _ in 0..400 {
+            std::thread::sleep(Duration::from_millis(50));
+            if status_json()["job"]["state"] != json!("running") {
+                break;
+            }
+        }
+        let job = status_json()["job"].clone();
+        link_down(link);
+        let _ = std::fs::remove_dir_all(&dir);
+        (job, sim)
+    }
+
+    #[test]
+    fn a_trial_that_works_is_confirmed_by_the_host() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (job, sim) = run_update(910, 21, Boot::Trial);
+        assert_eq!(job["state"], json!("done"), "{job}");
+        assert!(job["text"].as_str().unwrap().contains("kept"), "{job}");
+        assert_eq!(sim.lock().unwrap().booted, Boot::Kept);
+    }
+
+    #[test]
+    fn a_rolled_back_update_is_reported_as_failed_in_plain_words() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (job, sim) = run_update(911, 22, Boot::Back);
+        assert_eq!(job["state"], json!("error"), "{job}");
+        assert_eq!(job["text"], json!("The new firmware did not start properly, so the radio went back to the previous version."));
+        assert_eq!(sim.lock().unwrap().booted, Boot::Back);
+    }
+
+    #[test]
+    fn a_node_without_a_trial_is_done_when_it_runs_the_new_version() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (job, _) = run_update(912, 23, Boot::Plain);
+        assert_eq!(job["state"], json!("done"), "{job}");
+    }
+
+    #[test]
+    fn the_manual_keep_and_go_back_buttons_need_a_trial() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp();
+        open(&dir);
+        let key = SigningKey::from_bytes(&[24u8; 32]);
+        let (send, _) = fake_node(913, key.verifying_key().to_bytes(), ota::board::HELTEC_V4, 0x000100);
+        link_up(913, "usb-modem", "COM78", send);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(confirm(913, true).unwrap_err().contains("not testing"));
+        let d = status_json()["devices"][0].clone();
+        assert_eq!(d["trial"], json!(false));
+        link_down(913);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

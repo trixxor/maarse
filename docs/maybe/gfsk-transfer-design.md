@@ -1,21 +1,30 @@
 # Fast firmware update over GFSK: transfer design
 
 Status: 2026-12-09. Goal set by the user: at most 1 minute on the air.
-Built so far: the packed block format (`maarse-crypto/src/delta.rs`, tested).
 Radio link measured in `gfsk-stage0-notes.md`. The protocol below is not built.
 
 ## What goes over the air
 
-Only the difference from the firmware the node already runs, in independent
-4 KB blocks. Measured, v0.9.15 -> main 7325136:
+The **whole image**, always (the user's decision: we cannot count on having
+the image the node runs, so no delta updates). It is compressed with deflate in
+independent 16 KB blocks on ESP32, so blocks can arrive in any order and are
+unpacked straight into the inactive slot. nRF52840 images go uncompressed
+(little flash to spare for a decoder).
 
-| Board | Image | Sent | Time at 100 kbps (~10 KB/s, calculated) |
-|---|---|---|---|
-| Heltec V4 | 1,323 KB | 209 KB (15 %) | ~21 s |
-| XIAO nRF52840 | 366 KB | 94 KB (25 %) | ~9 s |
+Heltec V4 image 1,325 KB, measured compression: deflate 16 KB blocks 877 KB
+(66 %), 4 KB blocks 69 %; LZMA 32 KB blocks 805 KB (60 %), not worth a second
+decoder.
 
-If the sender does not have the image the node runs (unknown own build), the
-whole image goes: Heltec ~2 min at 100 kbps, over the goal; nRF ~35 s.
+| Radio rate | Heltec V4 (877 KB) | XIAO nRF52840 (366 KB) |
+|---|---|---|
+| 100 kbps (~10.8 KB/s) | ~81 s | ~34 s |
+| 150 kbps (~15.5 KB/s) | **~57 s** | ~24 s |
+| 200 kbps (~20 KB/s) | ~44 s | ~18 s |
+
+Times are calculated from the stage 0 transmit rates, without retransmissions.
+So 150 kbps is the least that meets the goal, with little margin: packet loss
+must be near zero. 200 kbps (Fdev 25 kHz, ~250 kHz wide) fills the whole
+869.4-869.65 MHz band and needs a spectrum check before it is used.
 
 ## Roles
 
@@ -28,8 +37,7 @@ first; an nRF sender streams with a buffer.
 
 1. Over the normal mesh (admin-authenticated `Remote`, or locally): target gets
    the signed manifest, a random session id and the radio profile. It checks
-   signature, board and version, and answers with the SHA-256 of its running
-   image so the sender can pick the old image (or send the whole new one).
+   signature, board and version.
 2. Target erases the staging area **before** the radio switches: a flash erase
    stops the CPU, and packets would be lost.
 3. Both switch to GFSK. Without a valid frame for 10 s, or after 3 minutes,
@@ -52,14 +60,14 @@ final check catches.
 
 ## Radio
 
-100 kbps, Fdev 25 kHz, RX bandwidth 187.2 kHz, preamble >= 64 bit, 869.525 MHz,
-low power. Open: the unexplained packet loss, a spectrum check, and whether
-150 kbps still fits the band.
+150 kbps, Fdev 37.5 kHz (~225 kHz wide), preamble >= 64 bit, 869.525 MHz, low
+power. Open: the unexplained packet loss, a spectrum check, and the RX
+bandwidth setting for 150 kbps.
 
 ## Inspiration: GDFU (MeshCore Portugal)
 
 Read 2026-12-09 (blog.meshcore.io/2026/12/09/gdfu-intro and the bootloader's
 protocol document). Same shape: phone, proxy radio, GFSK at 80 kbps to the
-repeater. We differ where it matters for time and safety: they send the whole
-image with one acknowledgement per 192-byte frame, no rollback and no
-signature check. No code is taken from their projects.
+repeater. We differ where it matters for time and safety: they send the image
+uncompressed at 80 kbps with one acknowledgement per 192-byte frame, with no
+rollback and no signature check. No code is taken from their projects.

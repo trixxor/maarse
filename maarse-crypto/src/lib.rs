@@ -16,7 +16,6 @@
 
 pub mod alert;
 pub mod bulletin;
-pub mod delta;
 pub mod files;
 pub mod ota;
 pub mod person;

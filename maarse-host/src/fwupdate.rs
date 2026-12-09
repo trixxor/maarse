@@ -30,7 +30,7 @@
 //! them to `upload`, then asks for `"source": "local"`.
 
 use maarse_core::companion::{Command, Event, ota_state, text};
-use maarse_crypto::ota::{self, Manifest};
+use maarse_crypto::ota::{self, Manifest, OtaError::WrongOffset};
 use serde_json::{Value as J, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -429,6 +429,12 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
     let mut resync = true;
     let mut ended = false;
     let mut progress = Instant::now();
+    // The offset we already went back to: the other chunks in flight give the same answer.
+    let mut rewound: Option<u32> = None;
+    let started = Instant::now();
+    let (mut rewinds, mut stalls) = (0u32, 0u32);
+    // The longest time without progress, and how often it was over 300 ms.
+    let (mut longest, mut pauses) = (Duration::ZERO, 0u32);
     loop {
         if STOP.load(Ordering::Relaxed) {
             return Err("Stopped. The node keeps what it has and can continue later.".into());
@@ -450,10 +456,12 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
             Ok(ev) => ev,
             Err(RecvTimeoutError::Timeout) => {
                 silent += 1;
+                stalls += 1;
                 if silent >= MAX_SILENT {
                     return Err("The node does not answer. Check its power and Wi-Fi, then continue.".into());
                 }
                 resync = true;
+                rewound = None;
                 progress = Instant::now();
                 command(send, Command::OtaStatus)?;
                 continue;
@@ -470,9 +478,17 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
                     sent = ev.next;
                     progress = Instant::now();
                 } else if acked.is_some_and(|a| ev.next > a) {
+                    longest = longest.max(progress.elapsed());
+                    pauses += u32::from(progress.elapsed() > Duration::from_millis(300));
                     acked = Some(ev.next);
                     sent = sent.max(ev.next);
                     progress = Instant::now();
+                } else if acked == Some(ev.next) && rewound != acked && ev.text == WrongOffset.text() {
+                    // A chunk was lost and the node refuses the ones after it: send again
+                    // from there at once instead of waiting for the silence rule.
+                    rewound = acked;
+                    sent = ev.next;
+                    rewinds += 1;
                 }
                 let next = acked.unwrap_or(0);
                 set_job(|j| {
@@ -483,6 +499,7 @@ fn run_job(send: &SendFn, rx: &Receiver<Ota>, manifest: &[u8], image: &[u8]) -> 
             ota_state::VERIFIED => {
                 if !ended {
                     ended = true;
+                    eprintln!("[fw] {} bytes sent in {} s, {rewinds} resends, {stalls} stalls, {pauses} pauses over 300 ms, longest {} ms", image.len(), started.elapsed().as_secs(), longest.as_millis());
                     set_job(|j| j.text = "Checked; installing".into());
                     command(send, Command::OtaEnd { req: 0, apply: true })?;
                 }
@@ -809,7 +826,7 @@ pub(crate) mod testkit {
                 Command::OtaChunk { offset, data, .. } => match self.rx.chunk(&mut self.flash, offset, &data) {
                     Ok(_) if self.rx.end().is_ok() => (ota_state::VERIFIED, String::new()),
                     Ok(_) => (ota_state::RECEIVING, String::new()),
-                    Err(_) => (ota_state::RECEIVING, "wrong offset".into()),
+                    Err(e) => (ota_state::RECEIVING, e.text().into()),
                 },
                 Command::OtaEnd { .. } => {
                     let m = self.rx.manifest.unwrap();
@@ -939,6 +956,48 @@ pub(crate) mod tests {
         assert_eq!(status_json()["job"]["state"], json!("done"), "{}", status_json()["job"]);
         assert_eq!(sim.lock().unwrap().installed, image);
         link_down(901);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lost_chunk_is_resent_without_waiting_for_the_silence_rule() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp();
+        open(&dir);
+        let key = SigningKey::from_bytes(&[13u8; 32]);
+        let image = test_image(40_000);
+        let m = Manifest::sign(&key, ota::board::HELTEC_V4, 0x000200, &image);
+        save_manifest("local", &m.to_bytes()).unwrap();
+        save_image("local", &image).unwrap();
+        let sim = Arc::new(Mutex::new(NodeSim::new(key.verifying_key().to_bytes(), ota::board::HELTEC_V4, 0x000100)));
+        // One thread answers in order, as a real link does.
+        let (tx, rx) = channel::<Vec<u8>>();
+        let node = sim.clone();
+        std::thread::spawn(move || {
+            for frame in rx {
+                let replies = node.lock().unwrap().handle(&frame[2..]);
+                for f in replies {
+                    on_frame(902, &f);
+                }
+            }
+        });
+        let send: SendFn = Arc::new(move |frame: Vec<u8>| tx.send(frame).is_ok());
+        link_up(902, "wifi-modem", "wifi-modem 10.0.0.7", send);
+        std::thread::sleep(Duration::from_millis(100));
+        {
+            let mut n = sim.lock().unwrap();
+            n.booted = Boot::Plain;
+            n.lose_every = 23; // about 8 losses: over 3 s if each waited REPLY_WAIT
+        }
+        let began = Instant::now();
+        assert!(start(902, "local").is_ok());
+        while status_json()["job"]["state"] == json!("running") && began.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(status_json()["job"]["state"], json!("done"), "{}", status_json()["job"]);
+        assert!(began.elapsed() < Duration::from_millis(1500), "{:?}", began.elapsed());
+        assert_eq!(sim.lock().unwrap().installed, image);
+        link_down(902);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

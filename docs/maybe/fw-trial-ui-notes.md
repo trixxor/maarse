@@ -44,3 +44,24 @@
 - Heltec COM6: real release key build (pubkey b48635bf...3203), version 0.9.18, answers IDLE 0.9.18 (checked through the dev host). Wi-Fi switched on again (Private, peer nj01), joining.
 - Dev host stopped. Service "Maarse" untouched.
 - Phone: still "This phone is the node", Phone node online, font scale 1.1, dark mode, language English as before. The radio entry now points to Maarse-b002 (Heltec) over Bluetooth instead of the earlier stored USB "Maarse-node" (its address usb:VID:PID was not recoverable); the Bluetooth bond with Maarse-b002 was removed again.
+
+## Bluetooth speed after 055d266, and the resend fix - 2026-12-09/10
+Heltec V4 with the test key, Galaxy A71, phone node, app built from this branch. Android grants the high priority request: connection interval 15 ms (value 12), latency 0, MTU 247.
+
+Host change (maarse-host/src/fwupdate.rs, no firmware or protocol change): the first "wrong offset" answer at the acknowledged offset now rewinds and resends at once (once per offset; the 4 s silence rule stays as fallback). Before, every lost chunk cost at least 4 s. New test `a_lost_chunk_is_resent_without_waiting_for_the_silence_rule`; `cargo test -p maarse-host fwupdate` 10 pass. The host logs one `[fw]` line per push (time, resends, stalls, pauses).
+
+| Run | Image | Send time | Speed | Resends | Stalls | Longest pause |
+|---|---|---|---|---|---|---|
+| before 055d266 | 1326128 B | about 1050 s | 1.2 KB/s | - | - | - |
+| 0.9.18 -> 0.9.21 | 1326128 B | 59 s | 22 KB/s | 1 | 0 | not logged |
+| 0.9.21 -> 0.9.22 | 1326128 B | 61 s | 21 KB/s | 0 | 0 | 78 ms |
+| 0.9.22 -> 0.9.23 | 1326128 B | 61 s | 21 KB/s | 0 | 0 | 71 ms |
+
+- All three images passed the SHA-256 check, installed and were kept. Loss: 1 resend in about 16500 chunks. No pauses over 300 ms in the two runs that logged them (flash erase, window and connection interval cause none worth fixing). Because loss is rare, no pacing and no write-with-response run was done.
+- Remaining risk: the radio's TrouBLE host drops a write silently when its GATT queue (8) is full, and the length-prefixed framing cannot tell which bytes went missing. A drop inside a frame could put wrong bytes in flash; the final SHA-256 check refuses such an image and the transfer must be repeated. Not seen.
+- Ordinary use over the same link: four channel messages (the longest about 150 characters) to a test channel all showed "Sent"; the radio's airtime counters rose. Receiving LoRa messages over this link was not tested.
+- Screen: confirm dialog "Update heltec-v4 (Bluetooth)?" and job card "heltec-v4 (Bluetooth) -> 0.9.xx" are right. The card still shows the host's line "Updating modem 127.0.0.1:47081 to ..." (not changed).
+- Still there: after a new connection the Firmware page shows "Waiting for an answer" for about 10 s, because the host's first OtaStatus is sent before the Bluetooth link is open.
+- Pairing: two of three scripted attempts failed (SMP status 11) before one with the same code worked; cause not found.
+- Left on the phone: the test channel #blelab7x (history deleted; there is no way to leave a channel in the app). It shows as "##blelab7x" in the list.
+- End state: Heltec COM6 on the release key build 0.9.18, IDLE, Wi-Fi linked to nj01; Bluetooth bond removed; phone in "This phone is the node". The phone keeps the app with the host change; the PC service was not rebuilt.

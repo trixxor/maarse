@@ -87,6 +87,9 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
 
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
                 if (status == BluetoothGatt.GATT_SUCCESS) chunk = maxOf(20, mtu - 3)
+                // A short connection interval: the default (~45 ms on many phones) made a firmware
+                // update crawl at ~1.2 KB/s.
+                g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
                 g.discoverServices()
             }
 
@@ -148,7 +151,9 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
         }
     }
 
-    /** One write at a time (Android requires it). */
+    /** One write at a time (Android requires it). Writes go without response: the radio
+     *  supports it, and the link layer still delivers in order and holds back when the radio
+     *  is busy; waiting for a response per write cost a round trip each. */
     private fun pump() {
         val g = gatt ?: return
         val c = rx ?: return
@@ -156,9 +161,9 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
         val next = out.poll() ?: return
         writing = true
         val ok = if (Build.VERSION.SDK_INT >= 33) {
-            g.writeCharacteristic(c, next, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS
+            g.writeCharacteristic(c, next, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) == BluetoothGatt.GATT_SUCCESS
         } else @Suppress("DEPRECATION") run {
-            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; c.value = next; g.writeCharacteristic(c)
+            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE; c.value = next; g.writeCharacteristic(c)
         }
         if (!ok) { writing = false; out.addFirst(next); main.postDelayed({ pump() }, 20) }
     }

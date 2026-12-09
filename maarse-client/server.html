@@ -1355,7 +1355,7 @@ function fwRender() {
       }
       if (d.kind === "wifi-modem") { const w = document.createElement("span"); w.className = "help"; w.textContent = "To go back, restart the radio."; row.append(w); }
     } else if (d.rolled_back) {
-      const w = document.createElement("div"); w.className = "help"; w.textContent = "The new firmware did not start properly, so the radio went back to the previous version."; row.append(w);
+      const w = document.createElement("div"); w.className = "help"; w.textContent = "The radio went back to the previous firmware."; row.append(w);
     }
     if (d.can_update && !d.trial) {
       if (d.github_newer) { const u = document.createElement("button"); u.className = "b on"; u.textContent = "Update to " + d.github_newer; u.disabled = busy; u.onclick = () => fwUpdate(d, "github", d.github_newer); row.append(u, " "); }

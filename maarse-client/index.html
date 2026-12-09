@@ -5531,9 +5531,15 @@ function fwPaint() {
   if (b) { b.replaceChildren(); fwBuild(b); }
 }
 function fwAgo(t) { return t ? hsAgo(Math.max(0, Math.round(Date.now() / 1000 - t))) + " ago" : "not yet"; }
+// A radio behind the phone's Bluetooth bridge has the link name "modem 127.0.0.1:47081"; show the board instead (Android: radioName).
+function fwRadioName(name) {
+  if (!String(name).startsWith("modem ")) return name;
+  const d = (fw.data?.devices || []).find(x => x.name === name);
+  return (d?.board_name || "Radio") + " (Bluetooth)";
+}
 async function fwUpdate(d, source, version) {
   const what = source === "local" ? "your own build" : "the latest release";
-  if (!await askConfirm(`Update ${d.name} to ${version} (${what})? The radio restarts and is away for about a minute.`)) return;
+  if (!await askConfirm(`Update ${fwRadioName(d.name)} to ${version} (${what})? The radio restarts and is away for about a minute.`)) return;
   await fwLoad("/api/firmware/update", "POST", { id: d.id, source });
 }
 async function fwUpload(files) {
@@ -5545,7 +5551,7 @@ async function fwUpload(files) {
 function fwDeviceRow(d) {
   const kind = { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[d.kind] || d.kind;
   const row = el("div", { className: "row" }, el("b", { textContent: d.board_name || "Radio" }), " ",
-    el("span", { className: "hint", textContent: `${kind} · ${d.name}` }));
+    el("span", { className: "hint", textContent: String(d.name).startsWith("modem ") ? kind : `${kind} · ${d.name}` }));
   const line = el("div", { className: "hint" });
   let canAct = false;
   if (d.state === 255) line.textContent = "Waiting for an answer. A radio with older firmware never answers: update it once over USB with the web flasher, and from then on it updates here.";
@@ -5563,7 +5569,7 @@ function fwDeviceRow(d) {
   }
   else { line.textContent = `Running ${d.current_text}` + (d.github_newer || d.local_newer ? "" : " · up to date"); canAct = true; }
   row.append(line);
-  if (d.rolled_back) row.append(el("div", { className: "warn", textContent: "The new firmware did not start properly, so the radio went back to the previous version." }));
+  if (d.rolled_back) row.append(el("div", { className: "warn", textContent: "The radio went back to the previous firmware." }));
   if (canAct) {
     const btns = el("div", { className: "row" });
     const busy = fw.data?.job?.state === "running";
@@ -5583,8 +5589,10 @@ function fwBuild(w) {
   const j = d.job;
   if (j && (j.state === "running" || Date.now() / 1000 - j.started < 1800)) {
     const pct = j.total ? Math.floor(100 * j.sent / j.total) : 0;
-    const box = el("div", { className: "row" }, el("b", { textContent: `${j.name} → ${j.version}` }), " ",
-      el("span", { className: "hint", textContent: j.state === "error" ? "Failed: " + j.text : `${j.text} (${pct} %)` }));
+    const box = el("div", { className: "row" }, el("b", { textContent: `${fwRadioName(j.name)} → ${j.version}` }), " ",
+      // The host's text in its own node, so the translation finds it as a whole.
+      j.state === "error" ? el("span", { className: "hint" }, el("span", { textContent: "Failed:" }), " ", el("span", { textContent: j.text }))
+        : el("span", { className: "hint" }, el("span", { textContent: j.text }), ` (${pct} %)`));
     const bar = el("div", { className: "progress" }, el("div"));
     bar.firstChild.style.width = (j.state === "done" ? 100 : pct) + "%";
     box.append(bar);

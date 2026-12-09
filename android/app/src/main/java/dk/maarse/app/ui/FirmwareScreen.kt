@@ -33,6 +33,19 @@ import org.json.JSONObject
 private class Ask(val id: Int, val name: String, val board: String, val version: String, val source: String)
 
 /** The text of a field that may be missing or null. */
+/**
+ * A name a person can read. A radio behind the phone's Bluetooth bridge has the link name "modem 127.0.0.1:47081";
+ * it is shown as the board name instead. Same rule as `fwRadioName` in the web client.
+ */
+private fun radioName(name: String, devices: org.json.JSONArray?): String {
+    if (!name.startsWith("modem ")) return name
+    for (i in 0 until (devices?.length() ?: 0)) {
+        val d = devices!!.getJSONObject(i)
+        if (d.optString("name") == name) return d.optString("board_name").ifBlank { "Radio" } + " (Bluetooth)"
+    }
+    return "Radio"
+}
+
 private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
 /**
@@ -81,7 +94,7 @@ fun FirmwareSection() {
         val kind = when (dev.optString("kind")) { "usb-modem" -> "USB"; "wifi-modem" -> "Wi-Fi"; "ble-modem" -> "Bluetooth"; else -> dev.optString("kind") }
         Card2(Modifier.padding(vertical = 4.dp)) {
             Text(dev.optString("board_name").ifBlank { "Radio" } + "  ·  " + kind, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            Text(dev.optString("name"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!dev.optString("name").startsWith("modem ")) Text(dev.optString("name"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val gh = dev.str("github_newer")
             val own = dev.str("local_newer")
             val text = when {
@@ -103,12 +116,12 @@ fun FirmwareSection() {
                 }
             } else {
                 Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (dev.optBoolean("rolled_back")) Text(tr("The new firmware did not start properly, so the radio went back to the previous version."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (dev.optBoolean("rolled_back")) Text(tr("The radio went back to the previous firmware."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             if (dev.optBoolean("can_update") && !trial) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val board = dev.optString("board_name")
-                if (gh != null) Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), dev.optString("name"), board, gh, "github") }) { Text(tr("Update to {0}", gh)) }
-                if (own != null && own != gh) OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), dev.optString("name"), board, own, "local") }) { Text(tr("Update to {0} (my file)", own)) }
+                if (gh != null) Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), radioName(dev.optString("name"), devices), board, gh, "github") }) { Text(tr("Update to {0}", gh)) }
+                if (own != null && own != gh) OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), radioName(dev.optString("name"), devices), board, own, "local") }) { Text(tr("Update to {0} (my file)", own)) }
             }
         }
     }
@@ -118,10 +131,10 @@ fun FirmwareSection() {
         val sent = job.optInt("sent")
         val failed = job.optString("state") == "error"
         Card2(Modifier.padding(vertical = 4.dp)) {
-            Text(job.optString("name") + " → " + job.optString("version"), style = MaterialTheme.typography.bodyLarge)
+            Text(radioName(job.optString("name"), devices) + " → " + job.optString("version"), style = MaterialTheme.typography.bodyLarge)
             val p = if (job.optString("state") == "done") 1f else if (total > 0) sent.toFloat() / total else 0f
             if (!failed) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-            Text(if (failed) "Failed: " + job.optString("text") else job.optString("text") + " (" + (p * 100).toInt() + " %)", style = MaterialTheme.typography.bodySmall)
+            Text(if (failed) tr("Failed:") + " " + tr(job.optString("text")) else tr(job.optString("text")) + " (" + (p * 100).toInt() + " %)", style = MaterialTheme.typography.bodySmall)
             if (running) TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { Firmware.stop() }) { Text("Stop") }
         }
     }

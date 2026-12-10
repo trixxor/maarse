@@ -117,3 +117,23 @@ Android: the app's repeater update runs through the same host code (the radio is
 app's modem bridge), so the host pacing applies there too and the firmware fix covers any radio the
 phone sends through. A Tag on the phone's USB port was not tried (phone locked). No screen or
 wording changed on either side.
+
+#### Why the Tag was slower over Bluetooth: not answered
+
+The nRF52840 firmware does not turn on Bluetooth Data Length Extension or the 2M PHY
+(`firmware/nrf/src/main.rs`, the controller builder). That is a candidate. Measured from the PC
+with a lab build, the difference was 0-30 %, and the PC's link is unlike the phone's, so nothing
+was proven and nothing was changed. It needs a run from the phone.
+
+### 5 and 7. Update from the phone in the background; nRF update over Bluetooth: NOT RUN
+
+The phone was locked with a pattern the whole round. It also has no paired radio, and its saved
+radio (`Maarse-b002`) is none of the radios on the desk; the app retries that connection about
+every 10 s. The nRF radios have their own Bluetooth codes. Nothing on the phone was changed.
+
+## End state
+
+All four radios (Heltec V4, WisMesh Tag, XIAO nRF52840, the XIAO 20 m away) run released 0.9.22,
+idle, without administrators; identity, name, role and radio settings are the same as read out at
+the start. Test keys, test images and test hosts are deleted. The installed host is still stopped,
+as it was found.

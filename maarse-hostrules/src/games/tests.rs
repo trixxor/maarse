@@ -677,3 +677,25 @@ fn backgammon_preview_changes_nothing_and_a_lost_turn_is_sent_unchanged() {
     a.receive(B, &quit);
     assert_eq!((a.status(), b.status()), ("won".into(), "lost".into()));
 }
+
+#[test]
+fn word_tiles_through_the_messages_with_a_preview() {
+    let (mut a, mut b) = pair("words", "test");
+    let catalog = a.ask(json!({ "op": "list" })).v["catalog"].clone();
+    let words = catalog.as_array().unwrap().iter().find(|k| k["game"] == "words").unwrap();
+    assert!(words["choices"].as_array().unwrap().iter().any(|c| c["key"] == "test"));
+    // The challenged player accepts; then the challenger sees seven tiles and previews a word.
+    let m = b.act("move", A, "accept").one();
+    a.receive(B, &m);
+    let g = a.game();
+    let rack: Vec<String> = serde_json::from_value(g["board"]["rack"].clone()).unwrap();
+    assert_eq!(rack.len(), 7);
+    assert_eq!(g["status"], "your_turn");
+    let r = a.act("preview", B, "6.6.A,6.7.T");
+    assert_eq!(r.v["ok"], true, "{}", r.v);
+    assert_eq!(r.v["preview"]["placed"], json!([84, 85]));
+    // A move that cannot be made is explained, not sent.
+    let r = a.act("move", B, "0.0.A,0.1.T");
+    assert_eq!(r.v["ok"], false);
+    assert!(r.sent().is_empty());
+}

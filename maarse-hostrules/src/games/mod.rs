@@ -18,8 +18,11 @@ mod chess;
 pub mod fair;
 mod four;
 mod rps;
+mod words;
 #[cfg(test)]
 mod tests;
+
+pub use words::{languages as word_languages, set_word_list};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -96,11 +99,12 @@ struct Kind {
     first_choice: bool,
 }
 
-const KINDS: [Kind; 4] = [
+const KINDS: [Kind; 5] = [
     Kind { code: 1, key: "four", name: "Four in a row", rules: "Take turns dropping a disc. Four in a line wins.", first_choice: false },
     Kind { code: 2, key: "rps", name: "Rock, paper, scissors", rules: "Choose in secret. Best of five: first to three rounds wins.", first_choice: true },
     Kind { code: 3, key: "chess", name: "Chess", rules: "Checkmate the other king. Tap a piece to see where it can go.", first_choice: false },
     Kind { code: 4, key: "backgammon", name: "Backgammon", rules: "Bring your checkers home and off the board first. Tap one to see where it can go.", first_choice: false },
+    Kind { code: 5, key: "words", name: "Word tiles", rules: "Build words with your tiles on the board. Each of you has your own bag. Score with premium squares.", first_choice: true },
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -109,6 +113,7 @@ enum Board {
     Rps(rps::Rps),
     Chess(chess::Chess),
     Backgammon(Box<backgammon::Backgammon>),
+    Words(Box<words::Words>),
     /// Only remembered, so that a late or repeated challenge is not offered.
     Gone,
 }
@@ -120,6 +125,7 @@ impl Board {
             2 => Some(Board::Rps(Default::default())),
             3 => Some(Board::Chess(Default::default())),
             4 => Some(Board::Backgammon(Default::default())),
+            5 => Some(Board::Words(Default::default())),
             _ => None,
         }
     }
@@ -130,6 +136,7 @@ impl Board {
             Board::Rps(_) => 2,
             Board::Chess(_) => 3,
             Board::Backgammon(_) => 4,
+            Board::Words(_) => 5,
             Board::Gone => 0,
         }
     }
@@ -140,6 +147,7 @@ impl Board {
             Board::Rps(g) => Some(g),
             Board::Chess(g) => Some(g),
             Board::Backgammon(g) => Some(&mut **g),
+            Board::Words(g) => Some(&mut **g),
             Board::Gone => None,
         }
     }
@@ -150,6 +158,7 @@ impl Board {
             Board::Rps(g) => Some(g),
             Board::Chess(g) => Some(g),
             Board::Backgammon(g) => Some(&**g),
+            Board::Words(g) => Some(&**g),
             Board::Gone => None,
         }
     }
@@ -717,7 +726,13 @@ pub fn handle(store: &str, request: &str, rng: &mut dyn FnMut(&mut [u8])) -> Han
     let result = run.request(&request);
     let mut games: Vec<&Game> = run.store.games.iter().collect();
     games.sort_by_key(|g| std::cmp::Reverse(g.updated));
-    let catalog: Vec<Value> = KINDS.iter().map(|k| json!({ "game": k.key, "name": k.name, "rules": k.rules, "first_choice": k.first_choice })).collect();
+    let catalog: Vec<Value> = KINDS.iter().map(|k| {
+        let mut c = json!({ "game": k.key, "name": k.name, "rules": k.rules, "first_choice": k.first_choice });
+        if k.key == "words" {
+            c["choices"] = word_languages().iter().map(|(key, name)| json!({ "key": key, "name": name })).collect();
+        }
+        c
+    }).collect();
     let mut response = json!({
         "ok": result.is_ok(),
         "send": run.send.iter().map(|(p, t)| json!({ "peer": p, "text": t })).collect::<Vec<_>>(),

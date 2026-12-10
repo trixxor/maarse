@@ -51,6 +51,38 @@ State: built and tested on a PC only. **Nothing has been run on hardware.**
 - Back to an older release: restore S140 with the Adafruit bootloader package for the
   board over serial DFU, then write the old UF2. An old UF2 alone does not boot.
 
+## Bench plan (not run)
+
+XIAO first, on the desk (hands on reset and power); the Tag only after the XIAO passes.
+Bench builds are signed with a test key (build with its public key), two versions: 0.9.20 and 0.9.21.
+Disconnect any battery for the power-cut tests.
+
+0. Preparation, per board: note INFO_UF2.TXT (bootloader 0.4.1+), address, name, radio settings,
+   administrators, contacts, Bluetooth code, waiting mail. Copy CURRENT.UF2 off the drive and keep
+   it private (it may hold the identity key; its range is not verified). Download the Adafruit
+   bootloader + S140 package for the board. On the Tag, prove a way into the drive that does not
+   need a running app (double reset); if there is none, do not switch the Tag yet.
+1. Old board: web flasher "Flash over USB" with the new file must refuse.
+2. Switch: `python scripts/flash-nrf.py dist/maarse-<board>.uf2`. Check status key 126 = 2 and
+   everything noted in step 0. Power cycle five times. Reconnect a paired phone.
+3. USB update from the host to 0.9.21: trial, confirmed by itself, still 0.9.21 after a power cycle.
+4. Rollback, each from 0.9.20 with state "rolled back" afterwards: Go back; reset during the trial;
+   no answer for 15 minutes (direct update from the web client); a test build that hangs
+   (watchdog, 60 s); a test build that panics at start.
+5. Power cuts: unplug about 1, 3, 8, 15, 25 s after the install restart, then 15 random times, also
+   during the swap back, during Keep and during the first start after a cable flash. Every time the
+   board must come up as the new firmware on trial or the old one, with its data.
+6. Serial DFU on a switched board ("Start bootloader", "Flash over USB"), then an update from the
+   host and two power cycles. If the drive appears instead of the app, the bootloader stored a CRC:
+   serial DFU must then be removed for nRF52840.
+7. Bluetooth update from the host and from the phone as node; fast (GFSK) update to the nRF board.
+8. `flash-nrf.py` with an old release file on the switched board must refuse.
+9. Way back, once: S140 package by serial DFU
+   (`adafruit-nrfutil dfu serial --package <zip> -p COMx -b 115200 --singlebank --touch 1200`),
+   then the old UF2; check the data; switch again.
+
+Recovery at any step: double press reset, copy a good UF2 to the drive.
+
 ## Tests on the PC
 
 cargo test: maarse-core 264, maarse-host 336 (5 ignored), maarse-sim-wasm 46, maarse-uf2 3,

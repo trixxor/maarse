@@ -701,12 +701,17 @@ mod tests {
         });
         // The node: reads `length | packet`, answers firmware commands like the firmware does.
         let mut node = TcpStream::connect(addr).unwrap();
-        node.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        node.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
         let mut sim = NodeSim::new(key.verifying_key().to_bytes(), ota::board::HELTEC_V4, 0x000100);
         let mut finished = None;
         let mut commands = 0;
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(20) {
+            // Looked at before each read: the job can finish after the last frame the host sends.
+            if crate::fwupdate::status_json()["job"]["state"] == serde_json::json!("done") {
+                finished = Some(sim.installed.clone());
+                break;
+            }
             let mut len = [0u8; 2];
             if node.read_exact(&mut len).is_err() {
                 continue;
@@ -729,10 +734,6 @@ mod tests {
                 let id = crate::fwupdate::status_json()["devices"][0]["id"].as_u64().unwrap();
                 let r = crate::fwupdate::api("POST", "/api/firmware/update", "", format!("{{\"id\":{id},\"source\":\"local\"}}").as_bytes()).unwrap();
                 assert_eq!(r.0, "200 OK", "{}", r.1);
-            }
-            if crate::fwupdate::status_json()["job"]["state"] == serde_json::json!("done") {
-                finished = Some(sim.installed.clone());
-                break;
             }
         }
         assert_eq!(finished.as_deref(), Some(&image[..]), "{}", crate::fwupdate::status_json()["job"]);

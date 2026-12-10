@@ -1931,13 +1931,19 @@ Error codes (`companion.rs`, module `error_code`): 1 `UNKNOWN_DEST`, 2 `TOO_LARG
 OTA states (`ota_state`): 0 idle, 1 receiving, 2 verified, 3 installing,
 4 error, 5 unsupported, 6 trial, 7 rolled back.
 
-Firmware trial (ESP32-S3 boards): a freshly installed firmware runs on trial.
+Firmware trial (all four boards; on the nRF52840 since the two firmware slots,
+not released yet): a freshly installed firmware runs on trial.
 `OtaState` has state 6 and `next` holds the seconds left (15 minutes from
 start). Only `OtaConfirm` with keep = 1 makes it permanent. Any restart before
 that, `OtaConfirm` with keep = 0, or the end of the 15 minutes marks it bad and
-the bootloader starts the previous firmware, which reports state 7 from
+the previous firmware is started again, which reports state 7 from
 `OtaStatus` until the next `OtaBegin`. While on trial the node refuses
-`OtaBegin` and does not enter sensor deep sleep. nRF52840 boards have no trial.
+`OtaBegin` and does not enter sensor deep sleep.
+
+On the nRF52840 the previous firmware is brought back by the boot guard, which
+swaps the two slots (see [GUIDE.md](GUIDE.md), "Firmware updates"). A new image
+that hangs is reset by the watchdog after 60 seconds, and that restart counts as
+the end of the trial.
 
 Wi-Fi states (`wifi_state`): 0 off, 1 joining, 2 online, 3 linked,
 10 skipped after crash, 11 bad settings, 12 driver failed.
@@ -1985,7 +1991,9 @@ From a radio that knows its battery size (the WisMesh Tag; since
 2026-11-28): 119 minutes of battery left, 120 what that rests on (0 unknown,
 1 on external power, 2 measured from the fall of the voltage, 3 estimated),
 121-124 estimated current in 0.1 mA (basic running, listening, sending, GPS),
-125 measured fall in 0.1 % per hour. A host passes 119-125 on from its attached
+125 measured fall in 0.1 % per hour. 126 is the number of firmware slots with
+a trial and rollback: 2 on a board that has them, absent otherwise. The web
+flasher asks for it before a serial DFU on an nRF52840. A host passes 119-125 on from its attached
 radio, and leaves out its own external-power key (82) when that radio reports a
 battery voltage.
 Status page keys (2026-11-25 ): 103 GPS satellites

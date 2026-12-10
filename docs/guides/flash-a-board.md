@@ -13,7 +13,9 @@ Supported boards: `wismesh-tag`, `xiao-nrf52840`, `heltec-v4`, `xiao-esp32s3`.
 3. Choose your board and follow the page.
 
 - **ESP32-S3 (Heltec V4, XIAO ESP32-S3):** connect by USB. If it will not connect, hold BOOT and press RST. Your identity, contacts and mailbox are kept unless you tick *erase the whole flash*.
-- **nRF52840 (XIAO nRF52840, WisMesh Tag):** press *Start bootloader*, then *Flash over USB*. Fallback: double-press the reset button so a USB drive appears and copy the `.uf2` file onto it.
+- **nRF52840 (XIAO nRF52840, WisMesh Tag):** press *Start bootloader*, then *Write to USB drive* and pick the drive. If no drive appears, double-press the reset button and copy the `.uf2` file onto it. *Flash over USB* also works on a board that already has two firmware slots.
+
+> **Not released yet:** firmware with two slots (and rollback) on the nRF52840. The first switch must go by the USB drive and needs UF2 bootloader 0.4.1 or newer. Identity, contacts and settings are kept. Not yet tried on hardware.
 
 **Check:** the board reconnects and shows up in the web client (USB or Bluetooth).
 
@@ -40,7 +42,9 @@ Linux:
 
 Use the web client's *Firmware* page (USB, Bluetooth or the network). Updates are
 signed: a node installs only an image signed with its built-in release key, for
-its own board, with a newer version. Firmware updates over LoRa are
+its own board, with a newer version. The new firmware runs on trial for 15
+minutes and the node goes back unless it is kept (the host does this by itself;
+after a direct update press *Fetch status* and *Keep this version*). Firmware updates over LoRa are
 `shelved` ([decision 0002](../decisions/0002-no-ota-over-lora.md)).
 
 ## If something goes wrong

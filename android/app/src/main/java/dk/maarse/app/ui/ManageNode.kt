@@ -53,6 +53,7 @@ private val STAT_NAMES: Map<Int, Pair<String, (Int) -> String>> = mapOf(
     86 to ("Chip temperature" to { v -> "%.1f °C".format(v / 10f) }), 90 to ("Crashes" to Int::toString),
     82 to ("USB power" to { v -> if (v < 0) "unknown" else if (v != 0) "yes" else "no" }),
     118 to ("Radio change on trial" to { v -> if (v > 0) "${v / 60} min ${v % 60} s left to confirm" else "None" }),
+    126 to ("Firmware slots" to Int::toString),
 )
 
 private fun duration(v: Int): String { val h = v / 3600; val m = v % 3600 / 60; return if (h > 0) "$h h $m min" else "$m min ${v % 60} s" }

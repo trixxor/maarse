@@ -4,6 +4,7 @@
     "name": "Dansk"
   },
   "texts": {
+    "Firmware slots": "Firmwarepladser",
     "on trial": "på prøve",
     "rolled back": "gået tilbage",
     "A new firmware runs on trial for 15 minutes: when the node is back, press Fetch status and then Keep this version, or it goes back to the old one.": "Ny firmware kører på prøve i 15 minutter: Når noden er tilbage, så tryk på Hent status og derefter Behold denne version, ellers går den tilbage til den gamle.",

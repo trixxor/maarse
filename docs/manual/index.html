@@ -154,8 +154,8 @@ The station is available on the local mesh.
 <tbody>
 <tr><th scope="row">Heltec V4</th><td><code>heltec-v4</code></td><td>ESP32-S3, USB, Bluetooth or Wi-Fi, battery voltage measurement and an onboard display. The firmware's default radio setting is 10 dBm before the board's external amplifier. Verify the PA revision before relying on a power figure.</td></tr>
 <tr><th scope="row">Seeed XIAO ESP32-S3 with LoRa expansion</th><td><code>xiao-esp32s3</code></td><td>ESP32-S3 with USB, Bluetooth or Wi-Fi. The project describes battery voltage as unavailable without a divider. Verify the exact LoRa board and antenna band.</td></tr>
-<tr><th scope="row">Seeed XIAO nRF52840 with Wio-SX1262</th><td><code>xiao-nrf52840</code></td><td>USB and Bluetooth, voltage measurement, USB power detection. Its UF2 bootloader layout starts the application at <code>0x27000</code>.</td></tr>
-<tr><th scope="row">RAK WisMesh Tag</th><td><code>wismesh-tag</code></td><td>RAK4630/nRF52840, USB and Bluetooth, voltage measurement. Its UF2 bootloader layout starts the application at <code>0x26000</code>.</td></tr>
+<tr><th scope="row">Seeed XIAO nRF52840 with Wio-SX1262</th><td><code>xiao-nrf52840</code></td><td>USB and Bluetooth, voltage measurement, USB power detection. The application starts at <code>0x3000</code> behind a small boot guard, with two firmware slots and rollback (not released yet).</td></tr>
+<tr><th scope="row">RAK WisMesh Tag</th><td><code>wismesh-tag</code></td><td>RAK4630/nRF52840, USB and Bluetooth, voltage measurement. Same flash layout as the XIAO nRF52840: application at <code>0x3000</code>, two firmware slots with rollback (not released yet).</td></tr>
 </tbody></table>
 <p>The repository records specific hardware exercises, including Heltec V4.3 Wi-Fi association, reconnect and Bluetooth switching. Other board and feature combinations require their own validation. A successful build establishes compiler compatibility for that configuration. Physical receive, transmit, battery and update behavior need board-level checks.</p>
 <h3 id="flash-operator">Flash and verify a radio</h3>

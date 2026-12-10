@@ -13588,7 +13588,7 @@ const GM_BOARDS = {
     const ui = gmUi(g), b = ui.pre || board;
     const playing = can && !board.accept;
     const steps = playing ? b.steps : [];
-    // Two dice may reach the same place when bearing off: keep the larger one.
+    // Two dice may reach the same place when bearing off: use the smaller one and keep the larger for later.
     const stepTo = to => steps.filter(s => s[0] === ui.sel && s[2] === to).sort((x, y) => x[1] - y[1])[0];
     const choose = to => { const s = stepTo(to); gmPreview(g, [...ui.parts, s[0] + "." + s[1]]); };
     const moved = new Set(!ui.parts.length && b.last ? b.last.moved.map(m => m[1]) : []);

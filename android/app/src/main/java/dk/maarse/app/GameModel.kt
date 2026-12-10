@@ -139,7 +139,7 @@ object GameBoards {
         return (0 until a.length()).map { a.getJSONArray(it).let { s -> Step(s.getInt(0), s.getInt(1), s.getInt(2)) } }
     }
 
-    /** Two dice may reach the same place when bearing off: keep the larger one. */
+    /** Two dice may reach the same place when bearing off: use the smaller one and keep the larger for later. */
     fun stepTo(steps: List<Step>, sel: Int?, to: Int): Step? =
         if (sel == null) null else steps.filter { it.from == sel && it.to == to }.minByOrNull { it.die }
 

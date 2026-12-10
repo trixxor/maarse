@@ -100,3 +100,4 @@
 - Licence line under the language buttons in the game picker (web client + Android); there is no general licence screen on Android.
 - Docs: docs/reference/games.md, docs/user/games.md updated.
 - First games request on the host parses ~550k words (builds both lists once).
+- Tests (2026-12-11): hostrules 119 passed; maarse-host 359 passed, 5 ignored; Android 166 unit tests, 0 failures, assembleDebug ok (APK 97.96 MB debug, assets +1.28 MB gz +0.04 MB licences); games_browser_test all passed (first run failed once: random rack had no word from the test's 40-word list, second run passed - pre-existing flake). Release host exe 14.75 MB (about +1.28 MB from the embedded gz).

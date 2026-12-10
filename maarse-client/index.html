@@ -1636,6 +1636,7 @@ const Cmd = {
   otaChunk: (req, offset, data) => frame(0x19, u16(req), u32(offset), data),
   otaEnd: (req, apply) => frame(0x1a, u16(req), [apply ? 1 : 0]),
   otaStatus: () => frame(0x1b),
+  otaConfirm: (req, keep) => frame(0x1c, u16(req), [keep ? 1 : 0]),
   // 0x34: local only; flag 1 = the user has confirmed (see renderBackup).
   setIdentity: secret => frame(0x34, [1], secret),
 };
@@ -5406,7 +5407,7 @@ function renderProfile(box) {
 // If the transfer is interrupted, "Resume" continues from where the node has stored
 // (also after a restart of the node).
 
-const OTA_STATES = ["ready", "receiving", "verified", "installing", "error", "not supported"];
+const OTA_STATES = ["ready", "receiving", "verified", "installing", "error", "not supported", "on trial", "rolled back"];
 const OTA_BOARDS = { 1: "xiao-nrf52840", 2: "wismesh-tag", 3: "heltec-v4", 4: "xiao-esp32s3" };
 const ota = { image: null, manifest: null, info: null, target: null, running: false, next: 0, last: null,
               timer: null, downgrade: false, apply: true, started: 0, sentBytes: 0, retries: 0 };
@@ -5881,7 +5882,7 @@ function renderFirmware(box) {
     from <code>maarse-sign</code>. The node only installs firmware that is signed with the release key, is for exactly this board
     and is newer than the running one. Over the network only administrators can update, and it takes a long time:
     about 300 KB is over 2,300 chunks. Consider switching to a fast radio setting (SF7, 250 kHz) first.
-    If the node loses power during the installation itself (about 10 sec. on nRF52840), it must be rescued over USB (double-press reset).</div>
+    A new firmware runs on trial for 15 minutes: when the node is back, press Fetch status and then Keep this version, or it goes back to the old one.</div>
     <p>Blank board, other firmware, or a node that will not start? Use the <a href="flash.html" target="_blank" rel="noopener">web flasher</a> over USB.</p>`;
   const f = document.createElement("div"); f.className = "form";
   const row = (lbl, el) => { const l = document.createElement("label"); l.textContent = lbl; f.append(l, el); return el; };
@@ -5931,6 +5932,12 @@ function renderFirmware(box) {
   const ask = document.createElement("button"); ask.textContent = "Fetch status"; ask.disabled = ota.running || !transport;
   ask.onclick = () => { ota.target = state.target; otaSend(Cmd.otaStatus()); clearTimeout(ota.timer); };
   const btns = document.createElement("div"); btns.className = "row"; btns.append(go, stop, ask);
+  if (st?.state === 6) {
+    // On trial: without this answer the node goes back to its old firmware.
+    const answer = keep => () => { ota.target = state.target; otaSend(Cmd.otaConfirm(0, keep)); clearTimeout(ota.timer); };
+    btns.append(el("button", { className: "primary", textContent: "Keep this version", disabled: !transport, onclick: answer(true) }),
+                el("button", { textContent: "Go back to the old version", disabled: !transport, onclick: answer(false) }));
+  }
   f.append(document.createElement("span"), btns);
   w.appendChild(f);
   box.appendChild(w);

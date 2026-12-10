@@ -76,7 +76,8 @@ Measured before the route fix, which adds little code.
 - A lost report or a lost confirmation on the air (PC tests only).
 - The repeated start command on hardware.
 - A rollback on hardware with the new report.
-- XIAO ESP32-S3 and WisMesh Tag as target.
+- XIAO ESP32-S3 as target. (The WisMesh Tag has since been done, see
+  [android-update-notes.md](android-update-notes.md).)
 - A target at a distance or more than one hop away.
 - (Since done: an update started from the Android app, see
   [android-update-notes.md](android-update-notes.md).)

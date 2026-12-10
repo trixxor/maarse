@@ -99,3 +99,37 @@ Not tested: typing the code and the modem connection after pairing (cancelled at
 mode, "Through my radio only", a USB radio. `tools/setup_guide_browser_test.mjs` has 4 failures (map pin, and
 role/name/place) both with and without these changes. "Your pages" still shows one English host text in Danish
 ("Not sharing: this node is a client...").
+
+## WisMesh Tag as sender and as target (10 Dec 2026, evening)
+
+App and host at 6b3c055. Targets ran current main with a throwaway key, radios on one desk, speed Fast,
+own file. One run per row (two for the XIAO).
+
+| Run | From | To | Check | Ready | Sending | Resent | Report / kept after last data | Button to result |
+|---|---|---|---|---|---|---|---|---|
+| 1 | app, Tag over Bluetooth | XIAO nRF52840 | 63 s | 10.2 s | 47.5 s, 381,044 B, 1583 frames | 3 | 40.2 / 50.7 s | 111 s |
+| 2 | app, Tag over Bluetooth | Heltec V4 | 14 s | 5.9 s | 146.9 s, 1,355,004 B, 5624 frames | 5 | 11.3 / 13.9 s | 170 s |
+| 3 | app, Tag over Bluetooth | XIAO nRF52840 | 17 s | 23.0 s | 47.3 s, 381,044 B, 1582 frames | 2 | 39.1 / 44.4 s | 118 s |
+| 4 | web client, XIAO on USB | WisMesh Tag | 15 s | 11.6 s | 32.6 s, 391,552 B, 1635 frames | 11 | 39.2 / 43.3 s | 88 s |
+
+All four ended with "The repeater is updated" and the new version running.
+
+- With the Tag as the Bluetooth radio the XIAO takes 47 s to send; with the Heltec it took 35 s (run 1
+  of the earlier test). Few frames were resent, so the radio link is not the reason. Cause not looked into.
+- The Heltec as target from the app and the Tag as target had not been done before.
+- Run 1's check was started some minutes after the XIAO had been restarted and took 63 s: the 90 s wait
+  was needed (45 s would have said "did not answer").
+
+Seen on the way, not changed:
+
+- Just after the radio is connected, the Firmware page can say "Connect your own radio first" for some
+  seconds.
+- If the code is typed more than about 30 s after the pairing started, or is wrong, the pairing fails and
+  Android asks again; the app says nothing about it. After one such round with a cancelled request the phone
+  kept the link open without pairing (the radio was no longer found by a scan) until the radio restarted.
+
+Not tested: the app with the XIAO nRF52840 as Bluetooth radio (its code was not known), XIAO ESP32-S3,
+distance, Stop or rollback in these combinations.
+
+Afterwards all three radios were on released 0.9.21 with the settings read before the test. The Tag keeps a
+stored pairing for the phone; the phone's side of it was removed.

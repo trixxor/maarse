@@ -53,6 +53,7 @@ Then connect with the web client via **USB / serial** (needs Chrome or Edge) or 
 | Network crawl (who hears whom: remote neighbour lists of the repeaters you administer, one by one, with uneven and one-way links flagged, CSV) | yes (Diagnostics) | yes | yes (Experimental > Network crawl) |
 | DHT check (do the DHT contacts answer, can other hosts find this host's records, do they agree, does a lookup work) | yes (Diagnostics) | yes | yes (Experimental > DHT check) |
 | Antenna aiming, range walk, fox hunt (working copy, not released; [user page](user/signal-tools.md)) | yes (Experimental) | yes | yes |
+| "Are you OK?" check-in and "A message's journey" (working copy, not released; [user page](user/trip-tools.md)) | yes (Experimental) | yes | yes |
 | Position (opt-in, rounded) and telemetry in announces | yes | yes, stored in flash | yes, stored in flash |
 | MQTT bridge with Home Assistant discovery | yes (`--mqtt`) | – | – |
 | APRS gateway (APRS-IS and a KISS TNC; for licensed amateurs) | yes (`--aprs-*`; settings under Connections; Android host settings) | – | – |
@@ -768,6 +769,21 @@ Settings › **Experimental** (beta) holds the tools below. Apart from the three
 History (battery, temperature, neighbour signals, war driving points) is kept for 7 days in the app's own files on the phone, one value a minute while the app runs and a radio answers; it can be switched off under Experimental. The PC web client has the Spectrum and Recordings pages (below) and a Battery tab without history; GPS, signal per neighbour, battery history and the war driving dots on the map are not in the web client yet (war driving trips and upload are, see below). Not tested on hardware.
 
 **Spectrum recordings** (web client and Android app, Settings › Experimental › Spectrum › Record; in the app the saved scans are under Experimental › Recordings): choose 1, 2, 5 or 10 minutes and press Record. The radio sweeps the whole time, so it hears no messages meanwhile. The result is a small file (a few hundred bytes for 5 minutes) saved in the browser under Recordings, with the player: a picture of the band over time, the spectrum at the chosen moment, what stands out (constant carriers, regular bursts, rising noise, pulses) in plain words, and statistics. **Save file** and **Open a file…** move a recording between devices. The file format is in the protocol specification (`MSR2`; files of the first format are still read). The frequencies shown come from the file, so a recording stays readable on any device. **Record on a radio** (web client: Settings › Experimental › Record on a radio; app: Experimental › Recordings): choose the radio connected to this computer or phone, or a repeater you are an administrator of, and a duration (1, 2, 5 or 10 minutes). The radio records on its own, 10 sweeps a second, and hears and sends nothing until it is done (a repeater is out of the network for that time), then sends the finished file (a few hundred bytes) back: over USB or Bluetooth at once, from a repeater over LoRa in a minute or two. The file lands under Recordings. The file has 1 s cells (4 bit each, range coded), so 5 minutes of real, busy band is about 600 bytes. Status 2026-11-26: the format and all three writers and readers are tested against each other (Rust, JavaScript and Kotlin give the same bytes); a recording on a Heltec V4 was made over USB and, through maarse-host and a XIAO as modem, over LoRa (60 s, the file came back and played); the Android screens on a phone and the XIAO nRF52840 firmware (it compiles) have not been tried on hardware. The ESP32 takes the memory for a recording from its file buffers, because its stack is what is left of its RAM.
+
+## "Are you OK?" and "A message's journey" (working copy, not released)
+
+Web client and Android app, Settings › Experimental (Advanced settings view). No firmware or protocol change. For users: [trip tools](user/trip-tools.md). The rules are in `maarse-client/index.html` (between `<trip-tools>` markers), `CheckInRules.kt` and `JourneyRules` in `Journey.kt`; keep the two sides the same.
+
+**Are you OK?** uses only direct messages. Warning at the deadline, alarm 5 minutes later, resent every 5 minutes (3 sends in all) until delivered or kept by a post office; a message still waiting to be sent is not doubled. The messages are written in the sender's language and fit one radio message (148 bytes).
+
+| | Where the clock runs | Stops when |
+|---|---|---|
+| Android | `AlarmManager.setAlarmClock` (inexact `setAndAllowWhileIdle` without the exact-alarm permission), foreground `NodeService`, boot receiver enabled only during a trip | phone off or empty, app force stopped or closed by a vendor battery saver, no connection |
+| Web client | timers in the open page; trip kept in the browser | page closed, computer or tab asleep, no connection. Hidden tabs may be checked only once a minute |
+
+**A message's journey** sends one trace route (`0x20`) per tap, at most every 10 s (60 s after no answer), plus an optional visible test message. A trace result carries no mark for internet legs: a leg is shown as internet when both directions read exactly the host's fixed internet value (+10 dB), except our own first leg when our node is a radio. A radio link that reads +10 dB both ways is therefore shown as internet.
+
+Tests: `tools/trip_tools_test.mjs`, `tools/trip_tools_browser_test.mjs`, `TripToolsTest.kt`. Not tried with real radios or on a real phone.
 
 ## Antenna aiming, range walk, fox hunt (working copy, not released)
 

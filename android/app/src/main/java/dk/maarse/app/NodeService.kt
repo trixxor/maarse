@@ -16,6 +16,8 @@ class MaarseApp : Application() {
         I18n.init(this)
         Node.init(this)
         if (Node.prefs.running) Node.start(Node.prefs.mode)
+        // "Are you OK?" goes on where it was, also when an alarm started the app.
+        CheckIn.load(this)
     }
 }
 
@@ -32,7 +34,7 @@ class NodeService : Service() {
         val n = Notify.service(this, when (mode) { Mode.PHONE -> false; Mode.SERVER -> true; else -> null }, mode.title)
         if (Build.VERSION.SDK_INT >= 34) {
             val special = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            val location = if (Mapping.state.value.active && Node.prefs.usePhoneGps && Node.hasLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            val location = if ((Mapping.state.value.active || CheckIn.active) && Node.prefs.usePhoneGps && Node.hasLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
             // Android may refuse the position from the background: the service then runs without it.
             runCatching { startForeground(Notify.SERVICE_ID, n, special or location) }
                 .onFailure { Node.note("Position in the background refused: ${it.message}"); startForeground(Notify.SERVICE_ID, n, special) }

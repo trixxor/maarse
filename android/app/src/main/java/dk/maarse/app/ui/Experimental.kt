@@ -20,6 +20,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,6 +59,9 @@ fun ExperimentalMenu(onGo: (MePage) -> Unit) {
     }
     GroupTitle("Tools")
     Group {
+        val trip by dk.maarse.app.CheckIn.trip.collectAsState()
+        GroupRow("Are you OK?", if (trip == null) "A contact gets an alarm if you stop answering" else "It is on", leading = { RowIcon(Icons.Outlined.HealthAndSafety) }) { onGo(MePage.X_OK) }
+        GroupRow("A message's journey", "See which way a message takes", leading = { RowIcon(Icons.Outlined.Route) }) { onGo(MePage.X_JOURNEY) }
         GroupRow("Antenna aiming", "Turn an antenna until the signal is best", leading = { RowIcon(Icons.Outlined.SettingsInputAntenna) }) { onGo(MePage.X_AIM) }
         GroupRow("Range walk", "Walk or drive and see where a repeater can be reached", leading = { RowIcon(Icons.Outlined.DirectionsWalk) }) { onGo(MePage.X_WALK) }
         GroupRow("Fox hunt", "Find a hidden or lost radio", leading = { RowIcon(Icons.Outlined.Search) }) { onGo(MePage.X_FOX) }

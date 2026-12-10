@@ -603,6 +603,8 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.X_AIM -> AimPage()
             MePage.X_WALK -> RangeWalkPage()
             MePage.X_FOX -> FoxHuntPage()
+            MePage.X_OK -> AreYouOkPage()
+            MePage.X_JOURNEY -> JourneyPage()
             MePage.TRAFFIC -> TrafficPage()
             MePage.BATCH -> RepeaterBatchPage()
             MePage.SHARE_PAGES -> SharePagesPage()

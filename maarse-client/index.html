@@ -1185,6 +1185,22 @@
   .sg-word { font-size: 17px; font-weight: 600; margin: 8px 0; }
   .sg-best { font-size: 17px; }
   .sg-check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+  .ci-ok { font-size: 26px; padding: 22px 40px; min-width: 260px; justify-content: center; text-align: center; }
+  .ci-actions { align-items: center; }
+  .ci-red { color: #d33a2c; }
+  .ci-honest { margin: 16px 0 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+  .ci-honest p { margin: 4px 0 0; }
+  #ci-overlay { position: fixed; inset: 0; z-index: 96; background: rgba(0, 0, 0, .75); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .ci-card { background: var(--bg); color: var(--ink); border: 3px solid #d33a2c; border-radius: 18px; padding: 24px; max-width: 420px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .ci-card p { margin: 0; }
+  #ci-bar { flex: none; display: flex; justify-content: center; gap: 8px; padding: 5px; background: var(--signal-soft); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #ci-bar button { border-radius: 999px; font-variant-numeric: tabular-nums; }
+  .jn-list { list-style: none; padding: 0; margin: 10px 0; }
+  .jn-stop { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+  .jn-num { font-weight: 800; color: var(--accent); }
+  .jn-leg { padding: 6px 0 6px 34px; }
+  .jn-leg.jn-net { color: #3f72d0; }
+  .jn-pin { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
   .sg-map { margin: 10px 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
   .sg-mgl { height: 340px; }
   .sg-legend { display: flex; gap: 16px; flex-wrap: wrap; }
@@ -2924,7 +2940,7 @@ function onEvent(ev) {
       break;
     case "fileLimit": limitAnswer(ev); break;
     case "error": {
-      if (pingOnError(ev) || sigOnError(ev)) break;
+      if (pingOnError(ev) || sigOnError(ev) || jnOnError(ev)) break;
       if (state.view === "account") { acct.err = ev.text; renderChat(); }
       if (alerts.reqs.delete(ev.req)) { alerts.status = "Not issued: " + ev.text; if (state.view === "alerts") renderChat(); break; }
       if (ev.req === 0 && limitWaiters.length) limitAnswer(null); // the firmware does not know 0x14
@@ -2937,7 +2953,7 @@ function onEvent(ev) {
     }
     case "trace": {
       if (pingOnTrace(ev)) { state.traceReq.delete(ev.req); break; }
-      if (sigOnTrace(ev)) break;
+      if (sigOnTrace(ev) || jnOnTrace(ev)) break;
       const dest = state.traceReq.get(ev.req) || ev.dest; state.traceReq.delete(ev.req);
       if (state.traceAt?.[dest]) { (state.bbRtt ||= {})[dest] = Date.now() - state.traceAt[dest]; delete state.traceAt[dest]; if (state.view === "network") renderChat(); }
       state.traces.unshift({ ...ev, dest, at: new Date() }); state.traces.length = Math.min(state.traces.length, 10);
@@ -7734,6 +7750,520 @@ function sigRender(wrap, kind) {
 // While nothing runs the page still changes: the "Find repeaters" button wakes up again after 10 s.
 setInterval(() => { if (!sig.active) sigPaintAll(); }, 1000);
 
+// ---------- "Are you OK?" and a message's journey (Settings > Experimental) ----------
+// <trip-tools>
+// The rules without the page: the same as CheckInRules.kt and Journey.kt in the Android app.
+// docs/user/trip-tools.md.
+const CI = { CHOICES: [15, 30, 60, 120, 240], GRACE_MS: 300000, RESEND_MS: 300000, MAX_SENDS: 3 };
+const ciStart = (contact, everyMin, now, pos = null) => ({ contact, everyMin, startedAt: now, answeredAt: now, due: now + everyMin * 60000,
+  warnedAt: 0, alarmedAt: 0, sends: 0, lastSendAt: 0, delivered: false, pos });
+const ciPhase = t => t.alarmedAt ? "alarm" : t.warnedAt ? "warn" : "run";
+// What is to be done now: [trip, "warn" | "alarm" | ""]. waiting: the alarm is on its way, so it is not sent again.
+// A warning always comes before an alarm, also when the time was noticed very late.
+function ciTick(t, now, waiting = false) {
+  const phase = ciPhase(t);
+  if (phase === "run") return now >= t.due ? [{ ...t, warnedAt: now }, "warn"] : [t, ""];
+  if (phase === "warn") return now - t.warnedAt >= CI.GRACE_MS ? [{ ...t, alarmedAt: now }, "alarm"] : [t, ""];
+  const again = !t.delivered && !waiting && t.sends < CI.MAX_SENDS && (t.sends === 0 || now - t.lastSendAt >= CI.RESEND_MS);
+  return [t, again ? "alarm" : ""];
+}
+const ciSent = (t, now) => ({ ...t, sends: t.sends + 1, lastSendAt: now });
+const ciAnswer = (t, now) => ({ ...t, answeredAt: now, due: now + t.everyMin * 60000, warnedAt: 0, alarmedAt: 0, sends: 0, lastSendAt: 0, delivered: false });
+const ciInterval = (min, tx) => min < 60 ? tx("{0} min", min) : tx("{0} h", min / 60);
+function ciClock(at, now) {
+  const d = new Date(at), two = n => String(n).padStart(2, "0");
+  const time = two(d.getHours()) + ":" + two(d.getMinutes());
+  return now - at < 12 * 3600000 ? time : `${d.getDate()}/${d.getMonth() + 1} ${time}`;
+}
+const ciCoords = p => p.lat.toFixed(5) + ", " + p.lon.toFixed(5);
+function ciLeft(ms) {
+  const s = Math.ceil(Math.max(0, ms) / 1000), two = n => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+// The messages. tx translates a text and fills in {0}, {1}.
+const ciStartText = (min, tx) => tx("Are you OK? is on: I check in every {0}. If I miss it, you get an alarm. This is not an emergency service.", ciInterval(min, tx));
+const ciEndText = tx => tx("Are you OK? has ended. I am fine. No more check-ins.");
+const ciClearText = tx => tx("I am OK after all. Please ignore the alarm.");
+function ciAlarmText(t, now, tx) {
+  const since = ciClock(t.answeredAt, now);
+  return t.pos ? tx("ALARM: no answer to Are you OK? since {0}. Please check on me. Position {1} at {2}.", since, ciCoords(t.pos), ciClock(t.pos.at, now))
+    : tx("ALARM: no answer to Are you OK? since {0}. Please check on me. My position is not known.", since);
+}
+
+// A message's journey. INTERNET_SNR: the fixed signal value a host records for what comes over the internet.
+const JN = { INTERNET_SNR: 10, TIMEOUT_MS: 45000, AGAIN_MS: 10000 };
+// A node on the way, from its short number: named only when it fits exactly one node we know.
+function jnStop(id, nodes) {
+  const hex = id.toString(16).padStart(4, "0");
+  const match = [...new Map(nodes.filter(n => n.addr.startsWith(hex)).map(n => [n.addr, n])).values()];
+  return match.length === 1 ? { id: hex, addr: match[0].addr, name: match[0].name, geo: match[0].geo } : { id: hex, addr: null, name: null, geo: null };
+}
+// The trace answer as a way from me to the target. out: the signal at each receiving end on the way there (the
+// target's last), back: on the way home (ours last). ownRadio: our own node is a radio, so our first leg is no
+// internet leg.
+function jnBuild(me, target, path, out, back, nodes, ownRadio) {
+  const stops = [me, ...path.map(id => jnStop(id, nodes)), target], n = stops.length - 1;
+  // A list that does not have one value per leg cannot be laid on the legs.
+  const there = out.length === n ? out : null, home = back.length === n ? back : null;
+  const legs = Array.from({ length: n }, (_, i) => {
+    const o = there ? there[i] : null, b = home ? home[n - 1 - i] : null;
+    return { out: o, back: b, internet: o === JN.INTERNET_SNR && b === JN.INTERNET_SNR && !(i === 0 && ownRadio) };
+  });
+  return { stops, legs };
+}
+const jnWorst = leg => { const v = [leg.out, leg.back].filter(x => x !== null); return v.length ? Math.min(...v) : null; };
+// What to draw: from each stop with a known position to the next such stop.
+function jnLines(way) {
+  const placed = way.stops.map((s, i) => i).filter(i => way.stops[i].geo);
+  return placed.slice(1).map((b, k) => {
+    const a = placed[k];
+    return { from: way.stops[a].geo, to: way.stops[b].geo, kind: b - a > 1 ? "unknown" : way.legs[a].internet ? "internet" : "radio" };
+  });
+}
+// </trip-tools>
+
+// ----- "Are you OK?" in this browser -----
+// The check lives in this page: it needs the page open and the computer awake. It is kept in the browser, so a
+// reload goes on where it was.
+const ci = { contact: "", every: 60, msgs: [], hidden: "", raised: "", watch: null, gps: null, audio: null, root: null, shown: "", note: "" };
+const ciTrip = () => store.get("checkin", null);
+const ciKeep = trip => store.set("checkin", trip);
+const ciCan = trip => !!transport && !!state.me && state.me === trip.me;
+function ciSend(addr, text) {
+  const key = "dm:" + addr, req = state.nextReq++ & 0xffff;
+  const m = { mine: true, text, time: now(), status: "sending…", kind: "dm" };
+  state.pending.set(req, m);
+  conv(key).push(m);
+  transport.send(Cmd.sendDirect(req, addr, text));
+  renderSide();
+  if (state.active === key && state.view === "chat") renderChat();
+  return m;
+}
+const ciArrived = m => /delivered|mailbox/.test(m.status);
+function ciPosition(trip) {
+  const at = Date.now();
+  if (wd.gps && at - wd.gps.at <= 20000) return { ...trip, pos: { lat: wd.gps.lat, lon: wd.gps.lon, at } };
+  const g = ci.gps;
+  return g && g.at > (trip.pos?.at || 0) ? { ...trip, pos: g } : trip;
+}
+function ciFollow() {
+  if (ci.watch !== null || !navigator.geolocation) return;
+  ci.watch = navigator.geolocation.watchPosition(p => {
+    // A computer often knows its place only to the nearest town: such a fix is not passed on.
+    if (p.coords.accuracy <= 500) ci.gps = { lat: p.coords.latitude, lon: p.coords.longitude, at: Math.min(p.timestamp > 1e12 ? p.timestamp : Date.now(), Date.now()) };
+  }, e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 60000 });
+}
+function ciUnfollow() {
+  if (ci.watch !== null) { navigator.geolocation?.clearWatch(ci.watch); ci.watch = null; }
+  ci.gps = null;
+}
+function ciBeep() {
+  try {
+    ci.audio ??= new AudioContext();
+    ci.audio.resume?.();
+    const t0 = ci.audio.currentTime;
+    for (const [at, f] of [[0, 880], [0.25, 1175], [0.5, 880]]) {
+      const o = ci.audio.createOscillator(), g = ci.audio.createGain();
+      o.type = "square"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.5, t0 + at); g.gain.exponentialRampToValueAtTime(0.001, t0 + at + 0.2);
+      o.connect(g).connect(ci.audio.destination); o.start(t0 + at); o.stop(t0 + at + 0.22);
+    }
+  } catch { /* no sound on this computer */ }
+}
+function ciNotify(title, text) {
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(t(title), { body: text, tag: "checkin", requireInteraction: true, icon: "icon-192.png" });
+      n.onclick = () => { window.focus(); n.close(); };
+    }
+  } catch { /* shown on the page anyway */ }
+}
+function ciStartTrip() {
+  if (!transport || !state.me || !ci.contact || ciTrip()) return;
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  try { ci.audio ??= new AudioContext(); ci.audio.resume?.(); } catch { /* no sound */ }
+  ciFollow();
+  const trip = { ...ciStart(ci.contact, ci.every, Date.now()), me: state.me };
+  ciKeep(ciPosition(trip));
+  ci.msgs = []; ci.hidden = ""; ci.raised = "run";
+  ciSend(ci.contact, ciStartText(ci.every, t));
+  ciPaint();
+}
+function ciOk() {
+  let trip = ciTrip();
+  if (!trip) return;
+  // The alarm went out: the contact is told, now or when there is a connection again.
+  const sent = ciPhase(trip) === "alarm" && trip.sends > 0;
+  trip = ciAnswer(ciPosition(trip), Date.now());
+  if (sent) trip.clear = true;
+  ci.msgs = []; ci.hidden = ""; ci.raised = "run";
+  ciKeep(trip);
+  ciRun();
+}
+async function ciEnd() {
+  const trip = ciTrip();
+  if (!trip) return;
+  const can = ciCan(trip);
+  const ok = await askConfirm(can ? "End the trip? Your contact is told that you are fine."
+    : "No connection, so your contact cannot be told. End the trip anyway?", "End the trip", true);
+  if (!ok || !ciTrip()) return;
+  if (ciCan(trip)) ciSend(trip.contact, ciEndText(t));
+  ciKeep(null);
+  ci.msgs = []; ci.contact = ""; ci.raised = ""; ciUnfollow();
+  ciPaint();
+}
+// Looks at the clock; runs every second while a trip is on.
+function ciRun() {
+  let trip = ciTrip();
+  if (!trip) { if (ci.watch !== null) ciUnfollow(); ciPaint(); return; }
+  ciFollow();
+  trip = ciPosition(trip);
+  const at = Date.now();
+  if (trip.clear && ciCan(trip)) { ciSend(trip.contact, ciClearText(t)); delete trip.clear; }
+  if (ciPhase(trip) === "alarm" && ci.msgs.some(ciArrived)) trip.delivered = true;
+  let act;
+  [trip, act] = ciTick(trip, at, ci.msgs.some(m => m.status === "held"));
+  if (act === "alarm" && ciCan(trip)) {
+    ci.msgs.push(ciSend(trip.contact, ciAlarmText(trip, at, t)));
+    trip = ciSent(trip, at);
+  }
+  ciKeep(trip);
+  const phase = ciPhase(trip);
+  if (phase !== ci.raised) {
+    ci.raised = phase; ci.hidden = "";
+    if (phase === "warn") ciNotify("Are you OK?", t("Answer now, or {0} gets an alarm.", label(trip.contact)));
+    if (phase === "alarm") ciNotify("Are you OK?", t("The alarm has been sent"));
+  }
+  if (phase === "warn") ciBeep();
+  ciPaint();
+}
+function ciAlarmState(trip) {
+  if (!trip.sends) return "The alarm cannot be sent: there is no connection. It goes out as soon as there is.";
+  if (ci.msgs.some(m => /✓ delivered/.test(m.status))) return "The alarm has arrived.";
+  if (ci.msgs.some(m => /mailbox/.test(m.status)) || trip.delivered) return "The alarm is waiting for them in a post office.";
+  return "The alarm is sent, but nobody has confirmed it yet.";
+}
+
+// The people we can write to: those we know as people, have named, chosen as favourite or have a chat with.
+function tripPeople() {
+  const all = new Set([...state.contacts.keys(), ...state.nodeInfo.keys(), ...Object.keys(nicknames)]);
+  all.delete(state.me);
+  return [...all].filter(a => !ownAccount(a) && nodeKindOf(a) !== "Repeater" && nodeKindOf(a) !== "Backbone" && nodeKindOf(a) !== "Sensor" &&
+      (nodeKindOf(a) === "Person" || nicknames[a] || state.convs.has("dm:" + a) || isFav("u", a)))
+    .map(a => ({ a, name: label(a), rank: (isFav("u", a) ? 0 : 2) + (state.convs.has("dm:" + a) ? 0 : 1) }))
+    .sort((p, q) => p.rank - q.rank || p.name.localeCompare(q.name));
+}
+function tripPicker(holder, onPick) {
+  const known = tripPeople(), list = el("div", { className: "xp-list" });
+  const fill = () => {
+    const want = (holder.search || "").trim().toLowerCase();
+    const match = known.filter(k => !want || k.name.toLowerCase().includes(want) || k.a.startsWith(want));
+    list.replaceChildren(...match.slice(0, 30).map(k => el("button", { type: "button", className: "xp-row", onclick: () => onPick(k.a) },
+      el("div", { className: "grow" }, sigName(k.a)))));
+    if (!match.length) list.append(sigText("No contacts yet. Write to somebody first, or add them under Nodes.", "muted"));
+  };
+  const box = el("div", { className: "sg-pick" });
+  if (known.length > 8) {
+    const find = el("input", { type: "search", className: "sg-search", placeholder: "Search by name", value: holder.search || "" });
+    find.oninput = () => { holder.search = find.value; fill(); };
+    box.append(find);
+  }
+  fill();
+  box.append(list);
+  return box;
+}
+
+function ciPage() {
+  const trip = ciTrip(), at = Date.now();
+  const phase = trip ? ciPhase(trip) : "";
+  const parts = [];
+  if (!trip) {
+    parts.push(sigText("Going somewhere alone? Pick a person who gets an alarm if you stop answering.", "sg-lead"));
+    if (!transport) parts.push(sigText("Connect to your radio first.", "warn"));
+    if (!ci.contact) parts.push(el("h3", { textContent: "Who should get the alarm?" }), tripPicker(ci, a => { ci.contact = a; ciPaint(); }));
+    else {
+      const every = el("div", { className: "xp-tabs" }, ...CI.CHOICES.map(m =>
+        el("button", { type: "button", className: ci.every === m ? "on" : "", textContent: ciInterval(m, (k, v) => k.replace("{0}", v)), onclick: () => { ci.every = m; ciPaint(); } })));
+      const go = sigBig("Start", ciStartTrip);
+      go.disabled = !transport;
+      parts.push(el("div", { className: "sg-for" }, sigName(ci.contact)), el("h3", { textContent: "Ask me every" }), every,
+        el("div", { className: "sg-actions" }, go, sigBig("Choose another", () => { ci.contact = ""; ciPaint(); }, "")),
+        sigText("They are told when it starts and when it ends.", "muted"),
+        sigText("Keep this page open and the computer awake. For a trip away from the computer, use the Må:rse app on your phone.", "warn"));
+    }
+  } else {
+    if (phase === "run") parts.push(el("p", { className: "sg-lead", textContent: `It is on. ${label(trip.contact)} gets an alarm if you do not answer in time.` }),
+      el("div", { className: "sg-live" }, el("div", { className: "sg-big ci-left", textContent: ciLeft(trip.due - at), translate: false }),
+        el("p", { className: "muted", textContent: `Answer before ${ciClock(trip.due, at)}` })));
+    else if (phase === "warn") parts.push(el("div", { className: "sg-live" }, el("p", { className: "sg-head ci-red", textContent: "Are you OK?" }),
+      el("p", { className: "sg-lead", textContent: `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - at)}.` })));
+    else parts.push(el("div", { className: "sg-live" }, el("p", { className: "sg-head ci-red", textContent: "The alarm has been sent" }),
+      el("p", { className: "sg-lead", textContent: ciAlarmState(trip) })));
+    const ok = sigBig("I am OK", ciOk);
+    ok.classList.add("ci-ok");
+    parts.push(el("div", { className: "sg-actions ci-actions" }, ok, sigBig("End the trip", ciEnd, "")));
+    if (!ciCan(trip)) parts.push(sigText("No connection right now. Nothing can be sent until it is back.", "warn"));
+    parts.push(sigText("Keep this page open and the computer awake.", "warn"));
+    parts.push(sigText(trip.pos ? `Last position ${ciCoords(trip.pos)} at ${ciClock(trip.pos.at, at)}.` : "No position yet. The alarm is sent without one.", "muted"));
+  }
+  parts.push(el("div", { className: "ci-honest" }, el("b", { textContent: "This is not an emergency service." }),
+    el("p", { textContent: "It only works while this computer is on and awake, this page is open and a message can be sent. In danger, call the emergency number (112 in Europe)." })));
+  parts.push(el("details", {}, el("summary", { textContent: "Details" }),
+    sigText("The warning sounds on this computer. If you do not answer within 5 minutes, the alarm is sent as an ordinary message. Without a confirmation it is sent again, 3 times in all.", "muted"),
+    sigText("It runs on this device only: a trip started on your phone is not shown here.", "muted")));
+  return parts;
+}
+// The warning on top of whatever the page shows, and a small bar while a trip is on.
+function ciOverlay() {
+  const trip = ciTrip(), phase = trip ? ciPhase(trip) : "";
+  let over = $("ci-overlay"), bar = $("ci-bar");
+  if (phase !== "warn" && phase !== "alarm" || ci.hidden === phase) { over?.remove(); over = null; }
+  else {
+    if (!over || over.dataset.phase !== phase) {
+      over?.remove();
+      const ok = el("button", { type: "button", className: "primary sg-btn ci-ok", textContent: "I am OK", onclick: ciOk });
+      over = el("div", { id: "ci-overlay", role: "alertdialog", "aria-modal": "true" }, el("div", { className: "ci-card" },
+        el("p", { className: "sg-head ci-red", textContent: phase === "warn" ? "Are you OK?" : "The alarm has been sent" }),
+        el("p", { className: "ci-text" }), ok,
+        el("button", { type: "button", textContent: "Close", onclick: () => { ci.hidden = phase; ciOverlay(); } })));
+      over.dataset.phase = phase;
+      document.body.append(over);
+      ok.focus();
+    }
+    const words = phase === "warn" ? `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - Date.now())}.`
+      : `Tap I am OK to tell ${label(trip.contact)} that you are fine`;
+    const p = over.querySelector(".ci-text");
+    if (p.dataset.words !== words) { p.dataset.words = words; p.textContent = words; }
+  }
+  const onPage = state.view === "experimental" && xp.tab === "ok";
+  if (!trip || onPage || over) { bar?.remove(); return; }
+  if (!bar) {
+    bar = el("div", { id: "ci-bar" }, el("button", { type: "button", className: "ci-open", onclick: () => { xp.tab = "ok"; setView("experimental"); } }),
+      el("button", { type: "button", className: "primary", textContent: "I am OK", onclick: ciOk }));
+    $("strip").after(bar);
+  }
+  const open = bar.querySelector(".ci-open"), words = phase === "run" ? `Are you OK? ${ciLeft(trip.due - Date.now())}` : "Are you OK?";
+  if (open.dataset.words !== words) { open.dataset.words = words; open.textContent = words; }
+}
+function ciPaint() {
+  ciOverlay();
+  const root = ci.root;
+  if (!root || state.view !== "experimental" || xp.tab !== "ok") return;
+  const trip = ciTrip();
+  // Built again only when something shows differently: a button must not move away from under the finger.
+  const key = JSON.stringify([!!transport, trip && [ciPhase(trip), trip.contact, trip.due, trip.sends, trip.delivered, trip.pos?.at, ciCan(trip), ci.msgs.map(m => m.status)],
+    !trip && [ci.contact, ci.every, ci.contact ? 0 : state.nodeInfo.size + state.contacts.size]]);
+  if (ci.shown !== key) { ci.shown = key; root.replaceChildren(...ciPage()); }
+  else if (trip) {
+    const left = root.querySelector(".ci-left");
+    if (left) left.textContent = ciLeft(trip.due - Date.now());
+    if (ciPhase(trip) === "warn") root.querySelector(".sg-lead").textContent = `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - Date.now())}.`;
+  }
+}
+setInterval(() => { if (ciTrip() || $("ci-bar") || $("ci-overlay")) ciRun(); }, 1000);
+window.addEventListener("beforeunload", e => { if (ciTrip()) { e.preventDefault(); e.returnValue = ""; } });
+
+// ----- a message's journey -----
+const jn = { target: "", test: false, view: null, search: "", root: null, map: null, mapStarting: false, markers: [], drawn: "", shown: "", timer: 0, detailsOpen: false };
+function jnNodes() {
+  const all = new Set([...state.contacts.keys(), ...state.nodeInfo.keys()]);
+  const mine = [...all].map(a => ({ addr: a, name: label(a), geo: state.nodeInfo.get(a)?.position || KNOWN.list.find(k => k.addr === a) || null }));
+  // Fixed repeaters the shared server knows a position for.
+  return mine.concat(KNOWN.list.filter(k => !all.has(k.addr)).map(k => ({ addr: k.addr, name: k.name || label(k.addr), geo: k })));
+}
+function jnOwnPosition() {
+  if (wd.gps) return wd.gps;
+  if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) return devGps.pos;
+  const sh = state.sharing;
+  return sh && sh.prec > 0 && (sh.lat || sh.lon) ? { lat: sh.lat, lon: sh.lon } : null;
+}
+function jnReset() { clearTimeout(jn.timer); jn.view = null; }
+function jnLook() {
+  if (!transport || !jn.target || jn.view?.phase === "wait") return;
+  const testMsg = jn.test ? ciSend(jn.target, t("Test message from Må:rse. You do not need to answer.")) : null;
+  const req = state.nextReq++ & 0xffff;
+  const view = jn.view = { target: jn.target, phase: "wait", at: Date.now(), req, testMsg };
+  transport.send(Cmd.traceRoute(req, jn.target));
+  clearTimeout(jn.timer);
+  jn.timer = setTimeout(() => { if (jn.view === view && view.phase === "wait") { view.phase = "noanswer"; jnPaint(); } }, JN.TIMEOUT_MS);
+  jnPaint();
+}
+/** True if the trace answer was ours. */
+function jnOnTrace(ev) {
+  const v = jn.view;
+  if (!v || v.req !== ev.req) return false;
+  // An answer that comes after we gave up still counts.
+  clearTimeout(jn.timer);
+  const nodes = jnNodes(), known = nodes.find(n => n.addr === v.target);
+  v.way = jnBuild({ id: "", addr: state.me, name: null, geo: jnOwnPosition() }, { id: v.target.slice(0, 4), addr: v.target, name: label(v.target), geo: known?.geo || null },
+    ev.path, ev.out, ev.back, nodes, !(transport instanceof WsTransport));
+  v.sf = wd.radio?.sf || SIG.SF;
+  v.tookMs = Date.now() - v.at;
+  v.phase = "done";
+  jnPaint();
+  return true;
+}
+/** True if the error was ours. */
+function jnOnError(ev) {
+  const v = jn.view;
+  if (!v || v.req !== ev.req) return false;
+  clearTimeout(jn.timer);
+  v.phase = "error"; v.error = ev.text;
+  jnPaint();
+  return true;
+}
+const jnStopName = (way, i) => i === 0 ? "You" : way.stops[i].name || "Unknown stop";
+const jnLegText = (leg, sf) => leg.internet ? "over the internet" : jnWorst(leg) === null ? "by radio, signal not known" : "by radio: " + sigWord(sigPct(jnWorst(leg), sf));
+const JN_COLOURS = { radio: "#1d9e57", internet: "#3f72d0", unknown: "#8a938d" };
+async function jnMapStart(box) {
+  if (jn.map && jn.map.getContainer() === box) return;
+  if (jn.mapStarting) return;
+  if (jn.map) { try { jn.map.remove(); } catch {} jn.map = null; }
+  jn.mapStarting = true;
+  try {
+    await mapLoadLibs();
+    const src = mapWanted();
+    let style;
+    if (src === "none") style = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": cssVar("--raised") } }] };
+    else {
+      if (src === "local" && !MAPG.proto) maplibregl.addProtocol("pmtiles", (MAPG.proto = new pmtiles.Protocol()).tile);
+      style = await mapStyle(mapDark(), src);
+    }
+    const map = new maplibregl.Map({ container: box, style, center: [10.4, 56.1], zoom: 6, minZoom: 3, maxZoom: 18, attributionControl: false, dragRotate: false, pitchWithRotate: false });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    map.on("style.load", () => {
+      map.addSource("jn", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      for (const [kind, dash] of [["radio", null], ["internet", [0.2, 2]], ["unknown", [2, 1.5]]]) {
+        map.addLayer({ id: "jn-" + kind, type: "line", source: "jn", filter: ["==", ["get", "kind"], kind], layout: { "line-cap": "round" },
+          paint: { "line-color": JN_COLOURS[kind], "line-width": 5, ...(dash ? { "line-dasharray": dash } : {}) } });
+      }
+      jn.drawn = "";
+      jnMapUpdate();
+    });
+    jn.map = map;
+  } catch (e) { console.warn("journey map:", e); }
+  jn.mapStarting = false;
+}
+function jnMapUpdate() {
+  const map = jn.map, way = jn.view?.way;
+  if (!map || !map.getSource("jn") || !way) return;
+  const stamp = String(jn.view.at);
+  if (jn.drawn === stamp) return;
+  jn.drawn = stamp;
+  map.resize();
+  map.getSource("jn").setData({ type: "FeatureCollection", features: jnLines(way).map(l => ({ type: "Feature", properties: { kind: l.kind },
+    geometry: { type: "LineString", coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] } })) });
+  for (const m of jn.markers) m.remove();
+  jn.markers = [];
+  const bounds = new maplibregl.LngLatBounds();
+  way.stops.forEach((s, i) => {
+    if (!s.geo) return;
+    const pin = el("div", { className: "jn-pin", textContent: String(i + 1), translate: false, title: i === 0 ? "You" : s.name || "Unknown stop" });
+    jn.markers.push(new maplibregl.Marker({ element: pin }).setLngLat([s.geo.lon, s.geo.lat]).addTo(map));
+    bounds.extend([s.geo.lon, s.geo.lat]);
+  });
+  if (jn.markers.length) map.fitBounds(bounds, { padding: 50, maxZoom: 15, duration: 0 });
+}
+function jnResult() {
+  const v = jn.view, parts = [];
+  if (!v) return parts;
+  if (v.phase === "wait") parts.push(sigText("This can take half a minute.", "muted"));
+  else if (v.phase === "noanswer") parts.push(sigText("No answer", "sg-head"),
+    sigText("They may be switched off or out of reach right now. A message can still wait for them in a post office."));
+  else if (v.phase === "error") parts.push(sigText("That did not work", "sg-head"), sigText(v.error));
+  else {
+    const way = v.way, between = way.stops.length - 2;
+    parts.push(sigText(between === 0 ? "Straight to them" : between === 1 ? "Through 1 stop" : `Through ${between} stops`, "sg-head"));
+    const internet = way.legs.filter(l => l.internet).length;
+    if (internet === way.legs.length) parts.push(sigText("The whole way goes over the internet."));
+    else if (internet) parts.push(sigText("Part of the way goes over the internet."));
+    const radio = way.legs.filter(l => !l.internet).map(jnWorst).filter(x => x !== null);
+    if (radio.length) parts.push(sigText("Weakest radio part: " + sigWord(sigPct(Math.min(...radio), v.sf)), "sg-word"));
+  }
+  return parts;
+}
+function jnListing() {
+  const v = jn.view, way = v?.way;
+  if (!way) return [];
+  const placed = way.stops.filter(s => s.geo).length, missing = way.stops.length - placed, parts = [];
+  if (placed < 2) parts.push(sigText("Too few positions are known to draw a map.", "muted"));
+  else if (missing) parts.push(sigText(missing === 1 ? "1 stop has no known position and is not on the map." : `${missing} stops have no known position and are not on the map.`, "muted"));
+  const list = el("ol", { className: "jn-list" });
+  way.stops.forEach((s, i) => {
+    const name = el("b", { textContent: jnStopName(way, i) });
+    if (i && s.name) name.setAttribute("translate", "no");
+    list.append(el("li", { className: "jn-stop" }, el("span", { className: "jn-num", textContent: String(i + 1), translate: false }),
+      el("div", {}, name, ...(s.geo ? [] : [el("div", { className: "muted", textContent: "Position not known" })]))));
+    const leg = way.legs[i];
+    if (leg) list.append(el("li", { className: "jn-leg" + (leg.internet ? " jn-net" : "") }, el("span", { textContent: "↓ " }), el("span", { textContent: jnLegText(leg, v.sf) })));
+  });
+  parts.push(list);
+  return parts;
+}
+function jnDetails() {
+  const way = jn.view?.way;
+  const db = x => x === null ? "–" : x + " dB";
+  return el("details", { open: jn.detailsOpen, ontoggle: e => { jn.detailsOpen = e.target.open; } }, el("summary", { textContent: "Details" }),
+    sigText("One small test packet is sent each time you tap. The first look at a contact may also search the network once for the way. Nothing appears in their chat.", "muted"),
+    sigText("This is the way right now. The next message can go another way, and mail kept in a post office takes another path.", "muted"),
+    sigText("A part is shown as internet when both ways report exactly +10 dB, the fixed value for internet links. A very good radio link can by chance read the same.", "muted"),
+    ...(way ? way.legs.map((l, i) => el("p", { className: "muted", textContent: `${i + 1} → ${i + 2}: ${db(l.out)} / ${db(l.back)}  (${way.stops[i + 1].id})`, translate: false })) : []),
+    ...(way ? [sigText(`Answer after ${(jn.view.tookMs / 1000).toFixed(1)} s`, "muted")] : []));
+}
+const jnTestState = status => /✓ delivered/.test(status) ? "delivered" : /mailbox/.test(status) ? "waiting in a post office" : status.startsWith("error") ? "not sent" : "sent, not confirmed yet";
+function jnPaint() {
+  const root = jn.root;
+  if (!root || state.view !== "experimental" || xp.tab !== "journey") return;
+  if (!root.firstChild) root.append(el("div"), el("div", { className: "sg-map" }, el("div", { className: "sg-mgl" })), el("div"));
+  const [head, mapWrap, foot] = root.children;
+  const v = jn.view && jn.view.target === jn.target ? jn.view : null;
+  const waiting = v?.phase === "wait";
+  // After no answer the node's own search may still be running: not asked again at once.
+  const wait = !v ? 0 : v.at + (v.phase === "noanswer" ? 60000 : JN.AGAIN_MS) - Date.now();
+  const placed = v?.way ? v.way.stops.filter(s => s.geo).length : 0;
+  mapWrap.hidden = placed < 2;
+  if (placed >= 2) { jnMapStart(mapWrap.firstChild); jnMapUpdate(); }
+  const key = JSON.stringify([!!transport, jn.target, v && [v.phase, v.at, v.testMsg?.status], wait > 0, jn.target ? 0 : state.nodeInfo.size + state.contacts.size]);
+  if (jn.shown === key) return;
+  jn.shown = key;
+  const top = [sigText("See which way a message to someone takes right now.", "sg-lead")];
+  if (!transport) top.push(sigText("Connect to your radio first.", "warn"));
+  if (!jn.target) top.push(el("h3", { textContent: "Who?" }), tripPicker(jn, a => { jnReset(); jn.target = a; jnPaint(); }));
+  else {
+    const go = sigBig(waiting ? "Looking for the way…" : "Show the way", jnLook);
+    go.disabled = !transport || waiting || wait > 0;
+    const test = el("input", { type: "checkbox" });
+    test.checked = jn.test;
+    test.onchange = () => { jn.test = test.checked; };
+    top.push(el("div", { className: "sg-for" }, sigName(jn.target)),
+      el("div", { className: "sg-actions" }, go, sigBig("Choose another", () => { jnReset(); jn.target = ""; jnPaint(); }, "")),
+      el("label", { className: "sg-check" }, test, el("span", { textContent: "Also send them a short test message they can read" })),
+      ...jnResult());
+  }
+  head.replaceChildren(...top);
+  const under = v ? jnListing() : [];
+  if (v?.testMsg) under.push(sigText("Test message: " + jnTestState(v.testMsg.status), "muted"));
+  if (jn.target) under.push(jnDetails());
+  foot.replaceChildren(...under);
+}
+setInterval(jnPaint, 1000);
+
+function tripRender(wrap, tab) {
+  if (tab === "ok") {
+    ci.root ||= el("div", { className: "sg" });
+    ci.shown = "";
+    wrap.append(ci.root);
+    ciPaint();
+  } else {
+    jn.root ||= el("div", { className: "sg" });
+    knownRefresh();
+    wrap.append(jn.root);
+    jnPaint();
+    jn.map?.resize();
+  }
+}
+
 // ---------- experimental tools: spectrum, recordings (maarse-core/src/sweeprec.rs, docs/protocol-spec.md) ----------
 // Settings > Experimental. These tools only read from the radio. The radio hears no messages while it sweeps.
 const XP_BAND = { label: "EU 863–870", startKhz: 863000, stepKhz: 110, count: 64 };
@@ -7946,11 +8476,11 @@ function renderExperimental(box) {
   if (!SR) { wrap.append(el("p", { textContent: "This page needs a newer maarse-client." })); return; }
   wrap.append(el("p", { className: "muted", textContent: "These tools are new. They never change how messages are sent. Numbers can be rough." }));
   const tabs = el("div", { className: "xp-tabs" });
-  for (const [k, label] of [["aim", "Antenna aiming"], ["walk", "Range walk"], ["fox", "Fox hunt"], ["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
+  for (const [k, label] of [["ok", "Are you OK?"], ["journey", "A message's journey"], ["aim", "Antenna aiming"], ["walk", "Range walk"], ["fox", "Fox hunt"], ["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
     tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { if (k !== xp.tab) sigReset(); xp.tab = k; xp.msg = ""; if (k === "battery") askBattery(); renderChat(); } }));
   }
   wrap.append(tabs);
-  if (SIG_KINDS.includes(xp.tab)) sigRender(wrap, xp.tab); else if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
+  if (xp.tab === "ok" || xp.tab === "journey") tripRender(wrap, xp.tab); else if (SIG_KINDS.includes(xp.tab)) sigRender(wrap, xp.tab); else if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
 }
 // Battery of the radio: what the radio itself says (the WisMesh Tag gives the time left and what draws current,
 // see maarse-core/src/battery.rs). The Android app shows the same.

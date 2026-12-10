@@ -1,6 +1,6 @@
 # Games: play with a friend
 
-Play **Four in a row**, **Rock, paper, scissors**, **Chess** or **Backgammon** with one of your contacts.
+Play **Four in a row**, **Rock, paper, scissors**, **Chess**, **Backgammon** or **Tilewords** with one of your contacts.
 Nobody has to be there at the same time: answer today or next week.
 
 *Not released yet: this is in the source after 0.9.22. Chess and Backgammon
@@ -43,6 +43,23 @@ Tap a checker with a yellow ring, then a green point, once for each die. Press
 **Send move** when the dice are used, or when no move is possible. **Undo**
 takes back your last step. Your friend starts and you press **Accept** to
 begin. There is no doubling cube; a gammon is only shown.
+
+### Tilewords
+
+A word game on a 13 x 13 board. You and your friend each have your own bag of
+letter tiles and seven tiles on your rack. Tap a tile, then a square; tap a
+placed tile to take it back. The board shows the score of your move and, if the
+move is not allowed, why. Coloured squares double or triple a letter or a whole
+word, and a word that uses all seven tiles gets 40 extra points. A blank tile
+can be any letter: tap it, choose the letter, then tap a square. Press **Send
+move** when you are happy, or use **Undo** and **Clear**. **Swap tiles** puts tiles
+back into your bag and draws new ones; **Pass** skips your turn (you are asked
+first). The game ends when one of you is out of tiles with an empty bag, or after
+six turns in a row without points.
+
+**You need a word list.** Word lists are installed separately: the game is only
+offered in a language that has a list on your device, and you and your friend must
+use the same list. Without a list you see a note instead of the language buttons.
 
 ## Good to know
 

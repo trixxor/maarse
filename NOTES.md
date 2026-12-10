@@ -82,3 +82,12 @@
   score/problem, Send move, Swap tiles (tap tiles, `swap:ABC`), Pass (confirm), Accept, last-move text, end counting
   text; wide dialog like chess; language choice buttons from catalog `choices` in the challenge dialog.
 - GameModelTest cases for the tap logic; test on the phone with the host as a fake peer (see chess/backgammon notes).
+
+## Tilewords on Android (done, branch worktree-agent-a04127ffcad9adb06)
+- Display name is now "Tilewords" (maarse-hostrules/src/games/mod.rs KINDS, shared by web and Android); key `words`, code 5.
+- Games.kt loads files/words/<lang>.txt via JNI `Games.nativeWordList` (maarse-android/src/lib.rs -> maarse_host::set_word_list), re-read when a file changes. No list bundled.
+- GameModel.kt: GameKind.choices, GameBoards.words* (rack/parts/swap/hint logic). GamesUi.kt: WordsBoard, WordsUi, language buttons in GamePicker, wide dialog.
+- Tests: GameModelTest 4 new cases; cargo test -p maarse-hostrules 119 passed.
+- Phone (Galaxy A71, host as fake peer b9aa7e4b..., test word list): invitation, Accept, opponent swap text, rack, preview (middle-square problem, then HEN 12 points), Send move, last-move text. Screenshots in the scratchpad: words1-7.png.
+- Not exercised on phone: blank letter picker, Swap, Pass confirm, end texts. Left on the phone: 'Tilewords: my move' messages (errored) in the b9aa chat; the seeded game file was removed.
+- Left: real word lists (separate files), i18n entries.

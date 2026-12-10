@@ -6,7 +6,7 @@
 > moves on one real phone (Android app) against a host-made opponent.
 > **Not tried over radio air.** · Source of truth: `maarse-hostrules/src/games/`.
 
-Four in a row, Rock, paper, scissors (best of five), Chess and Backgammon, in the
+Four in a row, Rock, paper, scissors (best of five), Chess, Backgammon and Tilewords, in the
 Android app and the web client. How to play: [user page](../user/games.md).
 
 ## Where the parts are
@@ -41,7 +41,7 @@ bytes.
 | Bytes | Field |
 | --- | --- |
 | 1 | Kind: 0 challenge, 1 move, 2 no thanks, 3 give up (or take back). Bit 7: "send your answer again" |
-| 1 | Game: 1 Four in a row, 2 Rock, paper, scissors, 3 Chess, 4 Backgammon |
+| 1 | Game: 1 Four in a row, 2 Rock, paper, scissors, 3 Chess, 4 Backgammon, 5 Tilewords |
 | 4 | Game ID (random, chosen by the challenger) |
 | 2 | Moves only: number of the message in the game (the challenge is 0) |
 | 6 | Moves only: first bytes of the hash of the state before this move |
@@ -80,6 +80,22 @@ real `move`.
 Both clients keep only what is picked and not yet sent, and drop it whenever
 the board changes. The tap logic of the Android app is in `GameModel.kt`
 (`GameBoards`, with unit tests); the drawing is in `GamesUi.kt`.
+
+## Tilewords (word tile game, code 5)
+
+The visible name is Tilewords; the internal key is `words`. A 13 x 13 board with
+its own premium squares; each player has their own 100-tile bag, drawn with the
+fair scheme below. Moves are `row.col.LETTER` parts (`*` after the letter for a
+blank), `swap:ABC`, `pass` or `accept`; the ending move is answered by an
+automatic reveal of the seeds. Rules and wire format: `maarse-hostrules/src/games/words.rs`.
+
+**Word lists are installed separately.** No list is part of the app or the host
+(only a tiny test list, language `test`, is built in for testing). Put one word per
+line in `<language>.txt` (for example `da.txt`, `en.txt`): in the host's data folder
+under `words/`, or in the Android app's files folder under `words/`. A game can be
+started in each language that has a list. A fingerprint of the list travels in the
+challenge; if the two lists differ, the game cannot be played. Letters and their
+values are data in `maarse-hostrules/data/words/letters.json`.
 
 ## What counts
 

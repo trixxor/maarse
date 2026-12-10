@@ -47,4 +47,58 @@ class GameModelTest {
         assertEquals("It is not your turn", failed.error)
         assertNull(failed.games)
     }
+
+    private fun chessBoard() = org.json.JSONObject(
+        """{"moves":[[12,4,"e2e4"],[12,20,"e2e3"],[8,0,"a7a8q"],[8,0,"a7a8r"],[8,0,"a7a8b"],[8,0,"a7a8n"]],"white":true}""",
+    )
+
+    @Test
+    fun chessTaps() {
+        val moves = GameBoards.chessMoves(chessBoard())
+        assertEquals(ChessTap.Select(12), GameBoards.chessTap(moves, null, 12))
+        assertEquals(ChessTap.Select(null), GameBoards.chessTap(moves, 12, 12))
+        assertEquals(ChessTap.Select(33), GameBoards.chessTap(moves, 12, 33))
+        assertEquals(ChessTap.Preview("e2e4"), GameBoards.chessTap(moves, 12, 4))
+        assertEquals(ChessTap.Promotion(listOf("a7a8q", "a7a8r", "a7a8b", "a7a8n")), GameBoards.chessTap(moves, 8, 0))
+        assertEquals("e2e4=", GameBoards.chessSend("e2e4", true))
+        assertEquals("e2e4", GameBoards.chessSend("e2e4", false))
+        assertEquals("a8", GameBoards.squareName(0, true))
+        assertEquals("h8", GameBoards.squareName(7, true))
+        assertEquals("h1", GameBoards.squareName(0, false))
+        assertEquals("a8", GameBoards.squareName(63, false))
+        assertEquals("Checkmate.", GameBoards.CHESS_END["mate"])
+    }
+
+    @Test
+    fun backgammonSteps() {
+        val board = org.json.JSONObject("""{"steps":[[6,2,4],[6,4,2],[3,3,0],[3,5,0],[25,2,23]]}""")
+        val steps = GameBoards.steps(board)
+        // Two dice reach the same place (taking off): the same pick as the web client, the smaller die.
+        val off = GameBoards.stepTo(steps, 3, 0)!!
+        assertEquals(3, off.die)
+        assertNull(GameBoards.stepTo(steps, null, 0))
+        assertNull(GameBoards.stepTo(steps, 6, 0))
+        assertEquals("6.2", GameBoards.stepPart(GameBoards.stepTo(steps, 6, 4)!!))
+        assertEquals("6.2,25.2", GameBoards.join(listOf("6.2", "25.2")))
+        assertEquals("pass", GameBoards.backgammonSend(emptyList()))
+        assertEquals("6.2,3.3", GameBoards.backgammonSend(listOf("6.2", "3.3")))
+    }
+
+    @Test
+    fun backgammonDiceAndLastTurn() {
+        assertEquals(listOf(3 to false, 5 to true), GameBoards.usedDice(listOf(3, 5), listOf(3)))
+        assertEquals(listOf(2 to false, 2 to false, 2 to true, 2 to true), GameBoards.usedDice(listOf(2, 2), listOf(2, 2)))
+        val tr = { t: String, a: Array<Any> -> a.foldIndexed(t) { i, s, x -> s.replace("{$i}", x.toString()) } }
+        assertEquals("Bo rolled 3 and 4.", GameBoards.lastTurn(false, 2, 3, 4, "Bo", tr))
+        assertEquals("Bo rolled 3 and 4 and could not move.", GameBoards.lastTurn(false, 0, 3, 4, "Bo", tr))
+        assertEquals("You rolled 3 and 4 and could not move.", GameBoards.lastTurn(true, 0, 3, 4, "Bo", tr))
+        assertNull(GameBoards.lastTurn(true, 2, 3, 4, "Bo", tr))
+    }
+
+    @Test
+    fun aPreviewReply() {
+        val reply = GameReply.parse("""{"ok":true,"send":[],"catalog":[],"preview":{"cells":"."}}""")
+        assertEquals(".", reply.preview!!.getString("cells"))
+        assertNull(GameReply.parse("""{"ok":false,"error":"That move is not allowed","send":[]}""").preview)
+    }
 }

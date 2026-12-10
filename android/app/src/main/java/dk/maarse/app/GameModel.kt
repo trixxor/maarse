@@ -61,6 +61,7 @@ class GameReply(
     val send: List<Pair<String, String>>,
     val games: List<Game>?,
     val catalog: List<GameKind>,
+    val preview: JSONObject? = null,
 ) {
     companion object {
         private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
@@ -78,7 +79,89 @@ class GameReply(
                     )
                 },
                 o.optJSONArray("catalog").objects().map { GameKind(it.getString("game"), it.getString("name"), it.getString("rules"), it.getBoolean("first_choice")) },
+                o.optJSONObject("preview"),
             )
         }
     }
+}
+
+/** What the chess board does with a tap on a square (the web client's `choose`/`onclick`). */
+sealed interface ChessTap {
+    /** Select (or unselect, `null`) a piece. */
+    data class Select(val square: Int?) : ChessTap
+    /** Several moves reach the square: ask which piece the pawn becomes (move texts like "e7e8q"). */
+    data class Promotion(val moves: List<String>) : ChessTap
+    /** One move: preview it. */
+    data class Preview(val move: String) : ChessTap
+}
+
+/** Pure logic of the chess and backgammon screens; the wording and rules match the web client. */
+object GameBoards {
+    class ChessMove(val from: Int, val to: Int, val text: String)
+
+    fun chessMoves(board: JSONObject): List<ChessMove> {
+        val a = board.optJSONArray("moves") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONArray(it).let { m -> ChessMove(m.getInt(0), m.getInt(1), m.getString(2)) } }
+    }
+
+    fun chessTap(moves: List<ChessMove>, sel: Int?, i: Int): ChessTap {
+        val found = if (sel == null) emptyList() else moves.filter { it.from == sel && it.to == i }
+        return when {
+            found.size > 1 -> ChessTap.Promotion(found.map { it.text })
+            found.size == 1 -> ChessTap.Preview(found[0].text)
+            else -> ChessTap.Select(if (sel == i) null else i)
+        }
+    }
+
+    /** Algebraic name of square index `i` seen from our side. */
+    fun squareName(i: Int, white: Boolean): String {
+        val file = if (white) i % 8 else 7 - i % 8
+        val rank = if (white) 8 - (i shr 3) else (i shr 3) + 1
+        return "abcdefgh"[file].toString() + rank
+    }
+
+    /** The move text sent: a trailing "=" offers a draw. */
+    fun chessSend(part: String, offerDraw: Boolean) = part + if (offerDraw) "=" else ""
+
+    val CHESS_END = mapOf(
+        "mate" to "Checkmate.",
+        "stalemate" to "Stalemate: no move is possible. A draw.",
+        "repetition" to "The same position three times. A draw.",
+        "fifty" to "50 moves without a capture or a pawn move. A draw.",
+        "material" to "Too few pieces to checkmate. A draw.",
+        "agreed" to "A draw by agreement.",
+    )
+
+    class Step(val from: Int, val die: Int, val to: Int)
+
+    fun steps(board: JSONObject): List<Step> {
+        val a = board.optJSONArray("steps") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONArray(it).let { s -> Step(s.getInt(0), s.getInt(1), s.getInt(2)) } }
+    }
+
+    /** Two dice may reach the same place when bearing off: keep the larger one. */
+    fun stepTo(steps: List<Step>, sel: Int?, to: Int): Step? =
+        if (sel == null) null else steps.filter { it.from == sel && it.to == to }.minByOrNull { it.die }
+
+    /** The part of a move one step makes: "from.die". */
+    fun stepPart(s: Step) = "${s.from}.${s.die}"
+
+    /** The parts joined for a preview ("from.die,..."). */
+    fun join(parts: List<String>) = parts.joinToString(",")
+
+    /** What "Send move" sends: the steps joined, or "pass" when nothing could move. */
+    fun backgammonSend(parts: List<String>) = if (parts.isEmpty()) "pass" else join(parts)
+
+    /** Which of the dice shown are already used, given the dice still `left`. */
+    fun usedDice(dice: List<Int>, left: List<Int>): List<Pair<Int, Boolean>> {
+        val faces = if (dice.size == 2 && dice[0] == dice[1]) List(4) { dice[0] } else dice
+        val rest = left.toMutableList()
+        return faces.map { n -> val i = rest.indexOf(n); if (i >= 0) rest.removeAt(i); n to (i < 0) }
+    }
+
+    /** The line about the other side's last turn (null: nothing to say). `who` is their name. */
+    fun lastTurn(mine: Boolean, moved: Int, a: Int, b: Int, who: String, tr: (String, Array<Any>) -> String): String? =
+        if (mine) (if (moved == 0) tr("You rolled {0} and {1} and could not move.", arrayOf(a, b)) else null)
+        else if (moved > 0) tr("{0} rolled {1} and {2}.", arrayOf(who, a, b))
+        else tr("{0} rolled {1} and {2} and could not move.", arrayOf(who, a, b))
 }

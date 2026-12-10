@@ -14,6 +14,9 @@ import java.io.File
 object Games {
     val games = MutableStateFlow<List<Game>>(emptyList())
     val catalog = MutableStateFlow<List<GameKind>>(emptyList())
+    /** The board a "preview" request answered with (the unsent parts of a move made), else null. */
+    var preview: JSONObject? = null
+        private set
     private var dir: File? = null
     private var me: String? = null
 
@@ -36,6 +39,7 @@ object Games {
 
     /** One request; the error in words, or null when it worked. */
     fun call(op: String, peer: String = "", game: String = "", id: String = "", choice: String = "", text: String = "", outgoing: Boolean = false, ts: Long = 0): String? {
+        preview = null
         val node = me ?: return "Connect to your node first"
         val folder = dir ?: return "Connect to your node first"
         return runCatching {
@@ -51,6 +55,7 @@ object Games {
                 val out = file.startWrite()
                 try { out.write(save.toByteArray()); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
             }
+            preview = reply.preview
             reply.games?.let { games.value = it; catalog.value = reply.catalog }
             reply.send.forEach { (to, message) -> Node.sendText("dm:$to", message) }
             reply.error

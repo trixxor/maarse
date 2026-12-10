@@ -265,9 +265,10 @@ pub(super) fn transfer(target: &Endpoint, sender: &Endpoint, manifest: &[u8], bl
 /// is confirmed as soon as it says it runs it, and again until it answers; a
 /// node that is never reached goes back to its old firmware by itself.
 fn await_remote(target: &Endpoint, version: u32) -> Result<String, String> {
-    let deadline = Instant::now() + RESTART_WAIT;
+    let started = Instant::now();
+    let deadline = started + RESTART_WAIT;
     let mut confirms = 0u32;
-    let mut next = Instant::now() + ASK_FIRST;
+    let mut next = started + ASK_FIRST;
     while Instant::now() < deadline && !STOP.load(Ordering::Relaxed) {
         if Instant::now() >= next {
             if confirms == 0 {
@@ -281,6 +282,7 @@ fn await_remote(target: &Endpoint, version: u32) -> Result<String, String> {
         }
         let wait = next.saturating_duration_since(Instant::now()).min(Duration::from_millis(500));
         let Ok(Event::OtaState { state, current, .. }) = target.rx.recv_timeout(wait) else { continue };
+        eprintln!("[fw] fast: the node says state {state}, running {}, {:.1} s after the last data ({confirms} confirmations sent)", ver(current), started.elapsed().as_secs_f32());
         match state {
             ota_state::ROLLED_BACK => return Err("The new firmware did not start properly, so the radio went back to the previous version.".into()),
             ota_state::TRIAL if current == version && confirms == 0 => {

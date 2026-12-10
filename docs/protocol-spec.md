@@ -1257,7 +1257,9 @@ Unknown types are reported as `Content::Unknown` and ignored.
 Remote control (`CONTROL`): the node executes the command only if the sender
 (proven by the encryption) is on its administrator list and the counter is
 higher than the last one accepted. Commands that are local-only (section 9)
-are refused.
+are refused. A `CONTROL_REPLY` repeats the counter of the command it answers;
+counter 0 is a report sent without a command, after a firmware update
+(section 9.4).
 
 Page requests: the path is limited to `a-z 0-9 - _ . /`, no empty segments,
 no segment starting with `.`; empty becomes `index`. The answer is an ordinary
@@ -1939,6 +1941,30 @@ that, `OtaConfirm` with keep = 0, or the end of the 15 minutes marks it bad and
 the previous firmware is started again, which reports state 7 from
 `OtaStatus` until the next `OtaBegin`. While on trial the node refuses
 `OtaBegin` and does not enter sensor deep sleep.
+
+**Report after the restart** (all four boards; in the working copy, not yet
+released). When an update that came over the radio (`FastOtaStart`, or
+`OtaEnd` through `Remote`) is installed, the node stores in flash who sent that
+command and the route to it. After the restart it sends that administrator,
+without being asked, a control reply (section 7) with **counter 0** holding an
+`OtaState`: state 6 while the new firmware is on trial, or state 7 when the
+previous firmware is back after a rollback. It is an ordinary encrypted direct
+message to that one address, in a new session that the node starts, along the
+stored route (if that route no longer works, the usual path search follows).
+Reports go about 4-6 s after the start and then 15 s, 30 s and 60 s after the
+one before, four at most, and stop as soon as a command from that administrator
+has been read. Nothing is sent if the address is no longer an administrator or
+sensor owner, if the node is a host's modem, or after an update over USB,
+Bluetooth or the Wi-Fi modem link. The report keeps nothing: only `OtaConfirm`
+does, so a node the administrator cannot reach still goes back.
+
+The host that runs a fast update confirms as soon as the report (or an answer
+to `OtaStatus`) says state 6 with the new version, and sends `OtaConfirm` again
+after 7, 14 and then every 21 s until the node answers state 0. If no report
+comes it asks with `OtaStatus` after 25 s and then every 15 s. Before it waits,
+it starts a new encryption session with the node and moves its remote command
+counter 60 s ahead: the restarted node has forgotten the old session and
+refuses counters up to what it had reserved (section 9.7, "Local-only commands").
 
 On the nRF52840 the previous firmware is brought back by the boot guard, which
 swaps the two slots (see [GUIDE.md](GUIDE.md), "Firmware updates"). A new image

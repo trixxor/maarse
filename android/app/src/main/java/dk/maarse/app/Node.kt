@@ -1282,7 +1282,7 @@ object Node : LinkListener {
                 else db.deleteLike(conv, ev.flags and 1 != 0, String(ev.content), ev.unix * 1000)
                 bump()
             }
-            is Ev.Error -> if (!PingTest.onError(ev.req, ev.text)) {
+            is Ev.Error -> if (!PingTest.onError(ev.req, ev.text) && !SignalTools.onError(ev.req, ev.text)) {
                 pending.remove(ev.req)?.let { setStatus(it, "error: ${ev.text}") }
                 pendingFiles.remove(ev.req)?.let { setStatus(it, "error: ${ev.text}") }
                 if (ev.code == 9) Calls.failed(ev.text)
@@ -1342,10 +1342,10 @@ object Node : LinkListener {
             is Ev.Site -> site.value = ev
             is Ev.BleName -> { bleName.value = ev.name; if (conn.value.mode == Mode.BLE && ev.name.isNotEmpty()) prefs.bleName = ev.name }
             is Ev.Wifi -> wifi.value = ev
-            is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio) }
-            is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev); Firmware.onScan(ev) }
+            is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio); SignalTools.onScanStarted(ev.sent, ev.radio) }
+            is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev); Firmware.onScan(ev); SignalTools.onScanAnswer(ev) }
             is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) { History.onNeighbours(neighbors.value); Mapping.onNeighbours(neighbors.value) } }
-            is Ev.Trace -> if (!PingTest.onTrace(ev)) {
+            is Ev.Trace -> if (!PingTest.onTrace(ev) && !SignalTools.onTrace(ev)) {
                 traceSent.remove(ev.dest)?.let { t -> traceRtt.update { m -> m + (ev.dest to (System.currentTimeMillis() - t)) } }
                 traces.update { (listOf(ev) + it).take(10) }
             }

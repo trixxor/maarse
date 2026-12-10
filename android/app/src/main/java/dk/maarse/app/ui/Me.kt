@@ -488,7 +488,7 @@ fun MeScreen(nav: Nav) {
             // Traffic and debugging: every packet in and out and the reason for each choice (the PC web client has the same page).
             GroupRow("Traffic and debugging", "Which way packets go, and why", leading = { RowIcon(Icons.Outlined.Timeline) }) { nav.go(Screen.Page(MePage.TRAFFIC)) }
             GroupRow("Change several repeaters", "One setting on up to 10 repeaters, one at a time", leading = { RowIcon(Icons.Outlined.Router) }) { nav.go(Screen.Page(MePage.BATCH)) }
-            GroupRow("Experimental", "Spectrum, GPS, signals, battery history", last = true, leading = { RowIcon(Icons.Outlined.Science) }) { nav.go(Screen.Page(MePage.EXPERIMENTAL)) }
+            GroupRow("Experimental", "Antenna aiming, range walk, fox hunt, spectrum", last = true, leading = { RowIcon(Icons.Outlined.Science) }) { nav.go(Screen.Page(MePage.EXPERIMENTAL)) }
         }
         Hint("Må:rse " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName)
     }
@@ -600,6 +600,9 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.X_PING -> PingPage()
             MePage.X_CRAWL -> CrawlPage()
             MePage.X_DHT -> DhtPage()
+            MePage.X_AIM -> AimPage()
+            MePage.X_WALK -> RangeWalkPage()
+            MePage.X_FOX -> FoxHuntPage()
             MePage.TRAFFIC -> TrafficPage()
             MePage.BATCH -> RepeaterBatchPage()
             MePage.SHARE_PAGES -> SharePagesPage()

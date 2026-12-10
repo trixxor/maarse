@@ -15,6 +15,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.ShowChart
@@ -43,17 +46,20 @@ import dk.maarse.app.Node
 import dk.maarse.app.SweepStore
 import dk.maarse.app.tr
 
-/** The Experimental menu (Settings > Experimental): new tools that only read from the radio. */
+/** The Experimental menu (Settings > Experimental): new tools to try out. */
 @Composable
 fun ExperimentalMenu(onGo: (MePage) -> Unit) {
     val stats by Node.stats.collectAsState()
     val coverage by History.coverageOn.collectAsState()
     var keep by remember { mutableStateOf(History.keep) }
     Card2(Modifier.padding(top = 4.dp)) {
-        Text("These tools are new. They only read from the radio and never change how messages are sent. Numbers can be rough.", style = MaterialTheme.typography.bodyMedium)
+        Text("These tools are new. They never change how messages are sent. Numbers can be rough.", style = MaterialTheme.typography.bodyMedium)
     }
     GroupTitle("Tools")
     Group {
+        GroupRow("Antenna aiming", "Turn an antenna until the signal is best", leading = { RowIcon(Icons.Outlined.SettingsInputAntenna) }) { onGo(MePage.X_AIM) }
+        GroupRow("Range walk", "Walk or drive and see where a repeater can be reached", leading = { RowIcon(Icons.Outlined.DirectionsWalk) }) { onGo(MePage.X_WALK) }
+        GroupRow("Fox hunt", "Find a hidden or lost radio", leading = { RowIcon(Icons.Outlined.Search) }) { onGo(MePage.X_FOX) }
         GroupRow("Spectrum and waterfall", "Who is on the air around you", leading = { RowIcon(Icons.Outlined.GraphicEq) }) { onGo(MePage.X_SPECTRUM) }
         GroupRow("Recordings", SweepStore.items.collectAsState().value.size.let { if (it == 0) "Record a scan for minutes and play it back" else "$it saved scans" }, leading = { RowIcon(Icons.Outlined.Timeline) }) { onGo(MePage.X_RECORDINGS) }
         GroupRow("GPS", stats[103]?.let { "$it satellites in use" } ?: "Satellites, sky view, height, speed", leading = { RowIcon(Icons.Outlined.GpsFixed) }) { onGo(MePage.X_GPS) }

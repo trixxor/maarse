@@ -75,3 +75,11 @@ The 90 s wait was not run against a freshly restarted repeater again.
 Heltec V4, WisMesh Tag or XIAO ESP32-S3 as target from the app; a target 20 m away;
 a USB-cabled sender on the phone; "My home computer" mode; lost report or rollback;
 screen off or app in the background during an update.
+
+## End state (10 Dec 2026, about 17:27)
+
+Heltec V4: released 0.9.21 untouched, settings page byte-identical to before (factory
+Bluetooth code again). XIAO nRF52840: released 0.9.21 UF2 by cable, client role, no
+administrators, same identity and settings. Tag and lab XIAO not used. Phone: this
+build of the app, same mode and chosen radio as before, language English, test files
+and the pairing removed. Throwaway key and test images deleted.

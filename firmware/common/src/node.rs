@@ -2987,6 +2987,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// router counters added since.
     fn more_stats(&mut self) -> Stats {
         let mut items = Stats::new();
+        if self.settings.ota().is_some_and(|p| p.has_rollback()) {
+            let _ = items.push((stat::FIRMWARE_SLOTS, 2));
+        }
         let (r, m) = self.settings.mail_count();
         let st = self.router.stats;
         for (k, v) in [

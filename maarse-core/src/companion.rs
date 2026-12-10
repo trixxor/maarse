@@ -1088,6 +1088,10 @@ pub mod stat {
     pub const DRAW_GPS: u8 = 124;
     /// Measured fall of the battery in 0.1 % per hour (only with the measured basis).
     pub const BATTERY_FALL: u8 = 125;
+    /// Firmware slots with a trial and rollback: 2 on a board that has them,
+    /// absent otherwise. The web flasher reads it before it flashes an nRF52840
+    /// board over the bootloader's serial port.
+    pub const FIRMWARE_SLOTS: u8 = 126;
 }
 
 /// Error codes in `Event::Error`.

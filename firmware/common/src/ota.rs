@@ -23,6 +23,11 @@ pub trait OtaPort: Staging {
     /// Installs the verified image in the staging area and restarts.
     /// Only returns on error.
     fn install(&mut self, m: &Manifest) -> &'static str;
+    /// True on a board with two firmware slots, so a new firmware runs on
+    /// trial and can be rolled back.
+    fn has_rollback(&self) -> bool {
+        false
+    }
     /// True when this run is a trial of a new firmware (not yet confirmed).
     /// Boards without rollback never have a trial.
     fn on_trial(&self) -> bool {

@@ -56,6 +56,10 @@ pub fn vectors_ok(sp: u32, reset: u32) -> bool {
     (0x2000_0000..=0x2004_0000).contains(&sp) && reset & 1 == 1 && (map::APP..map::APP + map::PAGE).contains(&(reset & !1))
 }
 
+/// The hardware watchdog's timeout in seconds. The guard starts it for a trial;
+/// the firmware uses the same value.
+pub const WATCHDOG_S: u32 = 60;
+
 /// What the state page says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {

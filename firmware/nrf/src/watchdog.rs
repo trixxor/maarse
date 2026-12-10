@@ -7,6 +7,9 @@
 
 use maarse_fw_common::health;
 
+// The boot guard starts the watchdog for a trial with the same timeout.
+const _: () = assert!(health::TIMEOUT_S == maarse_nrfboot::WATCHDOG_S);
+
 const WDT_TASKS_START: *mut u32 = 0x4001_0000 as *mut u32;
 const WDT_CRV: *mut u32 = 0x4001_0504 as *mut u32;
 const WDT_CONFIG: *mut u32 = 0x4001_050C as *mut u32;

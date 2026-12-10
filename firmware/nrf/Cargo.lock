@@ -573,6 +573,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-boot"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73bfc955c9238df2ce9fecc6f18a64b13ecaa41a3cd42d940a09f304765d10db"
+dependencies = [
+ "digest",
+ "document-features",
+ "embassy-embedded-hal",
+ "embassy-sync",
+ "embedded-storage",
+ "embedded-storage-async",
+ "signature",
+]
+
+[[package]]
 name = "embassy-embedded-hal"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1243,6 +1258,7 @@ dependencies = [
  "maarse-core",
  "maarse-crypto",
  "maarse-fw-common",
+ "maarse-nrfboot",
  "nrf-mpsl",
  "nrf-sdc",
  "rand_chacha",
@@ -1250,6 +1266,14 @@ dependencies = [
  "sha2",
  "static_cell",
  "trouble-host",
+]
+
+[[package]]
+name = "maarse-nrfboot"
+version = "0.1.0"
+dependencies = [
+ "embassy-boot",
+ "embedded-storage",
 ]
 
 [[package]]

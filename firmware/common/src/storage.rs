@@ -221,7 +221,8 @@ pub struct OtaConfig<F> {
     /// The last update was rolled back to this firmware.
     pub rolled_back: bool,
     /// Ends the trial: `true` keeps the new firmware, `false` rolls back
-    /// (restarts, does not return). `None` on boards without rollback.
+    /// (restarts, does not return). `None` on boards without rollback (all
+    /// shipped boards have it).
     pub finish: Option<fn(&mut F, bool) -> bool>,
     /// Memory for a fast update, called at most until it succeeds once.
     pub buffers: fn() -> Option<[crate::fastradio::Buf; 2]>,
@@ -551,6 +552,9 @@ impl<F: NorFlash> crate::ota::OtaPort for FlashSettings<F> {
         let err = (o.install)(&mut self.flash, m, &o);
         self.ota = Some(o);
         err
+    }
+    fn has_rollback(&self) -> bool {
+        self.ota.as_ref().is_some_and(|o| o.finish.is_some())
     }
     fn on_trial(&self) -> bool {
         self.ota.as_ref().is_some_and(|o| o.trial)
@@ -1481,21 +1485,21 @@ mod tests {
     /// flash as (start, length).
     const NRF: Layout = Layout { cfg: 0xEC000, spare: 0xEF000, mail: 0xEA000 };
     const ESP: Layout = Layout { cfg: 0x210000, spare: 0x216000, mail: 0x211000 };
-    /// MBR and SoftDevice, the app, the update staging area and meta page, mailbox, settings, known contacts,
-    /// sensor sector, bootloader.
-    const fn nrf_areas(app: u32) -> [(u32, u32); 9] {
-        [
-            (0, app),
-            (app, 0x88000 - app),
-            (0x88000, 0x61000),
-            (0xE9000, 0x1000),
-            (0xEA000, 0x2000),
-            (0xEC000, 0x1000),
-            (0xED000, 0x1000),
-            (0xEE000, 0x1000),
-            (0xF4000, 0xC000),
-        ]
-    }
+    /// MBR, boot guard, swap state, slot A, slot B, mailbox, settings, known
+    /// contacts, sensor sector, OTA meta page, bootloader (both nRF52840 boards).
+    const NRF_AREAS: [(u32, u32); 11] = [
+        (0, 0x1000),
+        (0x1000, 0x1000),
+        (0x2000, 0x1000),
+        (0x3000, 0x73000),
+        (0x76000, 0x74000),
+        (0xEA000, 0x2000),
+        (0xEC000, 0x1000),
+        (0xED000, 0x1000),
+        (0xEE000, 0x1000),
+        (0xF0000, 0x1000),
+        (0xF4000, 0xC000),
+    ];
     /// Bootloader and tables, ota_0, settings, mailbox, OTA meta page, known contacts, sensor sector, ota_1.
     const ESP_AREAS: [(u32, u32); 8] = [
         (0, 0x10000),
@@ -1511,8 +1515,8 @@ mod tests {
     #[test]
     fn flash_of_older_firmware_is_taken_over_on_every_board() {
         let boards: [(&str, Layout, &[(u32, u32)]); 4] = [
-            ("WisMesh Tag", NRF, &nrf_areas(0x26000)),
-            ("XIAO nRF52840", NRF, &nrf_areas(0x27000)),
+            ("WisMesh Tag", NRF, &NRF_AREAS),
+            ("XIAO nRF52840", NRF, &NRF_AREAS),
             ("Heltec V4", ESP, &ESP_AREAS),
             ("XIAO ESP32-S3", ESP, &ESP_AREAS),
         ];

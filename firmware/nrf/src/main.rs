@@ -203,14 +203,16 @@ async fn main(spawner: Spawner) {
     hw_rng.blocking_fill_bytes(&mut seed);
     let mut rng = ChaCha20Rng::from_seed(seed);
     static MAIL_BUF: StaticCell<[u8; maarse_fw_common::storage::MAIL_AREA]> = StaticCell::new();
+    let mut nvmc = Nvmc::new(p.NVMC);
+    let ota_config = ota::config(&mut nvmc);
     let mut flash = storage::Flash::new(
-        Nvmc::new(p.NVMC),
+        nvmc,
         storage::CFG_ADDR,
         storage::SPARE_ADDR,
         storage::MAIL_START,
         MAIL_BUF.init([0xFF; maarse_fw_common::storage::MAIL_AREA]),
     )
-    .with_ota(ota::config())
+    .with_ota(ota_config)
     .with_known(storage::KNOWN_ADDR)
     .with_sensor(storage::SENSOR_ADDR);
     let identity = flash.load_or_create_identity(&mut rng);

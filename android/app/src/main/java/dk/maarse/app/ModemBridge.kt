@@ -1,6 +1,10 @@
 package dk.maarse.app
 
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import java.io.File
 import java.io.InputStream
 import java.net.InetAddress
@@ -22,6 +26,13 @@ object ModemBridge {
     const val PORT = 47081
     private var server: ServerSocket? = null
     @Volatile private var running = false
+    /** Raised by every start and stop, so an older bridge thread cannot undo a newer one. */
+    @Volatile private var generation = 0
+    /** The host's connection that is being served. */
+    @Volatile private var host: Socket? = null
+    /** The link was already made once more because the radio did not answer on it. */
+    private var madeAgain = false
+    private val main = Handler(Looper.getMainLooper())
 
     /** Turns the bridge on for the host's next start (writes key and flag). */
     fun configure(ctx: Context, on: Boolean) {
@@ -50,12 +61,14 @@ object ModemBridge {
             return
         }
         running = true
+        madeAgain = false
+        val mine = ++generation
         Thread({
             try {
                 // IPv4 on purpose: the host dials 127.0.0.1, and getLoopbackAddress() may be ::1.
                 ServerSocket(PORT, 1, InetAddress.getByName("127.0.0.1")).use { srv ->
                     server = srv
-                    while (running) {
+                    while (generation == mine) {
                         val s = runCatching { srv.accept() }.getOrNull() ?: break
                         // One broken host connection must not end the bridge.
                         runCatching { serve(ctx.applicationContext, s, key, radio) }
@@ -65,7 +78,7 @@ object ModemBridge {
             } catch (e: Exception) {
                 Node.post { Node.note("Radio bridge stopped: ${e.message}") }
             }
-            running = false
+            if (generation == mine) running = false
         }, "modem-bridge").start()
     }
 
@@ -75,11 +88,19 @@ object ModemBridge {
     @Volatile var connected = false
         private set
 
+    /** Ends the bridge, also the connection to the radio, so another radio can take its place. */
     fun stop() {
+        generation++
         running = false
         runCatching { server?.close() }
         server = null
+        runCatching { host?.close() }
+        host = null
     }
+
+    private fun isPaired(ctx: Context, radio: String) = runCatching {
+        ctx.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(radio).bondState == BluetoothDevice.BOND_BONDED
+    }.getOrDefault(false)
 
     private fun readLine(i: InputStream): String {
         val b = StringBuilder()
@@ -94,6 +115,7 @@ object ModemBridge {
     /** One host connection: check the key, then pass bytes both ways until either side goes. */
     private fun serve(ctx: Context, s: Socket, key: String, radio: String) {
         s.use { sock ->
+            host = sock
             sock.tcpNoDelay = true
             val input = sock.getInputStream()
             if (readLine(input).trim() != "KEY $key") return
@@ -105,14 +127,33 @@ object ModemBridge {
             // Only watched for the radio's answer about its Bluetooth code.
             val frames = FrameDecoder()
             var asked = false
+            // Asked until the radio answers: while the phone is still pairing, the radio hears nothing. A link that
+            // was made before the pairing finished can stay deaf; then it is made once more.
+            var answered = false
+            var ask: Runnable? = null
             val listener = object : LinkListener {
                 override fun onOpen(link: Link) {
                     connected = true
                     Node.note("Radio connected as the phone node's LoRa modem")
-                    if (!UsbRadio.isUsb(radio)) link.send(Cmd.getBlePin())
+                    if (UsbRadio.isUsb(radio)) return
+                    ask = object : Runnable {
+                        var left = 20
+                        var paired = 0
+                        override fun run() {
+                            if (answered || done.count == 0L || left-- == 0) return
+                            if (isPaired(ctx, radio) && ++paired > 3 && !madeAgain) {
+                                madeAgain = true
+                                done.countDown()
+                                return
+                            }
+                            link.send(Cmd.getBlePin())
+                            main.postDelayed(this, 3_000)
+                        }
+                    }.also { it.run() }
                 }
                 override fun onFrame(link: Link, frame: ByteArray) {
                     for (ev in frames.push(frame).map(::decodeEvent).filterIsInstance<Ev.BlePin>()) {
+                        answered = true
                         if (!ev.own) {
                             // With the factory code the radio is no modem.
                             asked = true
@@ -125,7 +166,8 @@ object ModemBridge {
                             done.countDown()
                         }
                     }
-                    writer.execute { runCatching { out.write(frame); out.flush() }.onFailure { done.countDown() } }
+                    // The connection may have ended just now (above, or by stop()); the writer then takes no more.
+                    runCatching { writer.execute { runCatching { out.write(frame); out.flush() }.onFailure { done.countDown() } } }
                 }
                 override fun onClosed(link: Link, why: String) {
                     connected = false
@@ -150,6 +192,7 @@ object ModemBridge {
             reader.start()
             done.await()
             connected = false
+            ask?.let(main::removeCallbacks)
             writer.shutdownNow()
             Node.post { link?.close() }
         }

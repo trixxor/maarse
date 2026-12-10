@@ -303,11 +303,16 @@ private fun WhichRepeater(f: Firmware.Flow) {
     val repeaters = (known + hits.keys).distinct().filter { a -> nodes[a]?.let { kindOf(it) != NodeKind.PERSON } ?: true }
         .sortedWith(compareByDescending<String> { snr(it) ?: -1000 }.thenBy { Node.label(it).lowercase() })
     if (repeaters.isEmpty()) Line("No repeater has been heard yet. Move closer to the repeater and wait a minute.")
-    for (r in repeaters) {
+    // The update needs a repeater close by: the others wait behind a link, so "Continue" stays near.
+    var all by rememberSaveable { mutableStateOf(false) }
+    val near = repeaters.filter { snr(it) != null || f.node == it }
+    val shown = if (all || near.isEmpty()) repeaters else near
+    for (r in shown) {
         val s = snr(r)
         val heard = if (s == null) "Not heard directly. Move closer to it." else if (s >= 0) "Heard well" else if (s >= -7) "Heard fairly well" else "Heard weakly"
         Choice(Node.label(r), heard, f.node == r) { Firmware.choose(node = r) }
     }
+    if (shown.size < repeaters.size) Quiet("Show repeaters further away") { all = true }
     Buttons("Continue", { Firmware.runCheck() }, enabled = f.node.isNotEmpty()) { Firmware.home() }
 }
 

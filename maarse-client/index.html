@@ -5613,7 +5613,8 @@ function fwAskRepeater(node) {
     const a = ff.ask = { node };
     a.done = problem => { clearTimeout(a.timer); clearInterval(a.again); if (ff.ask === a) ff.ask = null; resolve({ ...a, problem }); };
     // The version without the board: a repeater too old to say what it is.
-    a.timer = setTimeout(() => a.done(a.current !== undefined ? "board" : "no_answer"), 45000);
+    // 90 s: a repeater that has just restarted was first reached again after 58 s (route search).
+    a.timer = setTimeout(() => a.done(a.current !== undefined ? "board" : "no_answer"), 90000);
     // Asked again until both replies are here: a repeater that has restarted needs two questions
     // to set up encryption again before it can answer, and a packet may be lost.
     const ask = () => {
@@ -5737,11 +5738,15 @@ function fwFlowBuild(w, d) {
       const reps = [...new Set([...known, ...(f.hits?.keys() || [])])].filter(a => !state.nodeInfo.get(a)?.person)
         .map(addr => ({ addr, heard: fwHeard(addr) })).sort((a, b) => b.heard[0] - a.heard[0] || label(a.addr).localeCompare(label(b.addr)));
       if (!reps.length) box.append(el("div", { className: "wz-note", textContent: "No repeater has been heard yet. Move closer to the repeater and wait a minute." }));
-      for (const r of reps) {
+      // The update needs a repeater close by: the others wait behind a link, so "Continue" stays near.
+      const near = reps.filter(r => r.heard[0] > -1000 || f.node === r.addr);
+      const shown = f.all || !near.length ? reps : near;
+      for (const r of shown) {
         const b = fwChoice(label(r.addr), r.heard[1], () => fwGo("which", { node: r.addr }), false, f.node === r.addr);
         b.querySelector("b").translate = false;
         box.append(b);
       }
+      if (shown.length < reps.length) box.append(el("button", { className: "wz-link", textContent: "Show repeaters further away", onclick: () => fwGo("which", { all: true }) }));
       foot(fwBtn("Back", fwHome), fwBtn("Continue", fwCheck, true, !f.node));
     } else {
       head("Which radio?");

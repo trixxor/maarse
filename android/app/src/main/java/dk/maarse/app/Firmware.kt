@@ -264,7 +264,8 @@ object Firmware {
             question = q
             // Asked again until both replies are here: a repeater that has restarted needs two questions
             // to set up encryption again before it can answer, and a packet may be lost.
-            val answered = withTimeoutOrNull(45_000) {
+            // 90 s: a repeater that has just restarted was first reached again after 58 s (route search).
+            val answered = withTimeoutOrNull(90_000) {
                 var a: String? = null
                 while (a == null) {
                     if (q.current == null || q.board == null) Node.send(Cmd.remote(Node.req(), f.node, Cmd.otaStatus()))

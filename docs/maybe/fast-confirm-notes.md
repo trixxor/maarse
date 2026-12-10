@@ -78,4 +78,5 @@ Measured before the route fix, which adds little code.
 - A rollback on hardware with the new report.
 - XIAO ESP32-S3 and WisMesh Tag as target.
 - A target at a distance or more than one hop away.
-- An update started from the Android app.
+- (Since done: an update started from the Android app, see
+  [android-update-notes.md](android-update-notes.md).)

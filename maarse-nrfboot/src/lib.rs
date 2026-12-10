@@ -1,0 +1,220 @@
+//! Firmware slots A and B on the nRF52840 boards (XIAO nRF52840, WisMesh Tag):
+//! the flash map, and the swap/trial logic shared by the boot guard
+//! (`firmware/nrf-boot`), the firmware (`firmware/nrf`) and the PC tools.
+//!
+//! The app always runs from slot A. An update is received into slot B and
+//! marked with [`mark_updated`]. At the next start the boot guard swaps the two
+//! slots page by page ([`prepare_boot`], `embassy-boot`'s algorithm, resumable
+//! after a power loss) and the new app runs on trial. [`confirm`] keeps it. A
+//! start without that swaps the old app back.
+//!
+//! The state page is erased by every cable flash (it is part of the UF2 file),
+//! so the guard can never restore an old image over a freshly flashed one.
+#![no_std]
+#![forbid(unsafe_code)]
+
+use core::cell::RefCell;
+
+use embassy_boot::{BlockingFirmwareState, BootLoader, BootLoaderConfig};
+use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash};
+
+/// The flash map. The same on both boards; no SoftDevice.
+pub mod map {
+    pub const PAGE: u32 = 4096;
+    /// The boot guard. Without a SoftDevice the UF2 bootloader starts here.
+    pub const GUARD: u32 = 0x01000;
+    pub const GUARD_SIZE: u32 = PAGE;
+    /// Swap state and progress.
+    pub const STATE: u32 = 0x02000;
+    pub const STATE_SIZE: u32 = PAGE;
+    /// Slot A: the app runs here. Also the largest image an update accepts and
+    /// the most the linker allows.
+    pub const APP: u32 = 0x03000;
+    pub const APP_SIZE: u32 = 115 * PAGE;
+    /// Slot B: one page more than slot A (the swap needs it).
+    pub const STAGING: u32 = APP + APP_SIZE;
+    pub const STAGING_SIZE: u32 = APP_SIZE + PAGE;
+    /// Mailbox and settings (identity, contacts, administrators, sensor,
+    /// spare): where they were before slots A and B, so they survive the switch.
+    pub const MAIL: u32 = 0xEA000;
+    pub const SETTINGS: u32 = 0xEC000;
+    /// The staging area's bookkeeping (manifest and finished blocks).
+    pub const OTA_META: u32 = 0xF0000;
+    /// The UF2 bootloader; never written.
+    pub const BOOTLOADER: u32 = 0xF4000;
+
+    const _: () = assert!(GUARD + GUARD_SIZE == STATE && STATE + STATE_SIZE == APP);
+    const _: () = assert!(STAGING + STAGING_SIZE <= MAIL);
+    const _: () = assert!(OTA_META >= SETTINGS && OTA_META + PAGE <= BOOTLOADER);
+}
+
+/// True if the first two words of a vector table belong to an app linked for
+/// slot A: the stack in RAM, and the (thumb) reset handler in the first page of
+/// the image, where `cortex-m-rt` puts it. An image linked for another address
+/// (for example from before slots A and B) is refused.
+pub fn vectors_ok(sp: u32, reset: u32) -> bool {
+    (0x2000_0000..=0x2004_0000).contains(&sp) && reset & 1 == 1 && (map::APP..map::APP + map::PAGE).contains(&(reset & !1))
+}
+
+/// What the state page says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Nothing is going on: run slot A.
+    Boot,
+    /// An update is marked (before the guard has run), or the new app in slot A
+    /// is on trial (after it).
+    Swap,
+    /// The last update was swapped back out.
+    Revert,
+}
+
+#[derive(Debug)]
+pub struct Error;
+
+impl NorFlashError for Error {
+    fn kind(&self) -> NorFlashErrorKind {
+        NorFlashErrorKind::Other
+    }
+}
+
+/// One area of the flash, as a flash of its own.
+struct Area<'a, F> {
+    flash: &'a RefCell<F>,
+    start: u32,
+    size: u32,
+}
+
+impl<F: NorFlash> ErrorType for Area<'_, F> {
+    type Error = Error;
+}
+
+impl<F: NorFlash> Area<'_, F> {
+    fn check(&self, offset: u32, len: usize) -> Result<(), Error> {
+        (offset as usize + len <= self.size as usize).then_some(()).ok_or(Error)
+    }
+}
+
+impl<F: NorFlash> ReadNorFlash for Area<'_, F> {
+    const READ_SIZE: usize = F::READ_SIZE;
+
+    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Error> {
+        self.check(offset, bytes.len())?;
+        self.flash.borrow_mut().read(self.start + offset, bytes).map_err(|_| Error)
+    }
+
+    fn capacity(&self) -> usize {
+        self.size as usize
+    }
+}
+
+impl<F: NorFlash> NorFlash for Area<'_, F> {
+    const WRITE_SIZE: usize = F::WRITE_SIZE;
+    const ERASE_SIZE: usize = F::ERASE_SIZE;
+
+    fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
+        self.check(from, to.saturating_sub(from) as usize)?;
+        self.flash.borrow_mut().erase(self.start + from, self.start + to).map_err(|_| Error)
+    }
+
+    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
+        self.check(offset, bytes.len())?;
+        self.flash.borrow_mut().write(self.start + offset, bytes).map_err(|_| Error)
+    }
+}
+
+fn area<F>(flash: &RefCell<F>, start: u32, size: u32) -> Area<'_, F> {
+    Area { flash, start, size }
+}
+
+/// The word size of the state page (the nRF52840 writes whole words).
+const WORD: usize = 4;
+/// `embassy-boot`'s magic bytes.
+const SWAP_MAGIC: u8 = 0xF0;
+const REVERT_MAGIC: u8 = 0xC0;
+const BOOT_MAGIC: u8 = 0xD0;
+
+#[repr(align(4))]
+struct Aligned<const N: usize>([u8; N]);
+
+/// Where the three areas are. Only the tests use other sizes than [`map`].
+#[derive(Clone, Copy)]
+struct Layout {
+    state: u32,
+    app: u32,
+    app_size: u32,
+    staging: u32,
+}
+
+const LAYOUT: Layout = Layout { state: map::STATE, app: map::APP, app_size: map::APP_SIZE, staging: map::STAGING };
+
+fn state_at<F: NorFlash>(flash: &mut F, l: Layout) -> Result<State, Error> {
+    let mut w = Aligned([0u8; WORD]);
+    flash.read(l.state, &mut w.0).map_err(|_| Error)?;
+    Ok(match w.0 {
+        [SWAP_MAGIC, SWAP_MAGIC, SWAP_MAGIC, SWAP_MAGIC] => State::Swap,
+        [REVERT_MAGIC, REVERT_MAGIC, REVERT_MAGIC, REVERT_MAGIC] => State::Revert,
+        _ => State::Boot,
+    })
+}
+
+fn mark_updated_at<F: NorFlash>(flash: &mut F, l: Layout) -> Result<(), Error> {
+    let cell = RefCell::new(&mut *flash);
+    let mut aligned = Aligned([0u8; WORD]);
+    BlockingFirmwareState::new(area(&cell, l.state, map::STATE_SIZE), &mut aligned.0)
+        .mark_updated()
+        .map_err(|_| Error)?;
+    drop(cell);
+    (state_at(flash, l)? == State::Swap).then_some(()).ok_or(Error)
+}
+
+fn confirm_at<F: NorFlash>(flash: &mut F, l: Layout) -> Result<(), Error> {
+    if state_at(flash, l)? != State::Swap {
+        return Ok(());
+    }
+    flash.write(l.state, &Aligned([BOOT_MAGIC; WORD]).0).map_err(|_| Error)?;
+    (state_at(flash, l)? == State::Boot).then_some(()).ok_or(Error)
+}
+
+fn prepare_boot_at<F: NorFlash>(flash: &mut F, l: Layout) -> Result<State, Error> {
+    let cell = RefCell::new(&mut *flash);
+    let mut buf = Aligned([0u8; 256]);
+    BootLoader::new(BootLoaderConfig {
+        active: area(&cell, l.app, l.app_size),
+        dfu: area(&cell, l.staging, l.app_size + map::PAGE),
+        state: area(&cell, l.state, map::STATE_SIZE),
+    })
+    .prepare_boot(&mut buf.0)
+    .map_err(|_| Error)?;
+    drop(cell);
+    state_at(flash, l)
+}
+
+/// Reads the state. `flash` is the whole internal flash (address 0 up).
+pub fn state<F: NorFlash>(flash: &mut F) -> Result<State, Error> {
+    state_at(flash, LAYOUT)
+}
+
+/// Marks the verified image in slot B: the guard swaps it in at the next start.
+pub fn mark_updated<F: NorFlash>(flash: &mut F) -> Result<(), Error> {
+    mark_updated_at(flash, LAYOUT)
+}
+
+/// Keeps the app that runs on trial.
+///
+/// One word write without an erase (it only clears bits of the "swap" magic),
+/// so a power loss leaves the app either on trial or confirmed. `embassy-boot`'s
+/// own `mark_booted` erases the page first, and a power loss there leaves the
+/// new app running while the state says it was rolled back.
+pub fn confirm<F: NorFlash>(flash: &mut F) -> Result<(), Error> {
+    confirm_at(flash, LAYOUT)
+}
+
+/// The boot guard's work: swaps a marked update in, swaps an unconfirmed one
+/// back, or does nothing. Returns the state the app in slot A starts with:
+/// [`State::Swap`] means it is on trial. `flash` is the whole internal flash.
+pub fn prepare_boot<F: NorFlash>(flash: &mut F) -> Result<State, Error> {
+    prepare_boot_at(flash, LAYOUT)
+}
+
+#[cfg(test)]
+mod tests;

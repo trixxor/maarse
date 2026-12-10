@@ -1,0 +1,10 @@
+[package]
+name = "maarse-nrfboot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# default-features off: only the swap algorithm and the state page.
+embassy-boot = { version = "0.7.0", default-features = false }
+embedded-storage = "0.3.2"

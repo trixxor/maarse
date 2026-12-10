@@ -1,9 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["maarse-core", "maarse-crypto", "maarse-host", "maarse-hostrules", "maarse-sim", "maarse-sim-wasm", "maarse-uf2", "maarse-fuzz", "maarse-lab", "maarse-voice", "maarse-tray", "maarse-desktop", "maarse-service", "maarse-android"]
+members = ["maarse-core", "maarse-crypto", "maarse-host", "maarse-hostrules", "maarse-sim", "maarse-sim-wasm", "maarse-uf2", "maarse-nrfboot", "maarse-fuzz", "maarse-lab", "maarse-voice", "maarse-tray", "maarse-desktop", "maarse-service", "maarse-android"]
 exclude = ["firmware"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
+
+# The power-cut tests of the boot logic run many simulated starts.
+[profile.test.package.maarse-nrfboot]
+opt-level = 3

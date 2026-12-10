@@ -5576,6 +5576,8 @@ const FW_PROBLEMS = {
   download: ["The new version could not be downloaded", "Check your internet connection."],
 };
 const ff = { flow: null, own: false, ask: null, advOpen: false };
+// Failures that another speed cannot help with.
+const FW_NOT_SPEED = ["not_admin", "budget", "board", "sender_old", "up_to_date", "went_back", "stopped", "download"];
 const fwSenders = d => d.devices.filter(x => x.kind !== "wifi-modem" && x.board);
 // A repeater that has not announced itself since this program started is found by asking who is in radio reach.
 function fwOnScan(ev) {
@@ -5684,7 +5686,7 @@ async function fwStart() {
   const f = ff.flow;
   fwGo("progress", { job: 0, p0: null, t0: Math.floor(Date.now() / 1000) });
   await (f.kind === "radio" ? fwLoad("/api/firmware/update", "POST", { id: f.id, source: f.source })
-    : fwLoad("/api/firmware/fast", "POST", { sender: f.id, node: f.node, board: f.board, source: f.source }));
+    : fwLoad("/api/firmware/fast", "POST", { sender: f.id, node: f.node, board: f.board, source: f.source, profile: f.slow ? 0 : 1 }));
   if (ff.flow !== f) return;
   const j = fw.data?.job;
   if (j && j.started >= f.t0 - 5) { f.job = j.started; fwPaint(); }
@@ -5699,6 +5701,7 @@ function fwFollow(d) {
   if (f?.step === "progress" && f.job === j.started && j.state !== "running") {
     Object.assign(f, { step: "result", ok: j.state === "done", reason: j.reason,
       unsure: j.state !== "done" && j.total > 0 && j.sent >= j.total && j.reason !== "went_back" });
+    if (f.kind === "repeater" && !f.slow && !f.ok && !f.unsure && !FW_NOT_SPEED.includes(f.reason)) f.failedFast = true;
   }
 }
 function fwTimeLeft(f, j) {
@@ -5770,6 +5773,12 @@ function fwFlowBuild(w, d) {
       "The repeater is offline while it updates.", "Keep Må:rse open and do not move your radio."]
       : ["It takes a few minutes.", "Your radio is offline while it updates.", "Keep Må:rse open and do not unplug your radio."];
     box.append(el("ul", { className: "wz-chk" }, ...lines.map(l => el("li", { textContent: l }))));
+    if (rep) {
+      box.append(el("h3", { textContent: "Send speed" }));
+      if (f.failedFast) box.append(el("p", { className: "wz-sub", textContent: "The fast speed failed last time. Choose Slower." }));
+      box.append(fwChoice("Fast", f.failedFast ? "Failed last time" : "Recommended", () => fwGo("ready", { slow: false }), false, !f.slow),
+        fwChoice("Slower", f.failedFast ? "Recommended now" : "Copes better with a weak signal", () => fwGo("ready", { slow: true }), false, !!f.slow));
+    }
     foot(fwBtn("Back", () => fwGo("checked")), fwBtn("Start update", fwStart, true));
   } else if (f.step === "progress") {
     head(rep ? "Updating the repeater" : "Updating your radio");
@@ -5785,6 +5794,7 @@ function fwFlowBuild(w, d) {
       : rep ? "Nothing was changed, the repeater works as before" : "Nothing was changed, your radio works as before";
     const why = f.ok ? "" : f.unsure ? "Wait a few minutes, then try again to check." : FW_WHY[f.reason] || "Something went wrong along the way.";
     box.append(el("div", { className: "wz-big" }, el("div", { className: "wz-badge" + (f.ok ? "" : " bad"), textContent: f.ok ? "✓" : "!" }), el("h3", { textContent: title }), why ? el("p", { className: "wz-sub", textContent: why }) : ""));
+    if (!f.ok && f.failedFast && !f.slow) box.append(el("p", { className: "wz-sub", textContent: "Try again and choose the slower speed. What was already sent is kept." }));
     if (f.ok) foot(fwBtn("Done", fwHome, true));
     else foot(fwBtn("Done", fwHome), fwBtn("Try again", () => (rep && !f.node ? fwBegin("repeater") : fwCheck()), true));
   } else if (f.step === "trial") {

@@ -119,7 +119,13 @@ object Firmware {
         val ok: Boolean = false,
         val reason: String = "",
         val unsure: Boolean = false,
+        /** The speed over the air: false is the fast one. */
+        val slow: Boolean = false,
+        val failedFast: Boolean = false,
     )
+
+    /** Failures that another speed cannot help with. */
+    private val NOT_SPEED = listOf("not_admin", "budget", "board", "sender_old", "up_to_date", "went_back", "stopped", "download")
 
     val flow = MutableStateFlow<Flow?>(null)
     /** "Use my own file instead of the latest release" (under Advanced). */
@@ -190,6 +196,7 @@ object Firmware {
     }
 
     fun go(step: Step) { flow.value = flow.value?.copy(step = step) }
+    fun speed(slow: Boolean) { flow.value = flow.value?.copy(slow = slow) }
 
     fun choose(id: Int = -1, node: String = "") {
         flow.value = flow.value?.let { it.copy(id = if (id >= 0) id else it.id, node = node.ifEmpty { it.node }) }
@@ -300,7 +307,7 @@ object Firmware {
             give("maarse-${f.board}-ota.bin", got.second)
         }
         val body = JSONObject().put("source", f.source)
-        if (f.repeater) body.put("sender", f.id).put("node", f.node).put("board", f.board) else body.put("id", f.id)
+        if (f.repeater) body.put("sender", f.id).put("node", f.node).put("board", f.board).put("profile", if (f.slow) 0 else 1) else body.put("id", f.id)
         val r = api("POST", if (f.repeater) "/api/firmware/fast" else "/api/firmware/update", body.toString().toByteArray())
         val job = r?.optJSONObject("job")
         if (r != null && job != null && job.optLong("started") >= t0 - 5) {
@@ -325,7 +332,10 @@ object Firmware {
         val total = j.optLong("total")
         if (state != "running") {
             val reason = j.optString("reason")
-            flow.value = f.copy(step = Step.RESULT, ok = state == "done", reason = reason, unsure = state != "done" && total > 0 && sent >= total && reason != "went_back")
+            val ok = state == "done"
+            val unsure = !ok && total > 0 && sent >= total && reason != "went_back"
+            val failedFast = f.failedFast || (f.repeater && !f.slow && !ok && !unsure && reason !in NOT_SPEED)
+            flow.value = f.copy(step = Step.RESULT, ok = ok, reason = reason, unsure = unsure, failedFast = failedFast)
         } else if (sent > 0 && f.p0At == 0L) {
             flow.value = f.copy(p0At = System.currentTimeMillis(), p0Sent = sent)
         }

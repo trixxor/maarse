@@ -597,7 +597,7 @@ The **Firmware** page (web client and Android app, same steps and wording) shows
 
 1. Choose the repeater. The list holds the repeaters heard before and those that answer a scan when the screen opens, and says how well each one is heard.
 2. The app checks your radio, asks the repeater for its version and kind, and fetches the latest release. It then says "Already up to date", "New version available", or what is wrong and the one thing to do.
-3. Stand within about 20 metres and press **Start update**. It takes a few minutes and the repeater is offline meanwhile.
+3. Stand within about 20 metres and press **Start update**. It takes a few minutes and the repeater is offline meanwhile. Under **Send speed**, **Fast** (200 kbps) is recommended and preselected; **Slower** (100 kbps) copes better with a weak signal. If the fast one fails, the app says to choose the slower one; what was already sent is kept.
 4. A progress bar shows the time left. **Stop** is there while the firmware is being sent.
 5. The result: the repeater is updated, or nothing was changed (with the reason). If everything was sent but the repeater did not report back, the app says it could not confirm the update.
 

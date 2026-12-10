@@ -4,6 +4,14 @@
     "name": "Dansk"
   },
   "texts": {
+    "Send speed": "Sendehastighed",
+    "Fast": "Hurtig",
+    "Slower": "Langsommere",
+    "Recommended now": "Anbefalet nu",
+    "Failed last time": "Mislykkedes sidst",
+    "Copes better with a weak signal": "Klarer et svagt signal bedre",
+    "The fast speed failed last time. Choose Slower.": "Den hurtige mislykkedes sidst. Vælg Langsommere.",
+    "Try again and choose the slower speed. What was already sent is kept.": "Prøv igen, og vælg den langsommere hastighed. Det, der allerede er sendt, er gemt.",
     "Battery and temperature": "Batteri og temperatur",
     "not enough data yet": "ikke nok data endnu",
     "Uses": "Forbrug",

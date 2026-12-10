@@ -235,6 +235,11 @@ private fun FlowScreen(f: Firmware.Flow, d: JSONObject) {
             val lines = if (rep) listOf("Stand within about 20 metres of the repeater, with a clear view of it if you can.", "It takes a few minutes.", "The repeater is offline while it updates.", keep)
             else listOf("It takes a few minutes.", "Your radio is offline while it updates.", keep)
             for (line in lines) Line(line)
+            if (rep) {
+                Title("Send speed", if (f.failedFast) "The fast speed failed last time. Choose Slower." else null)
+                Choice("Fast", if (f.failedFast) "Failed last time" else "Recommended", !f.slow) { Firmware.speed(false) }
+                Choice("Slower", if (f.failedFast) "Recommended now" else "Copes better with a weak signal", f.slow) { Firmware.speed(true) }
+            }
             Buttons("Start update", { Firmware.start() }) { Firmware.go(Firmware.Step.CHECKED) }
         }
         Firmware.Step.PROGRESS -> {
@@ -257,6 +262,7 @@ private fun FlowScreen(f: Firmware.Flow, d: JSONObject) {
             }
             Text(if (f.ok) "✓" else "!", style = MaterialTheme.typography.displayMedium, color = if (f.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
             Title(title, if (f.ok) null else if (f.unsure) "Wait a few minutes, then try again to check." else WHY[f.reason] ?: "Something went wrong along the way.")
+            if (!f.ok && f.failedFast && !f.slow) Line("Try again and choose the slower speed. What was already sent is kept.")
             if (f.ok) Buttons("Done", { Firmware.home() }, back = null)
             else Buttons("Try again", { if (rep && f.node.isEmpty()) Firmware.begin(true) else Firmware.runCheck() }, back = "Done") { Firmware.home() }
         }

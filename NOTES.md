@@ -42,3 +42,43 @@
 ## Rerun (Android)
     cd android; ./gradlew --offline :app:testDebugUnitTest :app:assembleDebug   (needs android/local.properties)
     adb install -r app/build/outputs/apk/debug/app-debug.apk
+
+# Word tile game (working name `words`, game code 5): host rules + PC web client
+
+## Done
+- Rules: maarse-hostrules/src/games/words.rs (+ words/tests.rs). 13 x 13 board with its own premium layout
+  (QUARTER table), each player has their OWN 100-tile bag, tiles drawn with fair.rs (secret seed + a value of the
+  other's chain that did not exist when the seed was fixed). Play, pass, swap (bag >= 7), blanks, 7-tile bonus 40,
+  game ends when a player is out with an empty bag or after 6 scoreless turns in a row.
+- Honesty: mid-game the host checks board, words, score and tile counts per bag. Ownership of tiles is checked at the
+  end: the ending move carries the mover's seed, the other side answers with an automatic "reveal"; both replay the
+  other's draws (anchor must match, every played/swapped tile must have been in the rack). A failing move is ignored.
+- Letters and values are data: maarse-hostrules/data/words/letters.json (test, da, en). Word lists load from files:
+  `games::set_word_list(lang, text)`; maarse-host reads `<data>/words/<lang>.txt` (re-read when a file changes).
+  Only data/words/test-words.txt (tiny) is bundled. List fingerprint travels in the challenge; a different list
+  blocks the accept. Licence research: docs/maybe/word-game-word-list.md.
+- Catalog entry has `choices` (languages with a list); the challenge choice is the language key.
+- Choice texts: `r.c.L,r.c.L*` (blank `*`), `swap:ABC` (`?` blank), `pass`, `accept`, `reveal` (automatic).
+  `preview` returns the board with the pending tiles, `valid`, `problem`, `points`, `words`.
+- Web client: GM_BOARDS.words in maarse-client/index.html (+ .gm-words CSS), language buttons in gmPick.
+  tools/games_browser_test.mjs: word play, pass, swap, give up.
+
+## Rerun
+    cargo test -p maarse-hostrules
+    cargo build -p maarse-host
+    node tools/games_browser_test.mjs target/debug/maarse-host.exe [screenshot folder]
+
+## Left
+- No real Danish/English list bundled (licence decision is the user's). Name is a working name.
+- docs/reference/games.md and docs/user/games.md do not describe this game yet; i18n/da.json has no entries.
+- Not tried over a real mesh, not in Python tools/games_test.py.
+- Giving up is the only way out of a stuck game (a failed reveal is ignored).
+
+## Android to-do (next batch)
+- GameModel.kt / Games.kt: nothing in the rules (JNI uses games::handle); the Android app must load word lists
+  into `maarse_hostrules::games::set_word_list` (assets or files dir, e.g. files/words/da.txt) before calls.
+- ui/GamesUi.kt: `WordsBoard` like the web client: 13 x 13 grid with premium colours (premium string, cells,
+  values), rack of tiles, tap tile then square (parts `r.c.L`), blank letter picker, Undo/Clear, preview op for
+  score/problem, Send move, Swap tiles (tap tiles, `swap:ABC`), Pass (confirm), Accept, last-move text, end counting
+  text; wide dialog like chess; language choice buttons from catalog `choices` in the challenge dialog.
+- GameModelTest cases for the tap logic; test on the phone with the host as a fake peer (see chess/backgammon notes).

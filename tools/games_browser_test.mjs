@@ -227,6 +227,50 @@ try {
   await wait(a, "backgammon", "lost");
   await wait(b, "backgammon", "won");
   ok("Backgammon given up");
+  // Word tiles: a word with tiles from our own rack, a pass, a swap, and giving up.
+  await a.closeDialogs(); await b.closeDialogs();
+  await chat(a, B); await chat(b, A);
+  await challenge(a, "Word tiles");
+  await wait(b, "words", "invited");
+  await b.closeDialogs(); await open1(b);
+  await b.shot("21-words-invited");
+  await b.click("Accept");
+  await turnOf(a, "words");
+  await a.closeDialogs(); await a.ev(`fsClose()`); await open1(a);
+  await a.until(`document.querySelector(".gm-words")`, "the word board");
+  const rack = await a.ev(`gm.games.find(g => g.game === "words").board.rack`);
+  if (rack.length !== 7) throw new Error("expected seven tiles, got " + rack);
+  const known = "AT AN AS IN IS IT NO ON OF OR SO TO HE EN ER ES RE WE HI TA EAT EAR SEA SET SIT ART ARE NOT ONE TOE TOO YES YET CAT DOG RAT HEN HIT FOX TAR THE".split(" ");
+  const fits = (w) => { const r = [...rack]; return [...w].every((c) => { const i = r.indexOf(c); if (i < 0) return false; r.splice(i, 1); return true; }); };
+  const word = known.filter(fits).sort((x, y) => y.length - x.length)[0];
+  if (!word) throw new Error("no word from the rack " + rack);
+  for (let i = 0; i < word.length; i++) {
+    await a.ev(`[...document.querySelectorAll('.gm-rack button')].find(b => b.dataset.tile === ${JSON.stringify(word[i])} && !b.classList.contains("sel")).click()`);
+    await a.ev(`document.querySelector('.gm-words button:nth-child(${6 * 13 + 6 + i + 1})').click()`);
+    await a.until(`document.querySelectorAll(".gm-wc.new").length === ${i + 1}`, "the tile on the board");
+  }
+  await a.until(`document.querySelector(".gm-game").innerText.includes("points")`, "the score of the word");
+  await a.shot("22-words-preview");
+  await a.until(`[...document.querySelectorAll("button")].some(x => x.textContent.trim() === "Send move" && !x.disabled)`, "Send move");
+  await a.click("Send move");
+  await turnOf(b, "words");
+  await b.closeDialogs(); await open1(b);
+  await b.until(`document.querySelector(".gm-words .tile")`, "their word on my board");
+  if (!await b.ev(`document.querySelector(".gm-game").innerText.includes(${JSON.stringify(word)})`)) throw new Error("the other side does not say which word was played");
+  await b.shot("23-words-board");
+  await b.click("Pass"); await b.click("Pass");
+  await turnOf(a, "words");
+  await a.closeDialogs(); await open1(a);
+  await a.click("Swap tiles");
+  await a.ev(`document.querySelector(".gm-rack button").click()`);
+  await a.click("Swap 1 tiles");
+  await turnOf(b, "words");
+  ok("Word tiles: a word made of our own tiles, seen by the other side, a pass and a swap");
+  await a.closeDialogs(); await a.ev(`fsClose()`);
+  await open1(a); await a.click("Give up"); await a.click("Give up");
+  await wait(a, "words", "lost");
+  await wait(b, "words", "won");
+  ok("Word tiles given up");
   for (const p of [a, b]) if (p.errors.length) throw new Error("script errors: " + p.errors.join(" | "));
 } catch (e) {
   console.log("  FAIL " + e.message);

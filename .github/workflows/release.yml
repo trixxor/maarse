@@ -153,6 +153,11 @@ jobs:
           path: fw
           pattern: fw-*
           merge-multiple: true
+      # A build from source (a server install) takes its number from version.txt, not from the tag.
+      - name: Version in version.txt
+        run: |
+          V="${MAARSE_FW_VERSION#v}"
+          grep -qx "$V" version.txt || echo "::warning::version.txt does not say $V: builds from source will show another number"
       - name: Checksums and site
         env:
           PAGES_CNAME: ${{ vars.PAGES_CNAME }}
@@ -279,6 +284,8 @@ jobs:
           KEY_B64: ${{ secrets.MAARSE_SIGN_KEY_B64 }}
         run: |
           [ -n "$KEY_B64" ] && [ -n "$MAARSE_RELEASE_PUBKEY" ] || { echo "MAARSE_SIGN_KEY_B64 and MAARSE_RELEASE_PUBKEY are needed: the Linux package must be signed"; exit 1; }
+      - name: Version without the v
+        run: echo "MAARSE_VERSION=${MAARSE_FW_VERSION#v}" >> "$GITHUB_ENV"
       - name: Build
         run: cargo build --release --locked -p maarse-host --bin maarse-host
       - name: Package

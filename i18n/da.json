@@ -4,6 +4,14 @@
     "name": "Dansk"
   },
   "texts": {
+    "The radio did not pair": "Radioen blev ikke parret",
+    "The code may be wrong, or it was typed too late. A new radio has the code 123456. If you chose your own code, type that.": "Koden kan være forkert, eller den blev tastet for sent. En ny radio har koden 123456. Har du valgt din egen kode, så tast den.",
+    "If its code was changed, first remove the radio in the computer's Bluetooth settings.": "Er koden ændret, så fjern først radioen i computerens Bluetooth-indstillinger.",
+    "The radio did not pair with this phone": "Radioen blev ikke parret med denne telefon",
+    "The radio did not pair with this computer. {0}": "Radioen blev ikke parret med denne computer. {0}",
+    "Connecting to your radio…": "Forbinder til din radio…",
+    "Not saved: {0}": "Ikke gemt: {0}",
+    "Not deleted: {0}": "Ikke slettet: {0}",
     "Firmware slots": "Firmwarepladser",
     "on trial": "på prøve",
     "rolled back": "gået tilbage",
@@ -55,7 +63,6 @@
     "The radio does not say what uses power. This needs a WisMesh Tag with new firmware.": "Radioen fortæller ikke, hvad der bruger strøm. Det kræver et WisMesh Tag med ny firmware.",
     "The radio did not answer": "Radioen svarede ikke",
     "The radio no longer accepts this phone's pairing (was its Bluetooth code changed?). Forget {0} in the phone's Bluetooth settings, then connect again": "Radioen godtager ikke længere telefonens parring (er Bluetooth-koden ændret?). Glem {0} i telefonens Bluetooth-indstillinger, og forbind så igen",
-    "Bluetooth pairing is needed: type the node's Bluetooth code when asked (123456 on a new node), or pair it in the computer's Bluetooth settings, then connect again. If its code was changed, remove it from the computer's Bluetooth settings first. {0}": "Bluetooth-parring er nødvendig: tast nodens Bluetooth-kode, når der spørges (123456 på en ny node), eller par den i computerens Bluetooth-indstillinger, og forbind så igen. Er koden ændret, så fjern først noden i computerens Bluetooth-indstillinger. {0}",
     "Whether the node has its own code is not known yet.": "Det vides ikke endnu, om noden har sin egen kode.",
     "The node has its own code.": "Noden har sin egen kode.",
     "The node still has the factory code 123456.": "Noden har stadig fabrikskoden 123456.",

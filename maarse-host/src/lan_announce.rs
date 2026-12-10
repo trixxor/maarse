@@ -39,7 +39,7 @@ mod imp {
         let name = computer_name();
         let daemon = mdns_sd::ServiceDaemon::new().map_err(|e| e.to_string())?;
         let host = format!("{}.local.", host_label(&name));
-        let props = [("version", env!("CARGO_PKG_VERSION"))];
+        let props = [("version", crate::VERSION)];
         let info = mdns_sd::ServiceInfo::new(SERVICE, &name, &host, "", addr.port(), &props[..])
             .map_err(|e| e.to_string())?
             .enable_addr_auto();

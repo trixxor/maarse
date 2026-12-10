@@ -22,10 +22,7 @@ use crate::i18n::{tr, tr_args};
 use maarse_service::ipc::{self, Status, UpdateInfo};
 
 const ERROR_ALREADY_EXISTS: u32 = 183;
-const VERSION: &str = match option_env!("MAARSE_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
+const VERSION: &str = env!("MAARSE_RELEASE_VERSION");
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_STATE: u32 = WM_APP + 2;

@@ -176,6 +176,10 @@ kind 2, answer: count (1) | count x ( asker PathId (u16 BE) | SNR dB (i8) ) | Pa
 kind 3, ask under a passing name: nothing more
 ```
 
+When a host's radio link comes up it announces, unless that radio was in touch
+less than 10 minutes ago; behind a TCP modem bridge it first waits for the
+radio to answer. A link that comes and goes therefore costs no airtime.
+
 A host also sends an ordinary hello to its internet links when one comes up and
 with its ten-minute announce there: it costs no airtime and keeps its neighbours
 on the internet known.

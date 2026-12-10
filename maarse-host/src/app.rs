@@ -387,6 +387,9 @@ fn alert_tools(argv: &[String]) -> Option<i32> {
     }
 }
 
+/// The release number the program calls itself (see build.rs).
+pub const VERSION: &str = env!("MAARSE_RELEASE_VERSION");
+
 /// Public backbone servers that `--public` connects to (maarse-server
 /// instances run by the project). More are found through them (DHT).
 pub const PUBLIC_PEERS: &[&str] = &["nj01.dk.eu.maarse.dk:4242"];
@@ -1215,7 +1218,7 @@ pub fn run(cli: Vec<String>) {
             std::process::exit(1);
         }
     };
-    println!("{} v{}", if cfg.backbone { "Må:rse-server" } else { "Må:rse-host" }, env!("CARGO_PKG_VERSION"));
+    println!("{} v{}", if cfg.backbone { "Må:rse-server" } else { "Må:rse-host" }, crate::VERSION);
     settings::report(format!("  Address:  {}", node.address()), false);
     // A LoRa modem shows the address of the host it works for.
     let _ = links::HOST_ADDR.set(node.address().0);

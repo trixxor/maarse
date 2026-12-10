@@ -69,6 +69,8 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
 
+    # MAARSE_VERSION is what the host and the Android app call themselves (else version.txt).
+    os.environ["MAARSE_VERSION"] = version
     env = dict(os.environ, MAARSE_RELEASE_PUBKEY=pub, MAARSE_SIGN_KEY=key, MAARSE_FW_VERSION=version)
     for b in BOARDS:
         print(f"Firmware: {b}")

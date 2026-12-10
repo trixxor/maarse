@@ -23,6 +23,7 @@ mod debugview;
 mod announce_freshness;
 mod reach;
 mod quiet;
+mod radio_hello;
 mod traffic;
 #[cfg(test)]
 mod satellite_aprs_tests;
@@ -557,6 +558,7 @@ pub struct Node {
     call_test: calltest::CallTest,
     /// When each link came up (backbone menu).
     link_up: HashMap<LinkId, Instant>,
+    radio_hello: radio_hello::RadioHello,
     /// Sequence numbers per conversation (node/seq.rs).
     seqs: seq::Seqs,
     /// Messages already received (against replays).
@@ -850,6 +852,7 @@ impl Node {
             file_pull: true,
             call_test: calltest::CallTest::load(&cfg.data_dir),
             link_up: HashMap::new(),
+            radio_hello: Default::default(),
             seqs: seq::Seqs::load(&cfg.data_dir),
             seen: seen::Seen::load(&cfg.data_dir),
             bulletin_keys: cfg.bulletin_keys.clone(),
@@ -1035,9 +1038,11 @@ impl Node {
                 }
                 let backbone = crate::extra_links::is_backbone(&name);
                 self.links.insert(id, (name, tx));
-                self.announce_on(if backbone { Only::Backbone } else { Only::All });
                 if backbone {
+                    self.announce_on(Only::Backbone);
                     self.hello_to_internet();
+                } else {
+                    self.radio_link_up(id);
                 }
                 self.broadcast_log(format!("Link up ({} in total)", self.links.len()));
             }
@@ -1048,6 +1053,7 @@ impl Node {
                 self.link_regions.insert(id, (strict, regions));
             }
             In::LinkDown { id } => {
+                self.radio_link_down(id);
                 self.pid_link.retain(|_, (l, _)| *l != id);
                 self.modem_radios.remove(&id);
                 self.link_regions.remove(&id);
@@ -1071,6 +1077,7 @@ impl Node {
                 {
                     return;
                 }
+                self.radio_answered(link);
                 self.counters.packets_in += 1;
                 self.counters.bytes_in += data.len() as u64;
                 // A scan is for radios in direct reach: one from the internet is not answered, listed or passed on.
@@ -1194,6 +1201,7 @@ impl Node {
                 }
             }
             In::ModemFrame { link, frame } => {
+                self.radio_answered(link);
                 let name = self.links.get(&link).map(|(n, _)| n.clone()).unwrap_or_default();
                 match Event::decode(&frame) {
                     Ok(Event::Stats { items }) => {
@@ -4248,7 +4256,7 @@ impl Node {
     fn my_caps(&self) -> dht::Caps {
         let free = if self.mail_quota == 0 { u32::MAX } else { (self.mail_quota.saturating_sub(self.mail_bytes()) / (1024 * 1024)) as u32 };
         dht::Caps {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: crate::VERSION.to_string(),
             server: self.backbone,
             radio: self.links.values().any(|(n, _)| link_kind(n) != "backbone"),
             regions: self.router.regions.iter().copied().collect(),
@@ -6460,6 +6468,7 @@ mod radio_file_e2e_tests {
         n.clients.insert(1, etx);
         let (ltx, out) = channel();
         n.handle(In::LinkUp { id: 1, name: "modem 127.0.0.1:47081".into(), tx: ltx.into() });
+        n.radio_answered(1);
         // Resends and file timeouts run in housekeeping (Node::run schedules it).
         n.schedule(HOUSEKEEPING_EVERY, Timer::Housekeeping);
         Side { n, out, ev, _dir: dir }

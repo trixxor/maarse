@@ -78,6 +78,9 @@ object Node : LinkListener {
     val bleName = MutableStateFlow<String?>(null)
     /** Set while a radio over Bluetooth still has the factory code: call it with the code the person chooses. */
     val codeNeeded = MutableStateFlow<((Int) -> Unit)?>(null)
+    /** A radio that did not pair. Nothing tries it again by itself; `ask`: the person has not answered yet. */
+    data class Unpaired(val radio: String, val ask: Boolean = true)
+    val unpaired = MutableStateFlow<Unpaired?>(null)
     val sharing = MutableStateFlow<Ev.Sharing?>(null)
     /** Wi-Fi of the attached radio (an ESP32 radio over Bluetooth); null until it has answered. */
     val wifi = MutableStateFlow<Ev.Wifi?>(null)
@@ -170,6 +173,7 @@ object Node : LinkListener {
 
     /** Connect in the chosen mode, and keep doing so until [stop]. */
     fun start(mode: Mode) {
+        unpaired.value = null
         stopLink()
         val before = prefs.mode
         prefs.mode = mode
@@ -228,6 +232,23 @@ object Node : LinkListener {
         if (prefs.mode == Mode.BLE) codeNeeded.value = null
     }
 
+    fun pairingFailed(radio: String) {
+        note("Bluetooth: $PAIRING_FAILED")
+        unpaired.value = Unpaired(radio)
+    }
+
+    /** "Try again" after a pairing that did not work: Android asks for the code once more. */
+    fun pairAgain() {
+        unpaired.value = null
+        // The phone node's radio bridge is waiting for this and goes on by itself.
+        if (prefs.mode != Mode.BLE) return
+        main.removeCallbacks(retry)
+        retryMs = 2000
+        connect()
+    }
+
+    private fun unpairedRadio() = prefs.mode == Mode.BLE && unpaired.value?.radio == prefs.bleAddress && prefs.bleAddress != null
+
     private val retry = Runnable { connect() }
 
     /** When the latest connection attempt began (time since boot). */
@@ -259,6 +280,7 @@ object Node : LinkListener {
             Mode.BLE -> {
                 val a = prefs.bleAddress
                 if (a == null) { conn.value = Conn(mode, Conn.State.OFF, "Choose a radio in Settings"); prefs.running = false; null }
+                else if (unpairedRadio()) { conn.value = Conn(mode, Conn.State.OFF, PAIRING_FAILED); null }
                 else runCatching { if (UsbRadio.isUsb(a)) UsbLink(app, a, this) else BleLink(app, a, this) }.getOrElse {
                     conn.value = Conn(mode, Conn.State.OFF, (if (UsbRadio.isUsb(a)) "USB: " else "Bluetooth: ") + it.message); null
                 }
@@ -341,10 +363,11 @@ object Node : LinkListener {
         blePin.value = null; bleName.value = null
         if (prefs.mode == Mode.BLE) codeNeeded.value = null
         note("Connection closed: $why")
-        conn.value = Conn(prefs.mode, if (prefs.running) Conn.State.CONNECTING else Conn.State.OFF, why)
+        val again = prefs.running && !unpairedRadio()
+        conn.value = Conn(prefs.mode, if (again) Conn.State.CONNECTING else Conn.State.OFF, why)
         // The phone's host exits on a settings restart: start it again.
         if (prefs.running && prefs.mode == Mode.PHONE) HostService.start(app, false)
-        if (prefs.running) scheduleRetry()
+        if (again) scheduleRetry()
     }
 
     /** Status every 15 s (5 s while a status screen is open). */

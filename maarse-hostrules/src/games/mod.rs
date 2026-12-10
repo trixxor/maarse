@@ -13,6 +13,8 @@
 //! The caller must pass as `peer` the sender the node has authenticated, and
 //! only for direct messages.
 
+mod backgammon;
+mod chess;
 pub mod fair;
 mod four;
 mod rps;
@@ -76,6 +78,11 @@ trait Rules {
     }
     /// What the screen shows, seen from `me`.
     fn view(&self, me: u8) -> Value;
+    /// The screen while a move made of several parts is being chosen: `None`
+    /// when those parts are not allowed. Changes nothing.
+    fn preview(&self, _me: u8, _choice: &str) -> Option<Value> {
+        None
+    }
 }
 
 /// The games there are. A new one: a module with [`Rules`], a line here and
@@ -89,15 +96,19 @@ struct Kind {
     first_choice: bool,
 }
 
-const KINDS: [Kind; 2] = [
+const KINDS: [Kind; 4] = [
     Kind { code: 1, key: "four", name: "Four in a row", rules: "Take turns dropping a disc. Four in a line wins.", first_choice: false },
     Kind { code: 2, key: "rps", name: "Rock, paper, scissors", rules: "Choose in secret. Best of five: first to three rounds wins.", first_choice: true },
+    Kind { code: 3, key: "chess", name: "Chess", rules: "Checkmate the other king. Tap a piece to see where it can go.", first_choice: false },
+    Kind { code: 4, key: "backgammon", name: "Backgammon", rules: "Bring your checkers home and off the board first. Tap one to see where it can go.", first_choice: false },
 ];
 
 #[derive(Clone, Serialize, Deserialize)]
 enum Board {
     Four(four::Four),
     Rps(rps::Rps),
+    Chess(chess::Chess),
+    Backgammon(Box<backgammon::Backgammon>),
     /// Only remembered, so that a late or repeated challenge is not offered.
     Gone,
 }
@@ -107,6 +118,8 @@ impl Board {
         match code {
             1 => Some(Board::Four(Default::default())),
             2 => Some(Board::Rps(Default::default())),
+            3 => Some(Board::Chess(Default::default())),
+            4 => Some(Board::Backgammon(Default::default())),
             _ => None,
         }
     }
@@ -115,6 +128,8 @@ impl Board {
         match self {
             Board::Four(_) => 1,
             Board::Rps(_) => 2,
+            Board::Chess(_) => 3,
+            Board::Backgammon(_) => 4,
             Board::Gone => 0,
         }
     }
@@ -123,6 +138,8 @@ impl Board {
         match self {
             Board::Four(g) => Some(g),
             Board::Rps(g) => Some(g),
+            Board::Chess(g) => Some(g),
+            Board::Backgammon(g) => Some(&mut **g),
             Board::Gone => None,
         }
     }
@@ -131,6 +148,8 @@ impl Board {
         match self {
             Board::Four(g) => Some(g),
             Board::Rps(g) => Some(g),
+            Board::Chess(g) => Some(g),
+            Board::Backgammon(g) => Some(&**g),
             Board::Gone => None,
         }
     }
@@ -174,8 +193,8 @@ struct Store {
 
 #[derive(Deserialize)]
 struct Request {
-    /// "list", "challenge", "move", "decline", "resign", "again", "remove"
-    /// or "receive".
+    /// "list", "challenge", "move", "preview", "decline", "resign", "again",
+    /// "remove" or "receive".
     op: String,
     #[serde(default)]
     peer: String,
@@ -322,6 +341,7 @@ struct Run<'a> {
     store: Store,
     send: Vec<(String, String)>,
     changed: bool,
+    preview: Option<Value>,
     rng: &'a mut dyn FnMut(&mut [u8]),
     now: u64,
 }
@@ -642,6 +662,12 @@ impl Run<'_> {
         let i = self.find(&peer, id).ok_or("Unknown game")?;
         match r.op.as_str() {
             "move" => self.play(i, &r.choice),
+            "preview" => {
+                let g = &self.store.games[i];
+                let rules = g.board.read().filter(|_| !g.over()).ok_or("The game is over")?;
+                self.preview = Some(rules.preview(g.me, &r.choice).ok_or("That move is not allowed")?);
+                Ok(())
+            }
             "decline" | "resign" => self.stop(i),
             "again" => {
                 let g = &self.store.games[i];
@@ -668,7 +694,8 @@ impl Run<'_> {
 pub struct Handled {
     /// The games to save, when they changed. Save before sending.
     pub store: Option<String>,
-    /// JSON: `{ok, error?, send: [{peer, text}], games: [...], catalog: [...]}`.
+    /// JSON: `{ok, error?, send: [{peer, text}], games: [...], catalog: [...]}`
+    /// and, for "preview", `preview`: the board with those parts of a move.
     pub response: String,
 }
 
@@ -686,7 +713,7 @@ pub fn handle(store: &str, request: &str, rng: &mut dyn FnMut(&mut [u8])) -> Han
             Err(_) => return fail("The saved games cannot be read"),
         }
     };
-    let mut run = Run { store, send: Vec::new(), changed: false, rng, now: request.now };
+    let mut run = Run { store, send: Vec::new(), changed: false, preview: None, rng, now: request.now };
     let result = run.request(&request);
     let mut games: Vec<&Game> = run.store.games.iter().collect();
     games.sort_by_key(|g| std::cmp::Reverse(g.updated));
@@ -699,6 +726,9 @@ pub fn handle(store: &str, request: &str, rng: &mut dyn FnMut(&mut [u8])) -> Han
     });
     if let Err(e) = result {
         response["error"] = e.into();
+    }
+    if let Some(p) = run.preview {
+        response["preview"] = p;
     }
     Handled {
         store: run.changed.then(|| serde_json::to_string(&run.store).unwrap_or_default()),

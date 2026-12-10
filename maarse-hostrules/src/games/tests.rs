@@ -438,3 +438,242 @@ fn base64_round_trip() {
         assert_eq!(unb64(&b64(&data)), Some(data));
     }
 }
+
+// ---------- Chess and Backgammon through the protocol ----------
+
+/// Any allowed move, from a fixed sequence.
+struct Pick(u64);
+impl Pick {
+    fn of(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+#[test]
+fn chess_to_checkmate_in_two_bytes_a_move() {
+    let (mut a, mut b) = pair("chess", "");
+    assert_eq!(a.game()["board"]["white"], false);
+    assert_eq!(b.game()["board"]["white"], true, "the challenged player has white and starts");
+    for (n, m) in ["f2f3", "e7e5", "g2g4", "d8h4"].iter().enumerate() {
+        let (from, to) = if n % 2 == 0 { (&mut b, &mut a) } else { (&mut a, &mut b) };
+        let text = from.act("move", to.addr, m).one();
+        assert_eq!(parse_text(&text).unwrap().payload.len(), 2);
+        assert!(text.len() <= 60, "{text}");
+        to.receive(from.addr, &text);
+    }
+    assert_eq!((a.status(), b.status()), ("won".into(), "lost".into()));
+    assert_eq!(b.game()["board"]["end"], "mate");
+}
+
+#[test]
+fn chess_draw_by_agreement_and_illegal_moves() {
+    let (mut a, mut b) = pair("chess", "");
+    let m = b.act("move", A, "e2e4=").one();
+    // A modified app: a move no piece can make, then the real one.
+    a.receive(B, &tamper(&m, |w| w.payload = vec![0, 0]));
+    assert_eq!(a.game()["warning"], "A move that is not allowed was ignored");
+    a.receive(B, &m);
+    assert_eq!(a.game()["board"]["offer"], true);
+    let yes = a.act("move", B, "draw").one();
+    b.receive(A, &yes);
+    assert_eq!((a.status(), b.status()), ("draw".into(), "draw".into()));
+    assert_eq!(b.game()["board"]["end"], "agreed");
+    // Accepting a draw nobody offered does nothing.
+    let (mut a, mut b) = pair("chess", "");
+    let m = b.act("move", A, "e2e4").one();
+    a.receive(B, &m);
+    turn(&mut a, &mut b, "e7e5");
+    let m = b.act("move", A, "g1f3").one();
+    a.receive(B, &tamper(&m, |w| w.payload = vec![b'D']));
+    assert_eq!(a.status(), "waiting");
+}
+
+/// A challenges B; B accepts and A has the first dice.
+fn backgammon() -> (Side, Side, String) {
+    let (mut a, mut b) = pair("backgammon", "");
+    assert_eq!(b.game()["board"]["accept"], true);
+    assert!(!b.act("move", A, "24.1").v["ok"].as_bool().unwrap(), "accept first");
+    let yes = b.act("move", A, "accept").one();
+    a.receive(B, &yes);
+    assert_eq!((a.status(), b.status()), ("your_turn".into(), "waiting".into()));
+    (a, b, yes)
+}
+
+/// Any allowed turn for the side to move: the choice to send.
+fn some_turn(side: &mut Side, peer: &str, r: &mut Pick) -> String {
+    let mut chosen: Vec<String> = Vec::new();
+    loop {
+        let p = side.act("preview", peer, &chosen.join(",")).v["preview"].clone();
+        if p["done"] == true {
+            return chosen.join(",");
+        }
+        let steps = p["steps"].as_array().unwrap();
+        let s = &steps[r.of(steps.len())];
+        chosen.push(format!("{}.{}", s[0], s[1]));
+    }
+}
+
+#[test]
+fn backgammon_games_to_the_end_with_the_same_dice_on_both_sides() {
+    for game in 0..5u8 {
+        let (mut a, mut b, _) = backgammon();
+        let mut r = Pick(99 + game as u64);
+        let mut a_moves = true;
+        let mut turns = 0;
+        loop {
+            turns += 1;
+            assert!(turns < 500);
+            let (from, to) = if a_moves { (&mut a, &mut b) } else { (&mut b, &mut a) };
+            if from.status() != "your_turn" {
+                break;
+            }
+            let rolled = from.game()["board"]["dice"].clone();
+            assert!(to.game()["board"]["dice"].is_null(), "the other side does not know the dice");
+            let choice = some_turn(from, to.addr, &mut r);
+            let text = from.act("move", to.addr, &choice).one();
+            assert!(text.len() <= 110, "{text}");
+            assert!(parse_text(&text).unwrap().payload.len() <= 20);
+            // The other side computes the same dice, or it would refuse; a
+            // turn it cannot move in goes back by itself.
+            let back = to.receive(from.addr, &text).sent();
+            assert!(to.game()["warning"].is_null(), "game {game} turn {turns}: {}", to.game()["warning"]);
+            if back.is_empty() {
+                let last = to.game()["board"]["last"].clone();
+                assert_eq!((&last["dice"], &last["mine"]), (&rolled, &false.into()));
+                a_moves = !a_moves;
+            } else {
+                assert_eq!(back.len(), 1);
+                assert_eq!(parse_text(&back[0]).unwrap().payload.len(), 16, "a pass is the value alone");
+                from.receive(to.addr, &back[0]);
+                assert!(from.game()["warning"].is_null());
+            }
+        }
+        let (x, y) = (a.status(), b.status());
+        assert!((x.as_str(), y.as_str()) == ("won", "lost") || (x.as_str(), y.as_str()) == ("lost", "won"), "{x} {y}");
+    }
+}
+
+/// Value `n` of the chain a side keeps secret (a test looking inside).
+fn value_of(side: &Side, n: u16) -> fair::Link {
+    let store: serde_json::Value = serde_json::from_str(&side.store).unwrap();
+    let seed: Vec<u8> = serde_json::from_value(store["games"][0]["board"]["Backgammon"]["seed"].clone()).unwrap();
+    fair::link(&seed.try_into().unwrap(), n).unwrap()
+}
+
+#[test]
+fn backgammon_cheating_is_refused() {
+    let (mut a, mut b, _) = backgammon();
+    let rolled = a.game()["board"]["dice"].clone();
+    let mut r = Pick(5);
+    let choice = some_turn(&mut a, B, &mut r);
+    let honest = a.act("move", B, &choice).one();
+    // A value from outside the chain, like one picked to get better dice, and
+    // a later one of the right chain.
+    let other = fair::link(&[42; 32], 1).unwrap();
+    let skipped = value_of(&a, 2);
+    let unrolled = (1..=6u8).find(|d| rolled.as_array().unwrap().iter().all(|x| x != d)).unwrap();
+    for (what, bad) in [
+        ("a made-up value", tamper(&honest, |w| w.payload[..16].copy_from_slice(&other))),
+        ("one flipped bit", tamper(&honest, |w| w.payload[0] ^= 1)),
+        ("a skipped value", tamper(&honest, |w| w.payload[..16].copy_from_slice(&skipped))),
+        ("no value", tamper(&honest, |w| w.payload.truncate(10))),
+        ("no move although one is possible", tamper(&honest, |w| w.payload.truncate(16))),
+        ("only half the dice", tamper(&honest, |w| w.payload.truncate(17))),
+        ("a die that was not rolled", tamper(&honest, |w| {
+            let last = w.payload.len() - 1;
+            w.payload[last] = (w.payload[last] & !7) | unrolled;
+        })),
+        ("too many steps", tamper(&honest, |w| w.payload.extend([199, 199, 199]))),
+    ] {
+        b.receive(A, &bad);
+        assert_eq!(b.status(), "waiting", "{what}");
+        assert_eq!(b.game()["warning"], "A move that is not allowed was ignored", "{what}");
+    }
+    // The honest message still counts, with the dice it always had.
+    b.receive(A, &honest);
+    assert_eq!(b.status(), "your_turn");
+    assert_eq!(b.game()["board"]["last"]["dice"], rolled);
+    assert!(b.game()["warning"].is_null());
+    // Replayed: nothing changes.
+    let store = b.store.clone();
+    assert!(b.receive(A, &honest).sent().is_empty());
+    assert_eq!(b.store, store);
+    // A used value again in the next turn: refused.
+    let choice = some_turn(&mut b, A, &mut r);
+    let reply = b.act("move", A, &choice).one();
+    a.receive(B, &reply);
+    let choice = some_turn(&mut a, B, &mut r);
+    let third = a.act("move", B, &choice).one();
+    let old = parse_text(&honest).unwrap().payload[..16].to_vec();
+    b.receive(A, &tamper(&third, |w| w.payload[..16].copy_from_slice(&old)));
+    assert_eq!(b.status(), "waiting");
+    assert_eq!(b.game()["warning"], "A move that is not allowed was ignored");
+    b.receive(A, &third);
+    assert_eq!(b.status(), "your_turn");
+}
+
+#[test]
+fn backgammon_dice_cannot_be_chosen_rerolled_or_seen_early() {
+    // Refusing to move: the dice stay, however often anything is repeated.
+    let (mut a, mut b, yes) = backgammon();
+    let rolled = a.game()["board"]["dice"].clone();
+    let store = a.store.clone();
+    a.receive(B, &yes);
+    assert_eq!(a.store, store, "the acceptance again changes nothing");
+    // A second acceptance with another secret under the same number.
+    a.receive(B, &tamper(&yes, |w| w.payload = [fair::link(&[9; 32], 0).unwrap(), fair::link(&[9; 32], 1).unwrap()].concat()));
+    assert_eq!(a.game()["board"]["dice"], rolled);
+    assert_eq!(a.game()["warning"], "A message that does not match this game was ignored");
+    // B waits as long as it likes: A's dice are not in anything B has.
+    assert!(b.game()["board"]["dice"].is_null());
+    assert!(!b.act("move", A, "pass").v["ok"].as_bool().unwrap());
+    // Neither side's screen is given a secret.
+    for side in [&mut a, &mut b] {
+        let shown = side.ask(json!({ "op": "list" })).v.to_string();
+        assert!(!shown.contains("seed") && !shown.contains("\"theirs\":[1"), "{shown}");
+    }
+    // An acceptance whose first value does not fit its anchor.
+    let (mut a, mut b) = pair("backgammon", "");
+    let yes = b.act("move", A, "accept").one();
+    a.receive(B, &tamper(&yes, |w| w.payload[20] ^= 1));
+    assert_eq!(a.status(), "offered");
+    a.receive(B, &yes);
+    assert_eq!(a.status(), "your_turn");
+    // The challenger's dice depend on the other player's secret too: the same
+    // challenge answered with different secrets gives different rolls.
+    let rolls: std::collections::HashSet<String> = (0..30u8)
+        .map(|n| {
+            let mut a = Side::new(A, 3);
+            let c = a.challenge(B, "backgammon", "");
+            let mut b = Side::new(B, n.wrapping_mul(7));
+            b.receive(A, &c);
+            let yes = b.act("move", A, "accept").one();
+            a.receive(B, &yes);
+            a.game()["board"]["dice"].to_string()
+        })
+        .collect();
+    assert!(rolls.len() > 5, "{rolls:?}");
+}
+
+#[test]
+fn backgammon_preview_changes_nothing_and_a_lost_turn_is_sent_unchanged() {
+    let (mut a, mut b, _) = backgammon();
+    let store = a.store.clone();
+    let mut r = Pick(11);
+    let choice = some_turn(&mut a, B, &mut r);
+    assert_eq!(a.store, store);
+    assert!(!a.act("preview", B, "1.1,1.1").v["ok"].as_bool().unwrap());
+    let sent = a.act("move", B, &choice).one();
+    // It is lost; asking for it again gives the same bytes, so the same dice.
+    let again = a.act("again", B, "").one();
+    assert_eq!(parse_text(&again).unwrap().payload, parse_text(&sent).unwrap().payload);
+    b.receive(A, &again);
+    assert_eq!(b.status(), "your_turn");
+    // Giving up needs no value and ends it on both sides.
+    let quit = b.act("resign", A, "").one();
+    a.receive(B, &quit);
+    assert_eq!((a.status(), b.status()), ("won".into(), "lost".into()));
+}

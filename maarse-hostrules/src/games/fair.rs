@@ -1,5 +1,5 @@
-//! Fair randomness for games with dice or hidden letters. The games built so
-//! far do not use it; docs/reference/games.md has the design and its limits.
+//! Fair randomness for games with dice or hidden letters. Backgammon uses it
+//! for its dice; docs/reference/games.md has the design and its limits.
 //!
 //! Each player makes a secret seed and from it a chain of values, where each
 //! value is the hash of the next one. The first (the anchor) is sent when the

@@ -8,6 +8,9 @@
 //! the version with `MAARSE_FW_VERSION=x.y.z` (otherwise the crate version).
 //! OTA is disabled when the release key is absent or invalid.
 
+mod fast;
+
+use crate::fastradio::Buf;
 use embassy_time::{Duration, Instant};
 use maarse_core::companion::{Command, Event, OTA_ALLOW_DOWNGRADE, ota_state, text};
 use maarse_crypto::ota::{self, Manifest, OtaError, Policy, Receiver, Staging, State};
@@ -34,6 +37,11 @@ pub trait OtaPort: Staging {
     /// Returns false if the mark could not be written.
     fn confirm(&mut self, _keep: bool) -> bool {
         false
+    }
+    /// Two buffers of `fastota::BUFFER` bytes for fast updates, asked for
+    /// once and then kept. `None`: no memory, or the board has no fast update.
+    fn fast_buffers(&mut self) -> Option<[Buf; 2]> {
+        None
     }
 }
 
@@ -71,6 +79,7 @@ pub struct OtaManager {
     /// The board ID, learned from the port the first time a command arrives
     /// (0 on a board that cannot be updated).
     board: u16,
+    fast: fast::State,
 }
 
 impl Default for OtaManager {
@@ -89,6 +98,7 @@ impl OtaManager {
             reject_at: None,
             rolled_back: false,
             board: 0,
+            fast: fast::State::new(),
         }
     }
 
@@ -109,7 +119,7 @@ impl OtaManager {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.install_at, self.trial_until, self.reject_at].into_iter().flatten().min()
+        [self.install_at, self.trial_until, self.reject_at, self.fast.deadline()].into_iter().flatten().min()
     }
 
     fn state(&self, req: u16, code: u8, msg: &str) -> Event {
@@ -193,6 +203,9 @@ impl OtaManager {
         if self.install_at.is_some() && !matches!(cmd, Command::OtaStatus) {
             return self.current(req, "Installing - wait for the restart");
         }
+        if self.fast.busy() && !matches!(cmd, Command::OtaStatus) {
+            return self.state(req, ota_state::ERROR, "A fast update is running");
+        }
         let res = match cmd {
             Command::OtaBegin { flags, manifest, .. } => {
                 self.rolled_back = false;
@@ -229,7 +242,8 @@ impl OtaManager {
 
     /// Called when [`Self::deadline`] is reached. Returns an error text if
     /// the installation could not start (otherwise the node restarts).
-    pub fn on_timer(&mut self, port: Option<&mut dyn OtaPort>) -> Option<&'static str> {
+    pub fn on_timer(&mut self, mut port: Option<&mut dyn OtaPort>) -> Option<&'static str> {
+        self.fast_timer(port.as_deref_mut());
         let now = Instant::now();
         let expired = self.trial_until.is_some_and(|t| now >= t);
         let rejected = self.reject_at.is_some_and(|t| now >= t);

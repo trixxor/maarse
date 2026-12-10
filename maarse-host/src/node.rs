@@ -2519,6 +2519,7 @@ impl Node {
             Some(Content::ControlReply(_, frame)) => {
                 self.traffic_remote_reply(from);
                 if !self.on_sensor_reply(from, frame) {
+                    crate::fwupdate::on_remote(from, frame);
                     self.broadcast(&Event::RemoteReply { from, frame: text(frame) });
                 }
             }
@@ -4476,6 +4477,7 @@ impl Node {
                         | Command::OtaEnd { .. }
                         | Command::OtaStatus
                         | Command::OtaConfirm { .. }
+                        | Command::FastOtaStart { .. }
                         | Command::Sensor { .. }
                         | Command::SweepRecStart { .. }
                         | Command::SweepRecStop
@@ -4521,6 +4523,9 @@ impl Node {
                 self.send_client(id, &ota_unsupported(req))
             }
             Command::OtaStatus => self.send_client(id, &ota_unsupported(0)),
+            // The fast update is a matter between radios (see `fwupdate`).
+            Command::FastOtaStart { req, .. } | Command::FastOtaSend { req, .. } => self.send_client(id, &ota_unsupported(req)),
+            Command::FastOtaBlock { .. } => {}
             Command::SetIdentity { confirm, secret } => self.set_identity(id, confirm, secret),
 
             Command::SetTime { .. } => {} // maarse-host has its own clock
@@ -4601,7 +4606,7 @@ impl Node {
     }
 }
 
-fn parse_addr(s: &str) -> Option<Address> {
+pub(crate) fn parse_addr(s: &str) -> Option<Address> {
     let s = s.trim();
     if s.len() != 32 {
         return None;

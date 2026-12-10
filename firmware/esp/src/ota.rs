@@ -21,7 +21,9 @@
 
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
+use alloc::vec::Vec;
 use embedded_storage::nor_flash::NorFlash;
+use maarse_core::fastota::BUFFER;
 use esp_bootloader_esp_idf::partitions::{self, AppPartitionSubType, PARTITION_TABLE_MAX_LEN};
 use esp_storage::FlashStorage;
 use maarse_crypto::ota::{Manifest, board};
@@ -74,7 +76,25 @@ pub fn config(flash: &mut FlashStorage<'static>, meta: u32) -> Option<OtaConfig<
         trial: matches!(boot, Boot::Trial),
         rolled_back,
         finish: Some(finish),
+        buffers,
     })
+}
+
+/// The heap that must stay free after the fast update has taken its buffers.
+const HEAP_KEEP: usize = 8 * 1024;
+
+/// From the heap, and kept: static buffers would come out of the stack.
+fn buffers() -> Option<[&'static mut [u8]; 2]> {
+    if esp_alloc::HEAP.free() < 2 * BUFFER + HEAP_KEEP {
+        return None;
+    }
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    a.try_reserve_exact(BUFFER).ok()?;
+    b.try_reserve_exact(BUFFER).ok()?;
+    a.resize(BUFFER, 0u8);
+    b.resize(BUFFER, 0u8);
+    Some([a.leak(), b.leak()])
 }
 
 /// Rule: any restart before `OtaConfirm` is a rollback. The new image's state

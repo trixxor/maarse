@@ -2,6 +2,7 @@
 //! listen-before-talk (CAD) and a duty cycle budget. The settings can be
 //! changed while it runs (`RADIO_CFG`).
 
+use crate::fastradio::{self, FAST_JOB, FAST_UP, RawRadio, Up};
 use crate::health;
 use core::cell::Cell;
 use core::pin::pin;
@@ -15,7 +16,8 @@ use lora_phy::mod_params::{
 use lora_phy::mod_traits::RadioKind;
 use lora_phy::{DelayNs, LoRa, RxMode};
 use maarse_core::companion::RadioConfig;
-use maarse_core::duty::DutyCycle;
+use maarse_core::duty::{DutyCycle, eu_band_permille};
+use maarse_core::fastota::BAND_PERMILLE;
 
 const QUEUE: usize = 16;
 
@@ -140,7 +142,7 @@ fn params<RK: RadioKind, D: DelayNs>(lora: &mut LoRa<RK, D>, cfg: RadioConfig) -
 
 /// The radio's main loop. Called from a board-specific task.
 /// `led` is lit during transmission.
-pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
+pub async fn radio_loop<RK: RadioKind + RawRadio, D: DelayNs>(
     lora: &mut LoRa<RK, D>,
     mut led: impl FnMut(bool),
     seed: u64,
@@ -156,6 +158,8 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
     let urgent = maarse_crypto::bulletin::channel();
     let mut boost = BoostQuota { window: Instant::now(), used: 0 };
     let mut buf = [0u8; 255];
+    // The duty cycle of the fast update's band when LoRa is on another one.
+    let mut fast_duty = DutyCycle::new(BAND_PERMILLE, Instant::now().as_millis());
     // The sweeps of a spectrum recording in progress (the node keeps the cells; see `rec_step`).
     let mut rec: Option<RecRun> = None;
 
@@ -305,7 +309,7 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
                     RADIO_CFG.wait(),
                     Timer::at(wake),
                     RADIO_SLEEP.wait(),
-                    SWEEP.wait(),
+                    select(SWEEP.wait(), FAST_JOB.wait()),
                 )
                 .await
                 {
@@ -390,7 +394,24 @@ pub async fn radio_loop<RK: RadioKind, D: DelayNs>(
                 }
             }
             Either6::Fifth(false) => {}
-            Either6::Sixth(req) => sweep(lora, &p, req).await,
+            Either6::Sixth(Either::First(req)) => sweep(lora, &p, req).await,
+            Either6::Sixth(Either::Second(job)) => {
+                let _ = lora.enter_standby().await;
+                // LoRa and the update share one budget when they share the band.
+                let same_band = eu_band_permille(p.cfg.freq_hz, p.cfg.bw_hz) == BAND_PERMILLE;
+                let budget = if same_band { &mut duty } else { &mut fast_duty };
+                let (end, buf) = fastradio::run(lora.radio_kind_mut(), budget, job).await;
+                // Reset the chip and let lora-phy set it up again; the
+                // next listening round applies the LoRa settings.
+                while lora.init().await.is_err() {
+                    health::RADIO.expect(health::now_s(), 0);
+                    Timer::after_millis(100).await;
+                }
+                if let Some(np) = params(lora, p.cfg) {
+                    p = np;
+                }
+                FAST_UP.send(Up::Ended { end, buf }).await;
+            }
         }
     }
 }

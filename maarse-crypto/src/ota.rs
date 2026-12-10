@@ -365,6 +365,19 @@ impl Receiver {
         Ok(self.next)
     }
 
+    /// Erases one more block of what is still to be written, so that no erase
+    /// has to happen while the image arrives (an erase stops the CPU). True
+    /// when everything is erased.
+    pub fn erase_ahead(&mut self, st: &mut (impl Staging + ?Sized)) -> Result<bool, OtaError> {
+        let m = self.manifest.ok_or(OtaError::NotStarted)?;
+        if self.state != State::Receiving || self.erased >= m.size.div_ceil(BLOCK) {
+            return Ok(true);
+        }
+        st.erase_block(self.erased * BLOCK).map_err(|_| OtaError::Flash)?;
+        self.erased += 1;
+        Ok(self.erased >= m.size.div_ceil(BLOCK))
+    }
+
     /// Writes a chunk. `offset` must equal `next` (otherwise `WrongOffset`,
     /// and the client continues from `next`). The length must be a multiple of 4,
     /// except for the last chunk. Returns the next offset.

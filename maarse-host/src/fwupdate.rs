@@ -25,6 +25,9 @@
 //! POST /api/firmware/confirm          {"id": link, "keep": true|false}: keep the firmware that is
 //!                                     being tested, or go back to the previous one
 //! POST /api/firmware/stop             stop the running job
+//! POST /api/firmware/fast             fast update over GFSK (see `fast`): {"sender": link,
+//!                                     "id": link} or {"sender": link, "node": address,
+//!                                     "board": name}; optional "source", "profile", "dbm"
 //! ```
 //! The Android app has no `curl`: it downloads the two files itself and posts
 //! them to `upload`, then asks for `"source": "local"`.
@@ -37,6 +40,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+mod fast;
+pub use fast::{Target, set_remote, start_fast};
 
 /// Where the newest release's firmware is published.
 pub const LATEST_URL: &str = "https://github.com/trixxor/maarse/releases/latest/download/";
@@ -186,7 +192,11 @@ pub fn link_down(id: u32) {
 
 /// A frame from the node on link `id`; only `OtaState` and `OtaInfo` matter here.
 pub fn on_frame(id: u32, frame: &[u8]) {
-    let (state, next, current, text) = match Event::decode(frame) {
+    let decoded = Event::decode(frame);
+    if let Ok(ev) = &decoded {
+        fast::deliver(fast::From::Link(id), ev);
+    }
+    let (state, next, current, text) = match decoded {
         Ok(Event::OtaInfo { board }) => {
             if let Some(dev) = devs().iter_mut().find(|d| d.id == id) {
                 dev.board = board;
@@ -207,6 +217,13 @@ pub fn on_frame(id: u32, frame: &[u8]) {
     };
     if let Some(w) = waiter {
         let _ = w.send(o);
+    }
+}
+
+/// A reply from a node on the mesh to one of our remote commands.
+pub fn on_remote(from: maarse_core::Address, frame: &[u8]) {
+    if let Ok(ev) = Event::decode(frame) {
+        fast::deliver(fast::From::Node(from), &ev);
     }
 }
 
@@ -719,6 +736,22 @@ pub fn api(method: &str, path: &str, query: &str, body: &[u8]) -> Option<(&'stat
                 return Some(("400 Bad Request", json!({"message": "Say which device and keep or go back."}).to_string()));
             };
             let r = confirm(id as u32, keep);
+            with_message(status_json(), r.is_ok(), &r.unwrap_or_else(|e| e))
+        }
+        ("POST", "/api/firmware/fast") => {
+            let j: J = serde_json::from_slice(body).unwrap_or(J::Null);
+            let target = match (j["id"].as_u64(), j["node"].as_str(), j["board"].as_str()) {
+                (Some(id), None, _) => Some(Target::Link(id as u32)),
+                (None, Some(node), Some(board)) => crate::node::parse_addr(node).zip(ota::board::from_name(board)).map(|(a, b)| Target::Node(a, b)),
+                _ => None,
+            };
+            let (Some(sender), Some(target)) = (j["sender"].as_u64(), target) else {
+                return Some(("400 Bad Request", json!({"message": "Say which radio sends and which is updated."}).to_string()));
+            };
+            let source = j["source"].as_str().unwrap_or("github");
+            let profile = j["profile"].as_u64().unwrap_or(0) as u8;
+            let dbm = j["dbm"].as_i64().unwrap_or(10).clamp(-9, 22) as i8;
+            let r = start_fast(sender as u32, target, source, profile, dbm);
             with_message(status_json(), r.is_ok(), &r.unwrap_or_else(|e| e))
         }
         ("POST", "/api/firmware/stop") => {

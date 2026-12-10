@@ -30,6 +30,7 @@
 //! access. The image is verified (signature + SHA-256) twice before the copy.
 
 use embassy_nrf::nvmc::Nvmc;
+use maarse_core::fastota::BUFFER;
 use maarse_crypto::ota::{Manifest, board};
 use maarse_fw_common::storage::OtaConfig;
 
@@ -60,7 +61,14 @@ pub fn config() -> OtaConfig<Nvmc<'static>> {
         trial: false,
         rolled_back: false,
         finish: None,
+        buffers,
     }
+}
+
+fn buffers() -> Option<[&'static mut [u8]; 2]> {
+    static BUFFERS: static_cell::ConstStaticCell<[[u8; BUFFER]; 2]> = static_cell::ConstStaticCell::new([[0; BUFFER]; 2]);
+    let [a, b] = BUFFERS.try_take()?;
+    Some([a, b])
 }
 
 fn read_word(addr: u32) -> u32 {

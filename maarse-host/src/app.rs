@@ -1233,6 +1233,16 @@ pub fn run(cli: Vec<String>) {
 
     guard::init(&cfg.data_dir, &cfg.block);
     fwupdate::open(&cfg.data_dir);
+    // A fast update of a node on the mesh is started with a remote command of this host's.
+    {
+        let tx = std::sync::Mutex::new(tx.clone());
+        fwupdate::set_remote(std::sync::Arc::new(move |dest, frame| {
+            let command = maarse_core::companion::Command::Remote { req: 0, dest, frame: maarse_core::companion::text(&frame) };
+            // No client has this ID: the answers to the command itself go nowhere.
+            let sent = In::ClientFrame { id: ClientId::MAX, frame: command.encode()[2..].to_vec() };
+            tx.lock().is_ok_and(|tx| tx.send(sent).is_ok())
+        }));
+    }
     map::configure(&cfg.data_dir, cfg.map_url.as_deref());
     // Wi-Fi modems must prove the key; a server takes none without one.
     links::set_modem_auth(cfg.backbone, cfg.modem_key.as_deref().map(|k| maarse_core::modemauth::key(k.as_bytes())));

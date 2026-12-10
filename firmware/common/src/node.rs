@@ -20,7 +20,8 @@ use crate::bus::{
 };
 use crate::health;
 use core::sync::atomic::Ordering::Relaxed;
-use embassy_futures::select::{Either, Either4, Either5, select, select4, select5};
+use crate::fastradio::FAST_UP;
+use embassy_futures::select::{Either3, Either4, Either5, select3, select4, select5};
 use embassy_futures::yield_now;
 use embassy_time::{Duration, Instant, Timer};
 use heapless::{FnvIndexMap, FnvIndexSet};
@@ -432,7 +433,7 @@ pub(crate) fn emit(ev: &Event) {
     let _ = USB_OUT.try_send(f);
 }
 
-fn log(msg: &str) {
+pub(crate) fn log(msg: &str) {
     emit(&Event::Log {
         text: text(msg.as_bytes()),
     });
@@ -771,7 +772,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             if self.stamping.is_some() {
                 health::NODE.expect(health::now_s(), 0);
                 self.stamp_step();
-                match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), yield_now()).await {
+                match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select3(pin_wake(), crate::bus::BLE_BOND.wait(), FAST_UP.receive())), yield_now()).await {
                     Either4::First((pkt, snr)) => self.on_radio(pkt, snr),
                     Either4::Second(frame) => self.on_frame(frame),
                     Either4::Third(Either5::First(pkt)) => {
@@ -794,12 +795,13 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                             self.sensor_samples(values)
                         }
                     }
-                    Either4::Third(Either5::Fifth(Either::First(pin))) => {
+                    Either4::Third(Either5::Fifth(Either3::First(pin))) => {
                         if SENSOR {
                             self.sensor_pin_wake(pin)
                         }
                     }
-                    Either4::Third(Either5::Fifth(Either::Second(bond))) => self.keep_bond(bond),
+                    Either4::Third(Either5::Fifth(Either3::Second(bond))) => self.keep_bond(bond),
+                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.ota.on_fast(self.settings.ota(), up),
                     Either4::Fourth(()) => {
                         if Instant::now() >= self.next_deadline() {
                             self.on_timer();
@@ -810,7 +812,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
             let deadline = self.next_deadline();
             health::NODE.expect(health::now_s(), deadline.saturating_duration_since(Instant::now()).as_secs() as u32);
-            match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select(pin_wake(), crate::bus::BLE_BOND.wait())), Timer::at(deadline)).await {
+            match select4(RADIO_RX.receive(), next_command(&mut held_back), select5(net_rx(), toggle_wanted(), display_cmd(), sense_done(), select3(pin_wake(), crate::bus::BLE_BOND.wait(), FAST_UP.receive())), Timer::at(deadline)).await {
                 Either4::First((pkt, snr)) => self.on_radio(pkt, snr),
                 Either4::Second(frame) => self.on_frame(frame),
                 Either4::Third(Either5::First(pkt)) => {
@@ -833,12 +835,13 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                             self.sensor_samples(values)
                         }
                     }
-                    Either4::Third(Either5::Fifth(Either::First(pin))) => {
+                    Either4::Third(Either5::Fifth(Either3::First(pin))) => {
                         if SENSOR {
                             self.sensor_pin_wake(pin)
                         }
                     }
-                    Either4::Third(Either5::Fifth(Either::Second(bond))) => self.keep_bond(bond),
+                    Either4::Third(Either5::Fifth(Either3::Second(bond))) => self.keep_bond(bond),
+                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.ota.on_fast(self.settings.ota(), up),
                 Either4::Fourth(()) => self.on_timer(),
             }
         }
@@ -1037,9 +1040,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 self.sensor_tick();
             }
             self.power_tick();
-            if let Some(e) = self.ota.on_timer(self.settings.ota()) {
-                log(e);
-            }
+            self.ota_timer();
             self.next_mobile_check = Instant::now() + Duration::from_secs(5);
             return;
         }
@@ -1097,9 +1098,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             };
             self.next_announce = Instant::now() + self.jittered(every);
         }
-        if let Some(e) = self.ota.on_timer(self.settings.ota()) {
-            log(e);
-        }
+        self.ota_timer();
     }
 
     /// Wi-Fi modem: the host gets our counters every 30 s, as over USB.
@@ -1206,6 +1205,16 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                     }
                 }
             }
+        }
+    }
+
+    fn ota_timer(&mut self) {
+        if let Some(e) = self.ota.on_timer(self.settings.ota()) {
+            log(e);
+        }
+        if let Some((to, counter, ev)) = self.ota.take_remote_reply() {
+            let f = ev.encode();
+            let _ = self.send_plain(to, &content::control(content::CONTROL_REPLY, counter, &f[2..]));
         }
     }
 
@@ -1536,14 +1545,26 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             self.set_modem(false, &[]);
             return;
         };
-        // Status and radio settings may be fetched without leaving modem mode.
+        // Status and radio settings may be fetched without leaving modem mode; so
+        // may a modem send a fast update.
         if !matches!(
             cmd,
-            Command::GetStats | Command::GetStatsKeys { .. } | Command::GetRadio | Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio | Command::SetRole { .. }
+            Command::FastOtaSend { .. } | Command::FastOtaBlock { .. } | Command::OtaStatus | Command::GetStats | Command::GetStatsKeys { .. } | Command::GetRadio | Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio | Command::SetRole { .. }
         ) {
             self.set_modem(false, &[]);
         }
         match cmd {
+            Command::FastOtaStart { .. } => {
+                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &cmd, None) {
+                    emit(&ev);
+                }
+            }
+            Command::FastOtaSend { .. } => {
+                if let Some(ev) = self.ota.fast_send(self.settings.ota(), &cmd) {
+                    emit(&ev);
+                }
+            }
+            Command::FastOtaBlock { .. } => self.ota.fast_data(&cmd),
             Command::GetStats => {
                 emit(&Event::Stats { items: self.stats() });
                 emit(&Event::Stats { items: self.more_stats() });
@@ -2133,7 +2154,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let updates_node = matches!(&command,
             Ok(Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio | Command::SetRole { .. } | Command::SetBlePin { .. } | Command::OtaBegin { .. }
                 | Command::SetBleName { .. } | Command::SetName { .. } | Command::SetRegions { .. } | Command::SetSharing(_) | Command::SetSite(_)
-                | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaConfirm { .. }))
+                | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaConfirm { .. } | Command::FastOtaStart { .. }))
             || matches!(&command, Ok(Command::Sensor { op, .. })
                 if matches!(*op, maarse_core::sensor::op::WRITE_RECIPE | maarse_core::sensor::op::ADD_OWNER | maarse_core::sensor::op::REMOVE_OWNER));
         if updates_node && !self.reserve_control_counter(key, counter) {
@@ -2270,6 +2291,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             ) => {
                 let ev = self.ota.handle(self.settings.ota(), &c, true);
                 reply(self, ev);
+            }
+            Ok(c @ Command::FastOtaStart { .. }) => {
+                // Accepted: the answer comes when the staging area is erased.
+                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &c, Some((from, counter))) {
+                    reply(self, ev);
+                }
             }
             _ => reply(self, deny("The command cannot be controlled remotely")),
         }

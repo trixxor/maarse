@@ -245,6 +245,21 @@ pub enum Command {
     /// now. Without a trial it only returns the state. The reply is `OtaState`.
     /// Can be sent via `Remote` (administrators).
     OtaConfirm { req: u16, keep: bool },
+    /// 0x4b: be the target of a fast update (see [`crate::fastota`]). The node
+    /// checks the signed `manifest` like `OtaBegin`, erases the staging area,
+    /// answers `OtaState` with `FAST_READY` (`next` = the first block it
+    /// wants) and then listens on the GFSK link `profile` with `dbm` output
+    /// power. `flags`: bit 0 allows an older version (local only), bit 1
+    /// installs when the image is complete. Local or `Remote` (administrators).
+    FastOtaStart { req: u16, session: u16, profile: u8, dbm: i8, flags: u8, manifest: Text },
+    /// 0x4c: send a fast update over the air. Local only. `wire_bytes` is the
+    /// size of all `blocks` as they go on the air; the radio refuses if the
+    /// duty cycle budget cannot hold them. It asks for the blocks with
+    /// `Event::FastOta`.
+    FastOtaSend { req: u16, session: u16, profile: u8, dbm: i8, blocks: u16, wire_bytes: u32 },
+    /// 0x4d: part of the block the sender asked for (`len` bytes in all),
+    /// in order. Local only; no reply.
+    FastOtaBlock { session: u16, block: u16, offset: u16, len: u16, data: Text },
     /// 0x14: how large a file may be sent to `dest` along the current route?
     /// The reply is `FileLimit`. Firmware nodes do not know the command (they
     /// answer with `Error`); the client then uses `Info.max_file`.
@@ -517,7 +532,20 @@ pub mod ota_state {
     /// The last update was rolled back to this firmware. Reported by
     /// `OtaStatus` until the next `OtaBegin`.
     pub const ROLLED_BACK: u8 = 7;
+    /// Fast update, target: erasing the staging area.
+    pub const FAST_ERASING: u8 = 8;
+    /// Fast update, target: ready; it now switches to the GFSK link.
+    pub const FAST_READY: u8 = 9;
+    /// Fast update, sender (`Event::FastOta`): on the air.
+    pub const FAST_SENDING: u8 = 10;
+    /// Fast update, sender: the target has every block.
+    pub const FAST_DONE: u8 = 11;
 }
+
+/// `want` of `Event::FastOta` when no block is needed.
+pub const FAST_NONE: u16 = 0xFFFF;
+/// Flag of `Command::FastOtaStart`: install when the image is complete.
+pub const OTA_APPLY: u8 = 2;
 
 /// Flag in `Command::OtaBegin`.
 pub const OTA_ALLOW_DOWNGRADE: u8 = 1;
@@ -611,6 +639,12 @@ pub enum Event {
     /// can be updated; older firmware never sends it. (A new frame rather than a field of
     /// `OtaState`, because that frame ends in free text.)
     OtaInfo { board: u16 },
+    /// 0xc5: state of a radio sending a fast update (see `Command::FastOtaSend`).
+    /// `state`: `FAST_SENDING`, `FAST_DONE` or `ERROR`. `block` is what the
+    /// target wants (it has everything before it). `want`: the block the sender
+    /// needs from the host now, from byte `have` (`FAST_NONE`: nothing).
+    /// `sent` frames so far, `again` of them repeats.
+    FastOta { req: u16, state: u8, block: u16, blocks: u16, want: u16, have: u16, sent: u32, again: u32, text: Text },
     /// 0x96: reply to `GetFileLimit`. Format: dest (16) | max_bytes (u32) |
     /// flags (u8: bit 0 = over LoRa or unknown route, bit 1 = the recipient
     /// cannot be reached, the file goes to a mailbox) | est_airtime_s (u32, estimated
@@ -1388,6 +1422,26 @@ impl Command {
             Command::OtaEnd { req, apply } => w.start(0x1a).b(&req.to_le_bytes()).b(&[*apply as u8]),
             Command::OtaStatus => w.start(0x1b),
             Command::OtaConfirm { req, keep } => w.start(0x1c).b(&req.to_le_bytes()).b(&[*keep as u8]),
+            Command::FastOtaStart { req, session, profile, dbm, flags, manifest } => w
+                .start(0x4b)
+                .b(&req.to_le_bytes())
+                .b(&session.to_le_bytes())
+                .b(&[*profile, *dbm as u8, *flags])
+                .b(manifest),
+            Command::FastOtaSend { req, session, profile, dbm, blocks, wire_bytes } => w
+                .start(0x4c)
+                .b(&req.to_le_bytes())
+                .b(&session.to_le_bytes())
+                .b(&[*profile, *dbm as u8])
+                .b(&blocks.to_le_bytes())
+                .b(&wire_bytes.to_le_bytes()),
+            Command::FastOtaBlock { session, block, offset, len, data } => w
+                .start(0x4d)
+                .b(&session.to_le_bytes())
+                .b(&block.to_le_bytes())
+                .b(&offset.to_le_bytes())
+                .b(&len.to_le_bytes())
+                .b(data),
             Command::GetFileLimit { dest } => w.start(0x14).b(&dest.0),
             Command::SetIdentity { confirm, secret } => {
                 let flags = if *confirm { IDENTITY_CONFIRM } else { 0 };
@@ -1505,6 +1559,9 @@ impl Command {
             0x1a => Command::OtaEnd { req: r.u16()?, apply: r.u8()? != 0 },
             0x1b => Command::OtaStatus,
             0x1c => Command::OtaConfirm { req: r.u16()?, keep: r.u8()? != 0 },
+            0x4b => Command::FastOtaStart { req: r.u16()?, session: r.u16()?, profile: r.u8()?, dbm: r.u8()? as i8, flags: r.u8()?, manifest: r.text()? },
+            0x4c => Command::FastOtaSend { req: r.u16()?, session: r.u16()?, profile: r.u8()?, dbm: r.u8()? as i8, blocks: r.u16()?, wire_bytes: r.u32()? },
+            0x4d => Command::FastOtaBlock { session: r.u16()?, block: r.u16()?, offset: r.u16()?, len: r.u16()?, data: r.text()? },
             0x14 => Command::GetFileLimit { dest: r.addr()? },
             0x34 => {
                 let confirm = r.u8()? & IDENTITY_CONFIRM != 0;
@@ -1655,6 +1712,17 @@ impl Event {
                 .b(text)
                 ,
             Event::OtaInfo { board } => w.start(0x9b).b(&board.to_le_bytes()),
+            Event::FastOta { req, state, block, blocks, want, have, sent, again, text } => w
+                .start(0xc5)
+                .b(&req.to_le_bytes())
+                .b(&[*state])
+                .b(&block.to_le_bytes())
+                .b(&blocks.to_le_bytes())
+                .b(&want.to_le_bytes())
+                .b(&have.to_le_bytes())
+                .b(&sent.to_le_bytes())
+                .b(&again.to_le_bytes())
+                .b(text),
             Event::Stats { items } => {
                 w.start(0x91);
                 for (k, v) in items {
@@ -1928,6 +1996,7 @@ impl Event {
                 text: r.text()?,
             },
             0x9b => Event::OtaInfo { board: r.u16()? },
+            0xc5 => Event::FastOta { req: r.u16()?, state: r.u8()?, block: r.u16()?, blocks: r.u16()?, want: r.u16()?, have: r.u16()?, sent: r.u32()?, again: r.u32()?, text: r.text()? },
             0x96 => {
                 let dest = r.addr()?;
                 let max_bytes = r.u32()?;
@@ -2277,6 +2346,9 @@ mod tests {
         roundtrip_cmd(Command::OtaStatus);
         roundtrip_cmd(Command::OtaConfirm { req: 4, keep: true });
         roundtrip_cmd(Command::OtaConfirm { req: 5, keep: false });
+        roundtrip_cmd(Command::FastOtaStart { req: 6, session: 7, profile: 1, dbm: -9, flags: OTA_APPLY, manifest: text(&[7; 112]) });
+        roundtrip_cmd(Command::FastOtaSend { req: 8, session: 9, profile: 0, dbm: 10, blocks: 163, wire_bytes: 900_000 });
+        roundtrip_cmd(Command::FastOtaBlock { session: 9, block: 2, offset: 232, len: 4096, data: text(&[1; 232]) });
         roundtrip_cmd(Command::SetIdentity { confirm: true, secret: [7; 64] });
         roundtrip_cmd(Command::LinkDevice { req: 4, device: Address([3; 16]) });
         roundtrip_cmd(Command::GetPerson);
@@ -2310,6 +2382,7 @@ mod tests {
             text: text(b"ok"),
         });
         roundtrip_ev(Event::OtaInfo { board: 3 });
+        roundtrip_ev(Event::FastOta { req: 1, state: ota_state::FAST_SENDING, block: 3, blocks: 90, want: FAST_NONE, have: 0, sent: 1000, again: 5, text: text(b"x") });
         // An OTA chunk over radio: control header (5) + frame without length must
         // fit in a forward secrecy message (MAX_FS_TEXT = 143).
         let f = Command::OtaChunk { req: 2, offset: 0, data: text(&[0; 128]) }.encode();

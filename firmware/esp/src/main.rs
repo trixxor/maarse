@@ -13,6 +13,8 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 #[cfg(feature = "board-heltec-v4")]
 mod battery;
 #[cfg(feature = "ble")]

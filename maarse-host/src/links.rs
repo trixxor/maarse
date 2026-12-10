@@ -988,7 +988,7 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
                             note_modem_stats(id, &items);
                         }
                         let _ = tx.send(In::ModemFrame { link: id, frame: f.to_vec() });
-                    } else if matches!(f.first(), Some(0x9a | 0x9b)) {
+                    } else if matches!(f.first(), Some(0x9a | 0x9b | 0xc5)) {
                         crate::fwupdate::on_frame(id, &f);
                     } else if f.first() == Some(&0xa4) {
                         // Event::Name: the name its owner gave the radio.

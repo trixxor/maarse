@@ -1824,6 +1824,9 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x1a | OtaEnd | req (2) \| apply (1) | |
 | 0x1b | OtaStatus | – | |
 | 0x1c | OtaConfirm | req (2) \| keep (1) | ends a firmware trial: keep = 1 keeps the new firmware, 0 rolls back to the previous one now (restart, after a short delay so the reply gets out). Without a trial: reply with the state only. Local, via `Remote` (administrators) and on the Wi-Fi modem link; reply `OtaState` |
+| 0x4b | FastOtaStart | req (2) \| session (2) \| profile (1) \| dbm (1, signed) \| flags (1) \| manifest (112) | be the target of a fast update (section 9.7). Flags: bit 0 allow an older version (local only), bit 1 install when complete. Local or via `Remote` (administrators). Reply `OtaState`: `ERROR`/`UNSUPPORTED`, or `FAST_ERASING` (local only) and then `FAST_READY` (`next` = first block wanted) |
+| 0x4c | FastOtaSend | req (2) \| session (2) \| profile (1) \| dbm (1, signed) \| blocks (2) \| wire_bytes (4) | send a fast update over the air (local only). Reply and progress: `FastOta` |
+| 0x4d | FastOtaBlock | session (2) \| block (2) \| offset (2) \| len (2) \| data | part of the block asked for in `FastOta.want`, in order from `FastOta.have`; `len` is the whole block. Local only, no reply |
 | 0x20 | TraceRoute | req (2) \| dest (16) \[\| via (1)\] | reply `TraceResult`; `via` 0 (or absent) = the node's choice, 1 = look for the route and send the probe over the radio only, 2 = over the internet links only (a host with both kinds of link; other nodes ignore it; a host without that kind answers `Error`) |
 | 0x45 | DhtCheck | req (2) | host only (a radio node ignores it): checks the backbone DHT (contacts answer, other hosts hold the records this host publishes and agree on them, a lookup succeeds); reply one `DhtLine` per finding, the last one marked |
 | 0x21 | GetNeighbors | – | reply one or more `Neighbors` |
@@ -1888,6 +1891,7 @@ client queue is full, as before.
 | 0x96 | FileLimit | dest (16) \| max_bytes (u32) \| flags (1: bit 0 via LoRa/unknown, bit 1 mailbox) \| est_airtime_s (u32) |
 | 0x9a | OtaState | req (2) \| state (1) \| next (u32) \| size (u32) \| version (u32) \| current (u32) \| text |
 | 0x9b | OtaInfo | board (u16 LE, `maarse_crypto::ota::board`); sent after `OtaState` as the answer to `OtaStatus` by firmware that can be updated, so a host picks the matching image. Older firmware never sends it (the host then says "update once over USB"). A frame of its own because `OtaState` ends in free text. |
+| 0xc5 | FastOta | req (2) \| state (1) \| block (2) \| blocks (2) \| want (2) \| have (2) \| sent (4) \| again (4) \| text | the sending radio: state `FAST_SENDING`, `FAST_DONE` or `ERROR`; `block` = what the target wants next; `want` = block needed from the host (0xFFFF: none), from byte `have`; repeated every second while the host is quiet |
 | 0xa0 | TraceResult | req (2) \| dest (16) \| k (1) \| k × PathId (u16 LE) \| m (1) \| m × SNR out (i8) \| SNR back (rest) |
 | 0xa1 | Neighbors | part (1) \| last (1) \| n × neighbour (15) |
 | 0xc1 | BlePin | own (1) | 1: the node has its own Bluetooth code; 0: the factory code |
@@ -1941,6 +1945,9 @@ the bootloader starts the previous firmware, which reports state 7 from
 
 Wi-Fi states (`wifi_state`): 0 off, 1 joining, 2 online, 3 linked,
 10 skipped after crash, 11 bad settings, 12 driver failed.
+
+The fast update adds the states 8 `FAST_ERASING`, 9 `FAST_READY`,
+10 `FAST_SENDING` and 11 `FAST_DONE`.
 
 ### 9.5 Structures
 
@@ -2155,6 +2162,39 @@ per failed pairing). A code is set over USB, over Bluetooth, or through
 the connection, except for the Bluetooth client that sent the change.
 
 ---
+
+### 9.7 Fast update over GFSK
+
+A node's firmware can be sent over a short GFSK session from a radio next to the
+host (the *sender*) to the node being updated (the *target*). The image is
+trusted only through the signed manifest (section 6.7), as for every update.
+
+Radio: 869.525 MHz, Gaussian BT 0.5, 64 bit preamble, sync word `6A D3 1C E5`,
+variable length, CRC 2 bytes, whitening, PA ramp 40 us. Profile 0: 200 kbit/s,
+deviation 20 kHz; profile 1: 150 kbit/s, deviation 37.5 kHz; receiver bandwidth
+234.3 kHz. All transmissions count towards the 10 % duty cycle of the band; the
+sender refuses a session that does not fit in what is left of the hour.
+
+Blocks: 8 KB of the image, each as raw deflate (RFC 1951), for ESP32 targets;
+4 KB uncompressed for nRF52840 targets. A block on the air is cut into
+fragments of 244 bytes. Frames (integers little-endian):
+
+| frame | layout |
+|---|---|
+| data | 1 \| session (2) \| block (2) \| fragment (1) \| block length on the air (2) \| up to 244 bytes |
+| poll | 2 \| session (2) |
+| status | 3 \| session (2) \| block wanted (2) \| missing fragments (16, one bit each) |
+
+The sender polls, sends the missing fragments of the wanted block back to back
+and polls again. The target writes a complete block to flash before it answers.
+Status with block = block count means everything has arrived.
+
+Sequence: `FastOtaStart` to the target (it checks the manifest, erases the
+staging area, answers `FAST_READY` and switches radio 0.3 s later, 8 s after a
+remote command), then `FastOtaSend` to the sender. Both return to LoRa after
+10 s without a valid frame, after 3 minutes, on an error, and when done. The
+target keeps what it has written: a new `FastOtaStart` with the same manifest
+continues from there.
 
 ## 10. Versioning and compatibility
 

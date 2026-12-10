@@ -11,6 +11,9 @@ description = "Shared firmware logic for Må:rse: node, radio loop and channels 
 wifi = []
 # What a screen shows and its settings page (the Heltec V4).
 display = []
+# Unpacking the compressed blocks of a fast update (ESP32; the nRF52840 takes
+# them as they are).
+deflate = []
 
 # Sensor setups (recipes, owners, external sensors on I2C and pins). Not built for
 # the WisMesh Tag: it is a finished product with only its built-in measurements.
@@ -29,7 +32,8 @@ embassy-time = "0.5.1"
 embassy-futures = "0.1.2"
 embedded-hal-async = "1.0"
 heapless = "0.8"
-lora-phy = "3.0.1"
+# The vendored copy (also patched in by the board crates), for raw GFSK access.
+lora-phy = { version = "3.0.1", path = "../vendor/lora-phy", features = ["raw"] }
 rand_core = "0.6"
 embedded-storage = "0.3.2"
 static_cell = "2.1.1"

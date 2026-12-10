@@ -60,5 +60,5 @@ default-features = false
 
 [features]
 lorawan-radio = ["dep:lorawan-device"]
-# Maarse patch: raw SX126x access for the lab GFSK test (never in release builds).
+# Maarse patch: raw SX126x access for GFSK (the fast firmware update and the lab test).
 raw = []

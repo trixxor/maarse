@@ -228,6 +228,8 @@ pub struct OtaConfig<F> {
     /// Ends the trial: `true` keeps the new firmware, `false` rolls back
     /// (restarts, does not return). `None` on boards without rollback.
     pub finish: Option<fn(&mut F, bool) -> bool>,
+    /// Memory for a fast update, called at most until it succeeds once.
+    pub buffers: fn() -> Option<[crate::fastradio::Buf; 2]>,
 }
 
 impl<F: NorFlash> FlashSettings<F> {
@@ -547,6 +549,9 @@ impl<F: NorFlash> crate::ota::OtaPort for FlashSettings<F> {
     }
     fn rolled_back(&self) -> bool {
         self.ota.as_ref().is_some_and(|o| o.rolled_back)
+    }
+    fn fast_buffers(&mut self) -> Option<[crate::fastradio::Buf; 2]> {
+        (self.ota.as_ref()?.buffers)()
     }
     fn confirm(&mut self, keep: bool) -> bool {
         if let Some(o) = self.ota.as_mut()

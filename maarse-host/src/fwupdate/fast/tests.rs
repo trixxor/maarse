@@ -452,10 +452,20 @@ fn a_start_that_was_heard_is_not_repeated() {
 }
 
 #[test]
+fn a_node_busy_with_a_late_start_is_asked_again() {
+    let (got, sent) = starting(|n, s| match n {
+        1 => vec![start_state(s, ota_state::ERROR, 0, BUSY)],
+        _ => vec![start_state(s, ota_state::FAST_READY, 4, "")],
+    });
+    assert_eq!((got, sent), (Ok(4), 2));
+}
+
+#[test]
 fn a_node_busy_with_another_update_is_reported() {
-    // At once on the first command, and after the wait when only a repeat got through.
+    // Only after the whole wait, whether the first command or a repeat got through.
     let (got, sent) = starting(|_, s| vec![start_state(s, ota_state::ERROR, 0, BUSY)]);
-    assert_eq!((got, sent), (Err(BUSY.to_string()), 1));
+    assert_eq!(got, Err(BUSY.to_string()));
+    assert!(sent > 1, "{sent}");
     let (got, _) = starting(|n, s| if n == 1 { vec![] } else { vec![start_state(s, ota_state::ERROR, 0, BUSY)] });
     assert_eq!(got, Err(BUSY.to_string()));
 }

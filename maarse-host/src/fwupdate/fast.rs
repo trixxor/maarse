@@ -165,9 +165,9 @@ fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Resu
     let start = || target.command(Command::FastOtaStart { req: session, session, profile, dbm, flags: OTA_APPLY, manifest: text(manifest) });
     start()?;
     let until = Instant::now() + READY_WAIT;
-    // When to send it again; never once the node has answered.
+    // When to send it again; never once the node says it is erasing for us.
     let mut again = Some(Instant::now() + START_AGAIN);
-    let (mut repeated, mut busy) = (false, false);
+    let mut busy = false;
     loop {
         if STOP.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
@@ -177,7 +177,6 @@ fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Resu
         };
         if again.is_some_and(|at| Instant::now() >= at) {
             start()?;
-            repeated = true;
             again = Some(Instant::now() + START_AGAIN);
         }
         let Ok(ev) = target.rx.recv_timeout(left.min(Duration::from_millis(100))) else { continue };
@@ -189,9 +188,10 @@ fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Resu
         {
             match state {
                 ota_state::FAST_READY => return Ok(next as u16),
-                // A repeat reached a node that had the first one after all
-                // (it is still erasing): its answer is on the way.
-                ota_state::ERROR if repeated && text.as_slice() == BUSY.as_bytes() => (busy, again) = (true, None),
+                // The node works on an earlier start: our own (its answer is
+                // on the way) or one that was held up on the mesh and reached
+                // it late, which it gives up when nothing follows. Ask again.
+                ota_state::ERROR if text.as_slice() == BUSY.as_bytes() => (busy, again) = (true, Some(Instant::now() + START_AGAIN)),
                 ota_state::ERROR | ota_state::UNSUPPORTED => return Err(String::from_utf8_lossy(&text).into_owned()),
                 ota_state::FAST_ERASING => again = None,
                 _ => {}

@@ -1961,8 +1961,11 @@ does, so a node the administrator cannot reach still goes back.
 The host that runs a fast update sends `FastOtaStart` again every 25 s while it
 gets no answer (from 0.9.22): a node that restarted
 since they last spoke cannot read the first one and first asks for a new
-session. After a repeat, the answer "An update is already running" does not end
-the job.
+session. The answer "An update is already running" does not end the job: up to
+0.9.22 only after a repeat; in later builds also to the first command, and the
+host then keeps asking every 25 s until 120 s have passed. A start command that
+was held up on the mesh can reach the node late, even from an earlier attempt of
+the same update, and the node gives that session up when nothing follows.
 
 The host that runs a fast update confirms as soon as the report (or an answer
 to `OtaStatus`) says state 6 with the new version, and sends `OtaConfirm` again

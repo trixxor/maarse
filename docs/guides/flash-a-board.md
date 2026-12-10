@@ -15,7 +15,7 @@ Supported boards: `wismesh-tag`, `xiao-nrf52840`, `heltec-v4`, `xiao-esp32s3`.
 - **ESP32-S3 (Heltec V4, XIAO ESP32-S3):** connect by USB. If it will not connect, hold BOOT and press RST. Your identity, contacts and mailbox are kept unless you tick *erase the whole flash*.
 - **nRF52840 (XIAO nRF52840, WisMesh Tag):** press *Start bootloader*, then *Write to USB drive* and pick the drive. If no drive appears, double-press the reset button and copy the `.uf2` file onto it. *Flash over USB* also works on a board that already has two firmware slots.
 
-> **Not released yet:** firmware with two slots (and rollback) on the nRF52840. The first switch must go by the USB drive and needs UF2 bootloader 0.4.1 or newer. Identity, contacts and settings are kept. Not yet tried on hardware.
+> **Not released yet:** firmware with two slots (and rollback) on the nRF52840. The first switch must go by the USB drive and needs UF2 bootloader 0.4.1 or newer. Identity, contacts and settings are kept. Bench-tested on a XIAO nRF52840 and a WisMesh Tag; the browser flasher steps themselves have not been tried on a board.
 
 **Check:** the board reconnects and shows up in the web client (USB or Bluetooth).
 

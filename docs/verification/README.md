@@ -42,7 +42,7 @@
 | War driving (app, car, web client, server, simulator layer) | tested (automated) | checked with made-up points against a local server; **no real drive**, no upload to a public server tried, no real radio in the web client |
 | Android Auto | tried on a phone in the Desktop Head Unit | not in a real car; coverage with a real radio and voice replies not tried |
 | Smaller nRF52840 image, settings that survive a power cut | tested on a PC; the image runs on a WisMesh Tag | a write without pairing and a wrong code were refused there; reconnecting a paired phone, an over-the-air update and a power cut during a save are *not on hardware* |
-| nRF52840 firmware slots A and B (trial, rollback; not released) | tested on a PC; both boards build | power cut at every operation of the swap and of the keep, on a model of the flash; **nothing on hardware**: the switch, the updates, rollback, cable flashing |
+| nRF52840 firmware slots A and B (trial, rollback; not released) | tested (automated), bench-tested | XIAO and Tag: switch by cable with data kept, USB update, keep, Go back, LoRa messages. XIAO only: 30 forced resets inside swaps, rollback after hang, panic, restart and 15 minutes, fast update, serial DFU, drive fallback. **Not** tried: real power cuts, Bluetooth update, the browser flasher, the way back |
 | Host post office | tested (automated) | `tools/post_office_test.py`, e2e |
 | LoRa trunks between post offices | simulated | |
 | Backbone DHT | tested (automated) | `tools/dht_test.py`; with a DHT check tool |

@@ -1,19 +1,21 @@
 # nRF52840 firmware slots A and B: working notes
 
 Branch `nrf-ab`. Background: [nrf-rollback-and-size.md](nrf-rollback-and-size.md) ("proposal 2").
-State: built and tested on a PC only. **Nothing has been run on hardware.**
+State: bench-tested 2026-12-10 on the XIAO nRF52840 and the WisMesh Tag, both now on this layout
+with a release-key build of 0.9.20. Not released.
 
 ## Flash map (both boards, `maarse-nrfboot/src/lib.rs`)
 
 | Address | Size | Content |
 | --- | --- | --- |
 | 0x00000 | 4 KB | MBR (never written) |
-| 0x01000 | 4 KB | boot guard (`firmware/nrf-boot`, 2,968 bytes) |
+| 0x01000 | 4 KB | boot guard (`firmware/nrf-boot`, 3,200 bytes) |
 | 0x02000 | 4 KB | swap state (embassy-boot) |
 | 0x03000 | 115 pages (471,040 B) | slot A, the running app |
 | 0x76000 | 116 pages | slot B, update and rollback copy |
 | 0xEA000 | | mailbox and settings, unchanged |
 | 0xF0000 | 4 KB | OTA meta (was 0xE9000) |
+| 0xF1000 | 4 KB | boot log: which starts came up |
 | 0xF4000 | | UF2 bootloader (never written) |
 
 ## Decisions
@@ -21,7 +23,9 @@ State: built and tested on a PC only. **Nothing has been run on hardware.**
 - Keeping a firmware is a single word write (state magic SWAP 0xF0 to BOOT 0xD0 only
   clears bits). embassy-boot's `mark_booted` erases the page; a power cut there would
   leave the kept firmware reported as rolled back.
-- The guard starts the watchdog (60 s) only for a trial.
+- The guard starts the watchdog (60 s) before every app.
+- 8 starts in a row without 10 s of running, outside a trial: the guard enters the UF2 drive.
+  Without a computer the bootloader leaves the drive again, so a battery node keeps trying.
 - Slot A without a plausible vector table: the guard enters the UF2 drive.
 - An update image whose reset vector is not in the first page of slot A is refused.
 - Status key 126 (`FIRMWARE_SLOTS`) = 2; the web flasher needs it for serial DFU.
@@ -32,56 +36,25 @@ State: built and tested on a PC only. **Nothing has been run on hardware.**
 
 | Board | App | Free in slot |
 | --- | --- | --- |
-| wismesh-tag | 389,376 B | 81,664 B |
-| xiao-nrf52840 | 378,624 B | 92,416 B |
+| wismesh-tag | 389,632 B | 81,408 B |
+| xiao-nrf52840 | 378,880 B | 92,160 B |
 
-## Not verified (bench)
+## Still to do by a person
 
-1. RAK UF2 bootloader (source not read): starts the app at 0x1000 without SoftDevice and
-   writes UF2 blocks from 0x1000.
-2. Serial DFU must leave the bootloader's stored app CRC at 0. If it stores a CRC, the
-   first swap makes the bootloader refuse the app (UF2 drive appears).
-3. A way into the UF2 drive on the Tag without a running app.
-4. Everything in the bench plan: switch, data kept, trial, keep, reject, deadline, hang,
-   power cuts, USB / BLE / fast updates.
+1. Real power cuts (battery disconnected): about 1, 3, 8, 15 and 25 s after an install restart,
+   some random ones, during the swap back, during Keep and during the first start after a cable
+   flash. Forced resets cannot leave a flash operation half done; only the PC model covers that.
+2. Switch off and on a few times; the Tag's button: power off and on.
+3. Reconnect a paired phone, and one firmware update over Bluetooth (phone as node). Both
+   boards were seen advertising; nothing was paired or connected.
+4. The web flasher in a real browser: "Write to USB drive", "Flash over USB" and its refusals.
+5. The way back to an older release (S140 restore), never run.
 
 ## Recovery
 
 - Double press reset: UF2 drive (the bootloader is never written).
 - Back to an older release: restore S140 with the Adafruit bootloader package for the
   board over serial DFU, then write the old UF2. An old UF2 alone does not boot.
-
-## Bench plan (not run)
-
-XIAO first, on the desk (hands on reset and power); the Tag only after the XIAO passes.
-Bench builds are signed with a test key (build with its public key), two versions: 0.9.20 and 0.9.21.
-Disconnect any battery for the power-cut tests.
-
-0. Preparation, per board: note INFO_UF2.TXT (bootloader 0.4.1+), address, name, radio settings,
-   administrators, contacts, Bluetooth code, waiting mail. Copy CURRENT.UF2 off the drive and keep
-   it private (it may hold the identity key; its range is not verified). Download the Adafruit
-   bootloader + S140 package for the board. On the Tag, prove a way into the drive that does not
-   need a running app (double reset); if there is none, do not switch the Tag yet.
-1. Old board: web flasher "Flash over USB" with the new file must refuse.
-2. Switch: `python scripts/flash-nrf.py dist/maarse-<board>.uf2`. Check status key 126 = 2 and
-   everything noted in step 0. Power cycle five times. Reconnect a paired phone.
-3. USB update from the host to 0.9.21: trial, confirmed by itself, still 0.9.21 after a power cycle.
-4. Rollback, each from 0.9.20 with state "rolled back" afterwards: Go back; reset during the trial;
-   no answer for 15 minutes (direct update from the web client); a test build that hangs
-   (watchdog, 60 s); a test build that panics at start.
-5. Power cuts: unplug about 1, 3, 8, 15, 25 s after the install restart, then 15 random times, also
-   during the swap back, during Keep and during the first start after a cable flash. Every time the
-   board must come up as the new firmware on trial or the old one, with its data.
-6. Serial DFU on a switched board ("Start bootloader", "Flash over USB"), then an update from the
-   host and two power cycles. If the drive appears instead of the app, the bootloader stored a CRC:
-   serial DFU must then be removed for nRF52840.
-7. Bluetooth update from the host and from the phone as node; fast (GFSK) update to the nRF board.
-8. `flash-nrf.py` with an old release file on the switched board must refuse.
-9. Way back, once: S140 package by serial DFU
-   (`adafruit-nrfutil dfu serial --package <zip> -p COMx -b 115200 --singlebank --touch 1200`),
-   then the old UF2; check the data; switch again.
-
-Recovery at any step: double press reset, copy a good UF2 to the drive.
 
 ## Tests on the PC
 
@@ -110,3 +83,19 @@ Nobody at the desk: no plug pulling, no reset button. Forced resets replace powe
 - Update that stalls 90 s before starting its own watchdog, release guard: the guard watchdog restarted it and it was rolled back to 0.9.21.
 - Update from a temporary maarse-host on USB (0.9.21 -> 0.9.24): sent in 16 s, running 37 s after the last data, confirmed by the host by itself.
 - Fast GFSK update from the Heltec (released firmware, only sending) to the XIAO (0.9.24 -> 0.9.25): 43 s on the air (43 frames resent), 92 s to the new firmware kept. The Heltec was restarted afterwards (it had been a modem).
+- Added to the release guard: watchdog before every app, and after 8 starts that did not run 10 s it stops at the UF2 drive (boot log at 0xF1000). Proven on the XIAO with an app that stalls before its watchdog, flashed by cable: the drive appeared after 8 min 7 s by itself; a good UF2 then booted.
+- Both nRF boards share the USB serial "MAARSE", so serial port numbers move between them; scripts find the board by node address.
+- Tag bootloader UF2 0.4.3 (RAK): its source is not public; Adafruit 0.4.1 source behaves like 0.6.1 (starts at 0x1000 without SoftDevice, invalid app stays on the drive, UF2 stores no CRC, feeds a running watchdog). Tag on 0.9.19: 1200 baud touch into the drive, CURRENT.UF2 saved, 0.9.19 written back, data identical.
+- New guard: update and Go back work; 6 cable restarts in a row never reached the drive, so a firmware that comes up is counted as up.
+- XIAO final: release-key 0.9.20 written by cable, data identical to before the switch, advertises over Bluetooth.
+- TAG SWITCHED with flash-nrf.py (test-key 0.9.20): back in 58 s, key 126 = 2, data identical.
+- Tag: USB update to test 0.9.21 -> trial -> Go back (35 s, rolled back); update again -> Keep.
+
+## Bench: end state
+
+- XIAO and Tag: two-slot layout, release-key 0.9.20, name, radio settings, administrators,
+  regions, Bluetooth code and sharing as before. The Tag's frequency was left changed by a test
+  script that was cut off, and was set back.
+- Heltec: unchanged (0.9.19), only restarted.
+- LoRa between the switched XIAO and Tag: 12 messages sent and confirmed, both directions.
+- A release made from this branch must be 0.9.21 or newer to update these two over the air.

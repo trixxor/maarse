@@ -302,6 +302,7 @@ dependencies = [
 name = "maarse-nrfboot"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-boot",
  "embedded-storage",
 ]

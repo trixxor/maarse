@@ -267,6 +267,12 @@ impl OtaManager {
         f.have = end;
         f.len = len as usize;
         s.nudge = Instant::now() + NUDGE;
+        // A block that was damaged on the cable or over Bluetooth is asked for again: the
+        // receiver would reject it every time it was sent.
+        if end == f.len && fastota::open(&f.buf[..end]).is_none() {
+            f.have = 0;
+            return;
+        }
         if end == f.len
             && let Some(f) = s.filling.take()
         {

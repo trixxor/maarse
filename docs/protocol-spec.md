@@ -2216,7 +2216,11 @@ deviation 20 kHz, receiver bandwidth 234.3 kHz. All transmissions count towards 
 sender refuses a session that does not fit in what is left of the hour.
 
 Blocks: 4 KB of the image, sent as it is with its CRC-32 (IEEE, little-endian)
-behind it; the target asks again for a block whose CRC is wrong. A block is cut into
+behind it; the target asks again for a block whose CRC is wrong. After 0.9.22 (not released) the sending radio checks the
+same CRC when the last part of a block has arrived from its host, and asks the host for the whole block again
+(`want`, `have` 0) if it is wrong; before, it sent a block damaged on the way from the host again and again. The
+host also leaves 2 ms between firmware data frames (`OtaChunk`, `FastOtaBlock`), because a WisMesh Tag loses USB
+data now and then when they come back to back. A block is cut into
 fragments of 244 bytes. Frames (integers little-endian):
 
 | frame | layout |

@@ -1034,6 +1034,11 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
                 eprintln!("[modem] {kind}: write error: {e}");
                 break 'link;
             }
+            // Firmware data (`OtaChunk`, `FastOtaBlock`) is not written back to back: a WisMesh
+            // Tag drops a USB packet now and then when it is, and with it the update.
+            if matches!(frame.get(2), Some(0x19 | 0x4d)) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
         }
         while let Ok(pkt) = wrx.try_recv() {
             let mut out = Vec::with_capacity(pkt.len() + 3);

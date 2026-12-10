@@ -108,3 +108,5 @@ Nobody at the desk: no plug pulling, no reset button. Forced resets replace powe
 - Serial DFU (adafruit-nrfutil, same package as the web flasher, bootloader port 2886:0045) of the release-guard test-key build 0.9.20: boots.
 - Update d (0.9.21) after the serial DFU, release guard: back in 34 s on trial, then kept. So serial DFU stores no app checksum that the swap could break.
 - Update that stalls 90 s before starting its own watchdog, release guard: the guard watchdog restarted it and it was rolled back to 0.9.21.
+- Update from a temporary maarse-host on USB (0.9.21 -> 0.9.24): sent in 16 s, running 37 s after the last data, confirmed by the host by itself.
+- Fast GFSK update from the Heltec (released firmware, only sending) to the XIAO (0.9.24 -> 0.9.25): 43 s on the air (43 frames resent), 92 s to the new firmware kept. The Heltec was restarted afterwards (it had been a modem).

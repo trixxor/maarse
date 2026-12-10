@@ -222,6 +222,8 @@ async fn power_off(ui: &mut Ui, button: &mut Input<'static>) -> ! {
     // Wait for the release, or the sense below would wake the chip at once.
     button.wait_for_high().await;
     Timer::after_millis(100).await;
+    // Switched off on purpose is not a failed start.
+    crate::watchdog::app_up();
     cortex_m::interrupt::disable();
     // SAFETY: plain register writes to the GPIO and POWER blocks, which always exist. The
     // GPS module and the LEDs go off (P1.02, P1.03, P1.04); the button pin (P0.09) gets a

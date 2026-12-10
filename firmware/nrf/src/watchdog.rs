@@ -36,6 +36,29 @@ pub fn start() {
     feed();
 }
 
+/// Tells the boot guard that this firmware came up (see `maarse_nrfboot::note_start`):
+/// after a while of running, and before a deliberate restart or power off.
+pub fn app_up() {
+    const NVMC_READY: *const u32 = 0x4001_E400 as *const u32;
+    const NVMC_CONFIG: *mut u32 = 0x4001_E504 as *mut u32;
+    // SAFETY: the address is a word of the boot log in internal flash; writing a
+    // zero there only clears bits. Nothing else writes that page while the app runs.
+    unsafe {
+        if let Some(at) = maarse_nrfboot::up_address(|a| core::ptr::read_volatile(a as *const u32)) {
+            core::ptr::write_volatile(NVMC_CONFIG, 1);
+            core::ptr::write_volatile(at as *mut u32, 0);
+            while core::ptr::read_volatile(NVMC_READY) == 0 {}
+            core::ptr::write_volatile(NVMC_CONFIG, 0);
+        }
+    }
+}
+
+#[embassy_executor::task]
+pub async fn up_task() {
+    embassy_time::Timer::after_secs(maarse_nrfboot::UP_AFTER_S as u64).await;
+    app_up();
+}
+
 #[embassy_executor::task]
 pub async fn task() {
     health::supervise(feed).await

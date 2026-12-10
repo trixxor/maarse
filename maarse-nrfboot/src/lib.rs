@@ -40,6 +40,8 @@ pub mod map {
     pub const SETTINGS: u32 = 0xEC000;
     /// The staging area's bookkeeping (manifest and finished blocks).
     pub const OTA_META: u32 = 0xF0000;
+    /// The boot guard's log of app starts (see `note_start`).
+    pub const BOOT_LOG: u32 = 0xF1000;
     /// The UF2 bootloader; never written.
     pub const BOOTLOADER: u32 = 0xF4000;
 
@@ -218,6 +220,58 @@ pub fn confirm<F: NorFlash>(flash: &mut F) -> Result<(), Error> {
 /// [`State::Swap`] means it is on trial. `flash` is the whole internal flash.
 pub fn prepare_boot<F: NorFlash>(flash: &mut F) -> Result<State, Error> {
     prepare_boot_at(flash, LAYOUT)
+}
+
+/// This many starts in a row without the app coming up, and the guard stops at
+/// the bootloader's USB drive.
+pub const BOOT_TRIES: u32 = 8;
+/// How long an app has to run before it counts as having come up.
+pub const UP_AFTER_S: u32 = 10;
+/// A log entry of a start whose app has not (yet) come up.
+const STARTED: u32 = 0xFFFF_0000;
+const LOG_WORDS: u32 = map::PAGE / 4;
+
+/// Entries used in the boot log, read with `word`.
+fn log_len(word: &mut impl FnMut(u32) -> u32) -> u32 {
+    (0..LOG_WORDS).find(|i| word(map::BOOT_LOG + 4 * i) == u32::MAX).unwrap_or(LOG_WORDS)
+}
+
+/// For the app: where to write a zero to say that it came up, if there is a
+/// start waiting for that.
+pub fn up_address(mut word: impl FnMut(u32) -> u32) -> Option<u32> {
+    let at = map::BOOT_LOG + 4 * log_len(&mut word).checked_sub(1)?;
+    (word(at) == STARTED).then_some(at)
+}
+
+/// For the boot guard, once for each start of an app that cannot be swapped back
+/// (no trial is running): notes the start in the log. True when the last
+/// `BOOT_TRIES` starts all failed to come up; the guard then stays at the USB
+/// drive. That run of failures is closed first, so the start after it (a power
+/// cycle, or the bootloader giving up without a computer) tries the app again.
+pub fn note_start<F: NorFlash>(flash: &mut F) -> Result<bool, F::Error> {
+    let mut failed_read = None;
+    let mut word = |at: u32| {
+        let mut w = [0u8; 4];
+        if let Err(e) = flash.read(at, &mut w) {
+            failed_read = Some(e);
+        }
+        u32::from_le_bytes(w)
+    };
+    let mut n = log_len(&mut word);
+    let waiting = (0..n).rev().take(BOOT_TRIES as usize).take_while(|i| word(map::BOOT_LOG + 4 * i) == STARTED).count();
+    if let Some(e) = failed_read {
+        return Err(e);
+    }
+    if waiting == BOOT_TRIES as usize {
+        flash.write(map::BOOT_LOG + 4 * (n - 1), &0u32.to_le_bytes())?;
+        return Ok(true);
+    }
+    if n == LOG_WORDS {
+        flash.erase(map::BOOT_LOG, map::BOOT_LOG + map::PAGE)?;
+        n = 0;
+    }
+    flash.write(map::BOOT_LOG + 4 * n, &STARTED.to_le_bytes())?;
+    Ok(false)
 }
 
 #[cfg(test)]

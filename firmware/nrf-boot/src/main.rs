@@ -2,17 +2,19 @@
 //! swaps firmware slots A and B when asked to (see `maarse_nrfboot`) and then
 //! starts the app in slot A. It is only ever written by a cable flash.
 //!
-//! A new app on trial starts with the watchdog running, so one that hangs before
-//! it starts the watchdog itself is also swapped back.
+//! Every app starts with the watchdog running, so one that hangs before it starts
+//! the watchdog itself is restarted too (and, on trial, swapped back).
 //!
-//! If slot A holds no app for this address, the guard goes to the bootloader's
-//! USB drive, so a cable is enough to repair the board.
+//! If slot A holds no app for this address, or an app that cannot be swapped back
+//! keeps failing to come up, the guard goes to the bootloader's USB drive, so a
+//! cable is enough to repair the board. Without a computer the bootloader leaves
+//! the drive again after a few seconds and the app gets new tries.
 #![no_std]
 #![no_main]
 
 use cortex_m_rt::{entry, exception};
 use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash};
-use maarse_nrfboot::{State, WATCHDOG_S, map, prepare_boot, vectors_ok};
+use maarse_nrfboot::{State, WATCHDOG_S, map, note_start, prepare_boot, vectors_ok};
 
 // The numbers build.rs links with.
 const _: () = assert!(map::GUARD == 0x1000 && map::GUARD_SIZE == 0x1000);
@@ -117,6 +119,12 @@ impl NorFlash for Flash {
     }
 }
 
+fn usb_drive() -> ! {
+    // SAFETY: GPREGRET only tells the bootloader what to do after the restart.
+    unsafe { core::ptr::write_volatile(POWER_GPREGRET, DFU_MAGIC_UF2) }
+    cortex_m::peripheral::SCB::sys_reset();
+}
+
 #[entry]
 fn main() -> ! {
     // A flash error is not expected; starting again picks up where it stopped.
@@ -127,19 +135,19 @@ fn main() -> ! {
     let sp = u32::from_le_bytes([vectors[0], vectors[1], vectors[2], vectors[3]]);
     let reset = u32::from_le_bytes([vectors[4], vectors[5], vectors[6], vectors[7]]);
     if !vectors_ok(sp, reset) {
-        // SAFETY: GPREGRET only tells the bootloader what to do after the restart.
-        unsafe { core::ptr::write_volatile(POWER_GPREGRET, DFU_MAGIC_UF2) }
-        cortex_m::peripheral::SCB::sys_reset();
+        usb_drive();
+    }
+    // On trial the next restart swaps back anyway.
+    if state != State::Swap && matches!(note_start(&mut Flash), Ok(true)) {
+        usb_drive();
     }
 
-    if state == State::Swap {
-        // The same settings as the app uses (ignored if the watchdog already runs).
-        // SAFETY: plain watchdog register writes.
-        unsafe {
-            core::ptr::write_volatile(WDT_CRV, WATCHDOG_S * 32_768 - 1);
-            core::ptr::write_volatile(WDT_CONFIG, 1);
-            core::ptr::write_volatile(WDT_TASKS_START, 1);
-        }
+    // The same settings as the app uses (ignored if the watchdog already runs).
+    // SAFETY: plain watchdog register writes.
+    unsafe {
+        core::ptr::write_volatile(WDT_CRV, WATCHDOG_S * 32_768 - 1);
+        core::ptr::write_volatile(WDT_CONFIG, 1);
+        core::ptr::write_volatile(WDT_TASKS_START, 1);
     }
     feed();
 

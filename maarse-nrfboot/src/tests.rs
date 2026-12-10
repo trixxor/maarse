@@ -384,3 +384,43 @@ fn only_images_for_slot_a_are_accepted() {
     assert!(!vectors_ok(0x2004_0000, map::APP + 0x200));
     assert!(!vectors_ok(0xFFFF_FFFF, 0xFFFF_FFFF));
 }
+
+#[test]
+fn the_boot_log_gives_up_after_eight_failed_starts_and_then_tries_again() {
+    fn word(f: &Flash, a: u32) -> u32 {
+        u32::from_le_bytes(f.data[a as usize..a as usize + 4].try_into().unwrap())
+    }
+    fn up(f: &mut Flash) {
+        if let Some(at) = up_address(|a| word(f, a)) {
+            f.write(at, &0u32.to_le_bytes()).unwrap();
+        }
+    }
+    let mut f = Flash::new();
+    // An app that comes up never counts, over more starts than the page holds.
+    for _ in 0..3000 {
+        assert!(!note_start(&mut f).unwrap());
+        up(&mut f);
+    }
+    // Eight failures in a row, then the drive, then new tries.
+    for _ in 0..3 {
+        for i in 0..BOOT_TRIES {
+            assert!(!note_start(&mut f).unwrap(), "start {i}");
+        }
+        assert!(note_start(&mut f).unwrap());
+    }
+    // Seven failures and one good start: the count begins again.
+    for _ in 0..BOOT_TRIES - 1 {
+        assert!(!note_start(&mut f).unwrap());
+    }
+    up(&mut f);
+    for _ in 0..BOOT_TRIES {
+        assert!(!note_start(&mut f).unwrap());
+    }
+    // Whatever an older firmware left in the page does not count as failures.
+    let mut f = Flash::new();
+    for b in &mut f.data[map::BOOT_LOG as usize..(map::BOOT_LOG + map::PAGE) as usize] {
+        *b = 0x5A;
+    }
+    assert!(!note_start(&mut f).unwrap());
+    assert!(up_address(|a| word(&f, a)).is_some());
+}

@@ -96,6 +96,7 @@ async fn temp_task(mpsl: &'static MultiprotocolServiceLayer<'static>) -> ! {
 async fn restart_task() {
     maarse_fw_common::bus::RESTART.wait().await;
     embassy_time::Timer::after_millis(500).await;
+    watchdog::app_up();
     cortex_m::peripheral::SCB::sys_reset();
 }
 
@@ -119,6 +120,7 @@ async fn main(spawner: Spawner) {
     // From here on a start-up that hangs ends in a restart.
     watchdog::start();
     spawner.spawn(watchdog::task().unwrap());
+    spawner.spawn(watchdog::up_task().unwrap());
     interrupt::SPI2.set_priority(Priority::P3);
     interrupt::USBD.set_priority(Priority::P3);
     interrupt::RNG.set_priority(Priority::P3);

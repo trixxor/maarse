@@ -232,6 +232,24 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_probe_goes_out_once_on_our_own_radio_only() {
+        let (mut n, net, radio, dir) = host("direct-probe");
+        let (tc, trunk) = channel();
+        n.links.insert(3, ("trunk COM7".into(), tc.into()));
+        // The target was last heard over the internet, through a repeater.
+        let dest = Address([7; 16]);
+        n.heard_via.insert(dest, (1, true, 1));
+        n.router.add_route(dest, maarse_core::packet::Path::from_slice(&[0x1234]).unwrap(), n.now_ms());
+        assert!(n.ext_command(1, maarse_core::companion::Command::TraceRoute { req: 4, dest, via: maarse_core::companion::TRACE_DIRECT }).is_none());
+        let sent: Vec<_> = radio.try_iter().filter_map(|p| Header::decode(&p).ok().map(|(h, _)| h)).collect();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].ptype == PacketType::Probe && sent[0].path.as_ref().is_some_and(|p| p.is_empty()));
+        assert_eq!((net.try_iter().count(), trunk.try_iter().count()), (0, 0));
+        assert!(n.router.has_route(&dest), "the known route stays");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn scans_travel_by_radio_only() {
         let (mut n, net, radio, dir) = host("radio-only");
         let (tc, trunk) = channel();

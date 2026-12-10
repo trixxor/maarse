@@ -68,6 +68,9 @@ pub mod wifi_state {
 }
 pub type FrameBuf = heapless::Vec<u8, { MAX_FRAME + 2 }>;
 
+/// `Command::TraceRoute::via`: probe the destination directly.
+pub const TRACE_DIRECT: u8 = 3;
+
 /// Commands from client to node.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[allow(clippy::large_enum_variant)] // text fields; frames are small and short-lived
@@ -144,7 +147,9 @@ pub enum Command {
     /// `via` (optional last byte, 0 when absent): 0 = the node's own choice,
     /// 1 = look for the route and send the probe over the radio only, 2 = over
     /// the internet links only. Only a host with both kinds of link can honour
-    /// it; other nodes ignore it.
+    /// 1 and 2; radios ignore them. 3 ([`TRACE_DIRECT`]) = one probe straight to
+    /// `dest`: no route is searched for or used and no node passes it on, so an
+    /// answer means `dest` is in direct radio reach. Radios and hosts honour it.
     TraceRoute { req: u16, dest: Address, via: u8 },
     /// 0x21: show direct neighbours. The reply is one or more `Neighbors`.
     GetNeighbors,

@@ -2378,6 +2378,19 @@ impl<const R: usize, const D: usize> Router<R, D> {
         out
     }
 
+    /// Sends one trace probe straight to `dest`, with an empty path whatever route is known: only
+    /// `dest` itself answers it, no node passes it on, and no route is searched for or changed.
+    pub fn send_trace_direct(&mut self, dest: Address, token: [u8; 16], now_ms: u64) -> Actions {
+        let mut out = Actions::new();
+        let token = Address(token);
+        if self.traces.is_full() {
+            self.traces.remove(0);
+        }
+        let _ = self.traces.push((dest, token, true));
+        self.emit_trace(dest, token, Path::new(), now_ms, &mut out);
+        out
+    }
+
     fn emit_trace(&mut self, dest: Address, token: Address, path: Path, now_ms: u64, out: &mut Actions) {
         self.stats.originated += 1;
         let header = Header::new(PacketType::Probe, dest).with_path(path);
@@ -4174,6 +4187,39 @@ mod tests {
         assert!(r1.neighbors.sorted().iter().any(|n| n.id == 3));
         assert!(a.neighbors.sorted().iter().any(|n| n.id == 2 && n.snr == 8));
         assert!(!a.neighbors.sorted().iter().any(|n| n.id == 3));
+    }
+
+    #[test]
+    fn a_direct_probe_ignores_the_known_route_and_is_never_passed_on() {
+        let mut a = node(1, Role::Client);
+        let mut r = node(2, Role::Repeater);
+        let mut b = node(3, Role::Client);
+        // A knows a way to B through R.
+        a.add_route(b.addr, Path::from_slice(&[2]).unwrap(), 0);
+        let probe = transmits(&a.send_trace_direct(b.addr, [9; 16], 0));
+        assert_eq!(probe.len(), 1, "one packet, no route search");
+        let header = Packet::decode(&probe[0]).unwrap().header;
+        assert_eq!(header.ptype, PacketType::Probe);
+        assert!(header.path.is_some_and(|p| p.is_empty()));
+        assert!(transmits(&r.on_receive(&probe[0], 5, 0)).is_empty(), "nobody passes it on");
+        let back = transmits(&b.on_receive(&probe[0], -4, 0));
+        assert_eq!(back.len(), 1);
+        assert!(transmits(&r.on_receive(&back[0], 5, 0)).is_empty(), "nor the answer");
+        let done = a.on_receive(&back[0], 7, 0);
+        let payload = done
+            .iter()
+            .find_map(|x| match x {
+                Action::Deliver { ptype: PacketType::Probe, dest, payload, .. } if *dest == b.addr => Some(payload.clone()),
+                _ => None,
+            })
+            .expect("trace reply");
+        let result = diag::parse_response(&payload).unwrap();
+        assert!(result.path.is_empty());
+        assert_eq!(&result.out[..], &[-4]);
+        assert_eq!(&result.back[..], &[7]);
+        // The route through R is untouched.
+        assert!(a.has_route(&b.addr));
+        assert_eq!(Packet::decode(&transmits(&a.send_trace(b.addr, [8; 16], 0))[0]).unwrap().header.path.unwrap().len(), 1);
     }
 
     #[test]

@@ -7212,11 +7212,12 @@ const SR = (() => {
 // ---------- antenna aiming, range walk and fox hunt (Settings > Experimental) ----------
 // <signal-tools>
 // The rules of the three tools, without the page: the same as SignalTools.kt in the Android app.
-// Only commands every radio already knows are used. A repeater or anchor is asked with a scan (heard in direct reach
-// only, never passed on); any other radio with a trace route, which needs a route first (one search of the network).
+// A repeater or anchor is asked with a scan (heard in direct reach
+// only, never passed on); any other radio with a direct probe (a trace route with no way in it: only that radio answers
+// it, nobody passes it on, and no route is searched for).
 // A scan goes out about every 10 s (the node refuses more), on a walk at most every 15 s and only after moving, so
 // that a repeater's budget of answers (30 saved up, one more every 15 s) is not used up. docs/user/signal-tools.md.
-const SIG = { EVERY_MS: 10500, WAIT_MS: 9000, SEARCH_MS: 45000, RETRY_MS: 5000, LIMIT_MS: 600000,
+const SIG = { EVERY_MS: 10500, WAIT_MS: 9000, RETRY_MS: 5000, LIMIT_MS: 600000, DIRECT: 3,
               WALK_EVERY_MS: 15000, WALK_MOVE_M: 30, WALK_LIMIT_MS: 7200000, SF: 9 };
 const sigClamp = v => Math.min(1, Math.max(0, v));
 // The weakest signal a spreading factor can still be read at (dB), as in maarse-core/src/router.rs (weak_snr_for_sf).
@@ -7241,9 +7242,9 @@ const sigDistance = m => m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1)
 // A live meter for one radio (antenna aiming and fox hunt). tick() says what to send, the on…() calls take what came
 // back. method: "scan" for a repeater or anchor, "trace" for any other radio.
 function sigMeter(kind, target, method, now) {
-  const s = { kind, target, method, phase: method === "trace" ? "search" : "run", startedAt: now, nextAt: now, asked: null,
+  const s = { kind, target, method, phase: "run", startedAt: now, nextAt: now, asked: null,
               reading: null, best: null, trend: "first", misses: 0, asks: 0, answers: 0, sf: SIG.SF, mute: false, refused: false, error: "" };
-  const live = () => s.phase === "run" || s.phase === "search";
+  const live = () => s.phase === "run";
   function take(down, up, rssi, at) {
     s.asked.done = true;
     s.answers++; s.misses = 0; s.mute = false;
@@ -7259,9 +7260,8 @@ function sigMeter(kind, target, method, now) {
     if (now - s.startedAt >= SIG.LIMIT_MS) { s.phase = "timeup"; return null; }
     const a = s.asked;
     if (a && !a.done) {
-      if (now - a.at < (s.phase === "search" ? SIG.SEARCH_MS : SIG.WAIT_MS)) return null;
+      if (now - a.at < SIG.WAIT_MS) return null;
       a.done = true;
-      if (s.phase === "search") { s.phase = "notfound"; return null; }
       if (s.method === "scan" && a.sent === undefined) s.mute = true;   // the node did not even say it asked
       else { s.misses++; s.trend = "none"; }
     }
@@ -7269,8 +7269,7 @@ function sigMeter(kind, target, method, now) {
     s.asked = { at: now, done: false };
     s.nextAt = now + SIG.EVERY_MS;
     s.asks++;
-    // The first trace asks a host to look for the way over the radio; after that the way it found is used.
-    return s.method === "scan" ? { type: "scan" } : { type: "trace", via: s.phase === "search" ? 1 : 0 };
+    return s.method === "scan" ? { type: "scan" } : { type: "trace", via: SIG.DIRECT };
   };
   s.onScanStarted = (sent, now, radio) => {
     if (radio?.sf) s.sf = radio.sf;
@@ -7283,9 +7282,8 @@ function sigMeter(kind, target, method, now) {
     take(snr, up, rssi || 0, now);
   };
   s.onTrace = (path, out, back, now) => {
-    if (!s.asked || !live()) return;
-    if (path.length || !out.length || !back.length) { s.asked.done = true; s.phase = "relayed"; return; }
-    s.phase = "run";
+    // A way through another radio says nothing about where this one is.
+    if (!s.asked || !live() || path.length || !out.length || !back.length) return;
     take(back[back.length - 1], out[out.length - 1], 0, now);
   };
   s.onError = text => { s.phase = "error"; s.error = text; if (s.asked) s.asked.done = true; };
@@ -7394,7 +7392,7 @@ function sigTick() {
     if (sig.walk.phase !== "run") sigStop();
   } else if (!document.hidden) {   // nothing is sent while nobody looks
     sigSend(sig.s.tick(now));
-    if (sig.s.phase !== "run" && sig.s.phase !== "search") sigStop();
+    if (sig.s.phase !== "run") sigStop();
   }
   sigPaintAll();
 }
@@ -7537,10 +7535,7 @@ const SIG_TREND = { warmer: "Warmer", colder: "Colder", same: "About the same", 
 function sigMeterView(kind) {
   const s = sig.s, box = el("div", { className: "sg-live" }), r = s.reading;
   box.append(el("div", { className: "sg-for" }, sigName(s.target)));
-  if (s.phase === "search") box.append(sigText("Searching for the radio. This can take half a minute.", "sg-head"));
-  else if (s.phase === "notfound") box.append(sigText("No answer", "sg-head"), sigText("The radio is not in reach, is switched off, or was not found. Go somewhere else and try again."));
-  else if (s.phase === "relayed") box.append(sigText("Not in direct reach", "sg-head"), sigText("It answers through another radio. Go closer and try again."));
-  else if (s.phase === "error") box.append(sigText("That did not work", "sg-head"), sigText(s.error));
+  if (s.phase === "error") box.append(sigText("That did not work", "sg-head"), sigText(s.error));
   else if (kind === "fox") {
     box.append(sigText(r ? SIG_TREND[s.trend] : s.misses ? "No answer" : "Listening…", "sg-head sg-" + s.trend));
     if (r && !s.misses && r.pct >= 90) box.append(sigText("Very close. Look around you.", "ok"));
@@ -7565,9 +7560,8 @@ function sigAimFoxPaint(kind) {
   if (!root) return;
   const s = sig.s && sig.s.kind === kind ? sig.s : null;
   const running = !!s && sig.active === kind;
-  const again = !!s && s.phase === "notfound" && Date.now() - s.startedAt < 60000;
   // Built again only when something shows differently: a button must not move away from under the finger.
-  const key = JSON.stringify([!!transport, wd.active, sig.problem, sig.target[kind], running, again,
+  const key = JSON.stringify([!!transport, wd.active, sig.problem, sig.target[kind], running,
     s ? [s.phase, s.reading, s.best, s.trend, s.misses, s.mute, s.refused, s.error] : sigChooserKey()]);
   if (sig.shown[kind] !== key) {
     sig.shown[kind] = key;
@@ -7580,10 +7574,7 @@ function sigAimFoxPaint(kind) {
       const bar = el("div", { className: "sg-actions" });
       if (running) bar.append(sigBig("Stop", () => { sigReset(); sigPaintAll(); }, "danger"));
       else {
-        const start = sigBig("Start again", () => sigStartMeter(kind));
-        // The node's own search for the way may still be running: it is not asked for again at once.
-        start.disabled = again;
-        bar.append(start, sigBig("Choose another", () => { sigReset(); sigPick(kind, ""); }, ""));
+        bar.append(sigBig("Start again", () => sigStartMeter(kind)), sigBig("Choose another", () => { sigReset(); sigPick(kind, ""); }, ""));
       }
       parts.push(bar, sigSoundSwitch(kind, kind === "aim" ? "Beep (faster means better)" : "Sound (faster means closer)"));
       parts.push(sigText(kind === "aim" ? "Turn a little, then wait for the next number. A new one comes about every 10 seconds."
@@ -7596,7 +7587,7 @@ function sigAimFoxPaint(kind) {
           ...(r.up === null ? [] : [" · ", el("span", { textContent: `It hears us ${r.up} dB` })]), r.rssi ? ` · ${r.rssi} dBm` : "") : sigText("No reading yet.", "muted"),
         sigText(`Asked ${s.asks} times, answered ${s.answers} times.`, "muted"),
         sigText(s.method === "scan" ? "Asks with a scan: heard by radios in direct reach only and never passed on."
-          : "Asks with a trace route. The first one searches the network once for the way to the radio.", "muted")));
+          : "Asks that radio directly: no other radio passes the question on.", "muted")));
     } else if (kind === "fox" && sig.target.fox) {
       parts.push(el("div", { className: "sg-for" }, sigName(sig.target.fox)), el("div", { className: "sg-actions" },
         sigBig("Start hunting", () => sigStartMeter("fox")), sigBig("Choose another", () => sigPick("fox", ""), "")));

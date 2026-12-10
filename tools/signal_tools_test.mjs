@@ -78,38 +78,33 @@ test("the meter stops after 10 minutes", () => {
   assert(scans >= 50 && scans <= 70, String(scans));
 });
 
-test("fox hunt searches once and then pings", () => {
+test("fox hunt probes the radio directly, once per reading", () => {
   const m = R.sigMeter("fox", rep, "trace", 0);
-  assert.deepEqual(m.tick(0), { type: "trace", via: 1 });
-  assert.equal(m.tick(30000), null, "nothing more while the search runs");
-  m.onTrace([], [-2], [-6], 31000);
-  assert.equal(m.phase, "run");
+  assert.deepEqual(m.tick(0), { type: "trace", via: 3 });
+  assert.equal(m.tick(5000), null);
+  m.onTrace([], [-2], [-6], 1000);
   assert.equal(m.reading.down, -6);
   assert.equal(m.reading.up, -2);
-  assert.deepEqual(m.tick(32000), { type: "trace", via: 0 });
-  m.onTrace([], [0], [2], 33000);
+  assert.deepEqual(m.tick(11000), { type: "trace", via: 3 });
+  m.onTrace([], [0], [2], 12000);
   assert.equal(m.trend, "warmer");
-  assert.deepEqual(m.tick(43000), { type: "trace", via: 0 });
-  m.onTrace([], [0], [-8], 44000);
+  assert.deepEqual(m.tick(22000), { type: "trace", via: 3 });
+  m.onTrace([], [0], [-8], 23000);
   assert.equal(m.trend, "colder");
 });
 
-test("an unanswered search is not repeated by itself", () => {
+test("out of reach: the hunt keeps probing until an answer comes", () => {
   const m = R.sigMeter("fox", rep, "trace", 0);
-  m.tick(0);
   let sent = 0;
-  for (let s = 1; s <= 600; s++) if (m.tick(s * 1000)) sent++;
-  assert.equal(sent, 0);
-  assert.equal(m.phase, "notfound");
-});
-
-test("an answer through another radio stops the hunt", () => {
-  const m = R.sigMeter("fox", rep, "trace", 0);
-  m.tick(0);
-  m.onTrace([7], [1, 2], [3, 4], 2000);
-  assert.equal(m.phase, "relayed");
-  assert.equal(m.tick(20000), null);
-  assert.equal(m.reading, null);
+  for (let s = 0; s <= 60; s++) if (m.tick(s * 1000)) sent++;
+  assert.equal(sent, 6);
+  assert.equal(m.phase, "run");
+  assert(m.misses >= 4);
+  m.onTrace([7], [1, 2], [3, 4], 61000);
+  assert.equal(m.reading, null, "an answer through another radio is not a reading");
+  m.onTrace([], [1], [3], 62000);
+  assert.equal(m.reading.down, 3);
+  assert.equal(m.misses, 0);
 });
 
 test("range walk dots, summary and file", () => {

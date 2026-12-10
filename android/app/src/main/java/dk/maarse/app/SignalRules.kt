@@ -8,15 +8,16 @@ import kotlin.math.roundToInt
  * The rules of antenna aiming, range walk and fox hunt: plain code, so it can be tested without a radio. The web
  * client has the same (the signal-tools block in maarse-client/index.html).
  *
- * Only commands every radio already knows are used. A repeater or anchor is asked with a scan (heard in direct reach
- * only, never passed on); any other radio with a trace route, which needs a route first (one search of the network).
+ * A repeater or anchor is asked with a scan (heard in direct reach only, never passed on); any other radio with a direct
+ * probe (a trace route with no way in it: only that radio answers it, nobody passes it on, and no route is searched for).
  * A scan goes out about every 10 s (the node refuses more), on a walk at most every 15 s and only after moving, so
  * that a repeater's budget of answers (30 saved up, one more every 15 s) is not used up. docs/user/signal-tools.md.
  */
 object SignalRules {
     const val EVERY_MS = 10_500L
     const val WAIT_MS = 9_000L
-    const val SEARCH_MS = 45_000L
+    /** `via` of a trace route that goes straight to the radio. */
+    const val DIRECT = 3
     const val RETRY_MS = 5_000L
     const val LIMIT_MS = 600_000L
     const val WALK_EVERY_MS = 15_000L
@@ -27,7 +28,7 @@ object SignalRules {
 
     enum class Kind { AIM, FOX }
     enum class Method { SCAN, TRACE }
-    enum class Phase { RUN, SEARCH, NOT_FOUND, RELAYED, TIME_UP, ERROR }
+    enum class Phase { RUN, TIME_UP, ERROR }
     enum class Trend(val words: String) { FIRST("First reading"), WARMER("Warmer"), COLDER("Colder"), SAME("About the same"), NONE("No answer") }
     enum class Dot(val wire: String) { GREEN("green"), YELLOW("yellow"), RED("red") }
 
@@ -83,7 +84,7 @@ object SignalRules {
 
     /** A live meter for one radio (antenna aiming and fox hunt). [tick] says what to send, the on…() calls take what came back. */
     class Meter(val kind: Kind, val target: String, val method: Method, val startedAt: Long) {
-        var phase = if (method == Method.TRACE) Phase.SEARCH else Phase.RUN; private set
+        var phase = Phase.RUN; private set
         var nextAt = startedAt; private set
         private var asked: Asked? = null
         var reading: Reading? = null; private set
@@ -97,7 +98,7 @@ object SignalRules {
         var refused = false; private set
         var error = ""; private set
 
-        val live get() = phase == Phase.RUN || phase == Phase.SEARCH
+        val live get() = phase == Phase.RUN
 
         private fun take(down: Int, up: Int?, rssi: Int, at: Long) {
             asked?.done = true
@@ -120,9 +121,8 @@ object SignalRules {
             if (now - startedAt >= LIMIT_MS) { phase = Phase.TIME_UP; return null }
             val a = asked
             if (a != null && !a.done) {
-                if (now - a.at < if (phase == Phase.SEARCH) SEARCH_MS else WAIT_MS) return null
+                if (now - a.at < WAIT_MS) return null
                 a.done = true
-                if (phase == Phase.SEARCH) { phase = Phase.NOT_FOUND; return null }
                 // The node did not even say it asked.
                 if (method == Method.SCAN && a.sent == null) mute = true else { misses++; trend = Trend.NONE }
             }
@@ -130,8 +130,7 @@ object SignalRules {
             asked = Asked(now)
             nextAt = now + EVERY_MS
             asks++
-            // The first trace asks a host to look for the way over the radio; after that the way it found is used.
-            return if (method == Method.SCAN) Send.Scan(null) else Send.Trace(if (phase == Phase.SEARCH) 1 else 0)
+            return if (method == Method.SCAN) Send.Scan(null) else Send.Trace(DIRECT)
         }
 
         fun onScanStarted(sent: Boolean, now: Long, radioSf: Int?) {
@@ -149,10 +148,8 @@ object SignalRules {
         }
 
         fun onTrace(path: List<Int>, out: List<Int>, back: List<Int>, now: Long) {
-            val a = asked ?: return
-            if (!live) return
-            if (path.isNotEmpty() || out.isEmpty() || back.isEmpty()) { a.done = true; phase = Phase.RELAYED; return }
-            phase = Phase.RUN
+            // A way through another radio says nothing about where this one is.
+            if (asked == null || !live || path.isNotEmpty() || out.isEmpty() || back.isEmpty()) return
             take(back.last(), out.last(), 0, now)
         }
 

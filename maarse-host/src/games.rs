@@ -24,23 +24,78 @@ pub fn set_word_list(lang: &str, text: &str) -> Result<usize, &'static str> {
     games::set_word_list(lang, text)
 }
 
+/// The word lists that ship with Må:rse (third-party data with its own licences, see
+/// `third-party/wordlists/LICENSES.md`): (language, gzip file).
+const SHIPPED_LISTS: [(&str, &[u8]); 2] = [
+    ("da", include_bytes!("../../third-party/wordlists/words/da.txt.gz")),
+    ("en", include_bytes!("../../third-party/wordlists/words/en.txt.gz")),
+];
+
+/// The text of a gzip file made by `gzip -n` (one member, no extra fields).
+fn gunzip(data: &[u8]) -> Option<String> {
+    if data.len() < 18 || data[0] != 0x1f || data[1] != 0x8b || data[2] != 8 {
+        return None;
+    }
+    let flags = data[3];
+    let mut at = 10;
+    if flags & 4 != 0 {
+        at += 2 + usize::from(*data.get(at)?) + usize::from(*data.get(at + 1)?) * 256;
+    }
+    for bit in [8, 16] {
+        if flags & bit != 0 {
+            at += data.get(at..)?.iter().position(|&b| b == 0)? + 1;
+        }
+    }
+    if flags & 2 != 0 {
+        at += 2;
+    }
+    let raw = miniz_oxide::inflate::decompress_to_vec(data.get(at..data.len() - 8)?).ok()?;
+    String::from_utf8(raw).ok()
+}
+
+/// Loads a gzipped word list (the Android app passes the file from its assets; it is
+/// unpacked here, by the same code as the lists inside the host, so both give the same
+/// list and fingerprint). Returns the number of words used.
+pub fn set_word_list_gz(lang: &str, gz: &[u8]) -> Result<usize, &'static str> {
+    games::set_word_list(lang, &gunzip(gz).ok_or("Not a gzip word list")?)
+}
+
+/// The shipped list of a language (`da`, `en`), unpacked.
+pub fn shipped_word_list(lang: &str) -> Option<String> {
+    gunzip(SHIPPED_LISTS.iter().find(|(l, _)| *l == lang)?.1)
+}
+
 /// Word lists for the word game: `<data>/words/<language>.txt` (`da.txt`,
-/// `en.txt`), one word per line. Read again when a file changes.
+/// `en.txt`), one word per line. Read again when a file changes. A language
+/// without such a file uses the list that ships with the program; a file the
+/// user places there wins.
 fn load_word_lists(data_dir: &Path) {
-    static SEEN: Mutex<Vec<(String, std::time::SystemTime)>> = Mutex::new(Vec::new());
-    let Ok(entries) = std::fs::read_dir(data_dir.join("words")) else { return };
+    // (language, modified time of the user's file; None = the shipped list is loaded)
+    static SEEN: Mutex<Vec<(String, Option<std::time::SystemTime>)>> = Mutex::new(Vec::new());
     let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    for e in entries.flatten() {
+    let mut own: Vec<String> = Vec::new();
+    for e in std::fs::read_dir(data_dir.join("words")).into_iter().flatten().flatten() {
         let path = e.path();
         let (Some(lang), Some("txt")) = (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|s| s.to_str())) else { continue };
         let Some(modified) = e.metadata().ok().and_then(|m| m.modified().ok()) else { continue };
-        if seen.iter().any(|(l, t)| l == lang && *t == modified) {
+        own.push(lang.to_string());
+        if seen.iter().any(|(l, t)| l == lang && *t == Some(modified)) {
             continue;
         }
         if let Ok(text) = std::fs::read_to_string(&path) {
             let _ = games::set_word_list(lang, &text);
             seen.retain(|(l, _)| l != lang);
-            seen.push((lang.to_string(), modified));
+            seen.push((lang.to_string(), Some(modified)));
+        }
+    }
+    for (lang, _) in SHIPPED_LISTS {
+        if own.iter().any(|l| l == lang) || seen.iter().any(|(l, t)| l == lang && t.is_none()) {
+            continue;
+        }
+        if let Some(text) = shipped_word_list(lang) {
+            let _ = games::set_word_list(lang, &text);
+            seen.retain(|(l, _)| l != lang);
+            seen.push((lang.to_string(), None));
         }
     }
 }
@@ -78,6 +133,48 @@ pub(crate) fn api(data_dir: &Path, body: &[u8]) -> (&'static str, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn shipped_lists_are_the_licensed_files() {
+        // The SHA-256 values are the ones in third-party/wordlists/README.md.
+        let da = shipped_word_list("da").unwrap();
+        let en = shipped_word_list("en").unwrap();
+        assert_eq!(hex(&Sha256::digest(da.as_bytes())), "33a1ceb0227d1c746be313659e5ff76954987a311198784f750c835538c9fedd");
+        assert_eq!(hex(&Sha256::digest(en.as_bytes())), "834d372e73f845338c2c6ef59dabfcaf476db7bf7838a05a8b21250b48eb445a");
+        assert_eq!(da.lines().count(), 476_877);
+        assert_eq!(en.lines().count(), 76_637);
+    }
+
+    #[test]
+    fn host_and_app_paths_give_the_same_fingerprint() {
+        // Host: unpacked text; Android: the asset's gzip bytes through JNI (set_word_list_gz).
+        for (lang, gz) in SHIPPED_LISTS {
+            let via_text = games::set_word_list(lang, &shipped_word_list(lang).unwrap()).unwrap();
+            let fp_text = games::word_list_fingerprint(lang).unwrap();
+            let via_gz = set_word_list_gz(lang, gz).unwrap();
+            assert_eq!(via_text, via_gz);
+            assert_eq!(fp_text, games::word_list_fingerprint(lang).unwrap());
+        }
+        assert!(games::word_languages().iter().any(|(k, _)| k == "da"));
+        // One test, because the lists are process-wide: the shipped list is used unless the user has a file.
+        let dir = std::env::temp_dir().join(format!("maarse-words-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        load_word_lists(&dir);
+        let shipped = games::word_list_fingerprint("en").unwrap();
+        std::fs::create_dir_all(dir.join("words")).unwrap();
+        std::fs::write(dir.join("words/en.txt"), "CAT\nDOG\nHOUSE\n").unwrap();
+        load_word_lists(&dir);
+        assert_ne!(games::word_list_fingerprint("en").unwrap(), shipped);
+        std::fs::remove_file(dir.join("words/en.txt")).unwrap();
+        load_word_lists(&dir);
+        assert_eq!(games::word_list_fingerprint("en").unwrap(), shipped);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn games_are_saved_per_node() {

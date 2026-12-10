@@ -22,7 +22,7 @@ mod words;
 #[cfg(test)]
 mod tests;
 
-pub use words::{languages as word_languages, set_word_list};
+pub use words::{languages as word_languages, set_word_list, word_list_fingerprint};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

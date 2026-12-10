@@ -104,6 +104,20 @@ pub extern "system" fn Java_dk_maarse_app_Games_nativeWordList<'a>(
     maarse_host::set_word_list(&lang, &text).map(|n| n as i32).unwrap_or(-1)
 }
 
+/// `Games.nativeWordListGz(String lang, byte[] gzip)`: the same for a gzipped list (the lists
+/// that ship in the app's assets); unpacked by the same code the host uses for its own copy.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeWordListGz<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    lang: JString<'a>,
+    data: jni::objects::JByteArray<'a>,
+) -> jni::sys::jint {
+    let Ok(lang) = env.get_string(&lang).map(String::from) else { return -1 };
+    let Ok(bytes) = env.convert_byte_array(&data) else { return -1 };
+    maarse_host::set_word_list_gz(&lang, &bytes).map(|n| n as i32).unwrap_or(-1)
+}
+
 #[cfg(target_os = "android")]
 mod log {
     use std::ffi::CString;

@@ -158,6 +158,12 @@ pub fn set_word_list(lang: &str, text: &str) -> Result<usize, &'static str> {
     Ok(n)
 }
 
+/// The fingerprint of the list now loaded for a language (what travels in a challenge).
+pub fn word_list_fingerprint(lang: &str) -> Option<[u8; 4]> {
+    let l = langs().iter().find(|l| l.key == lang)?;
+    list_for(l).map(|x| x.fp)
+}
+
 fn list_for(l: &Lang) -> Option<Arc<List>> {
     let all = LISTS.read().unwrap_or_else(|e| e.into_inner());
     if let Some((_, x)) = all.iter().find(|(k, _)| *k == l.key) {

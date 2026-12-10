@@ -52,6 +52,7 @@ Then connect with the web client via **USB / serial** (needs Chrome or Edge) or 
 | Ping test (repeated trace routes with loss, round trip, hops, SNR, optional positions, CSV) | yes (Diagnostics) | yes | yes (Experimental > Ping test) |
 | Network crawl (who hears whom: remote neighbour lists of the repeaters you administer, one by one, with uneven and one-way links flagged, CSV) | yes (Diagnostics) | yes | yes (Experimental > Network crawl) |
 | DHT check (do the DHT contacts answer, can other hosts find this host's records, do they agree, does a lookup work) | yes (Diagnostics) | yes | yes (Experimental > DHT check) |
+| Antenna aiming, range walk, fox hunt (working copy, not released; [user page](user/signal-tools.md)) | yes (Experimental) | yes | yes |
 | Position (opt-in, rounded) and telemetry in announces | yes | yes, stored in flash | yes, stored in flash |
 | MQTT bridge with Home Assistant discovery | yes (`--mqtt`) | – | – |
 | APRS gateway (APRS-IS and a KISS TNC; for licensed amateurs) | yes (`--aprs-*`; settings under Connections; Android host settings) | – | – |
@@ -756,7 +757,7 @@ Status keys 103-117 in `docs/protocol-spec.md`. Verified: unit tests for the NME
 
 ## Experimental (Android, 2026-11-25)
 
-Settings › **Experimental** (beta) holds tools that only read from the radio:
+Settings › **Experimental** (beta) holds the tools below. Apart from the three signal tools, they only read from the radio:
 
 - **Spectrum and waterfall**: the radio measures the signal strength on 64 frequencies (EU 863-870 MHz in steps of 110 kHz; the tag's radio part is built for 863-928 MHz, so there is no 433 MHz band: a test on the tag showed a higher, flat noise floor there and nothing could be verified) and the app draws the latest sweep as a line and the last minutes as a waterfall that slides down smoothly. **Live** repeats sweeps (about 5-8 a second on the SX1262, an estimate that is not measured on hardware) and stops by itself after 2 minutes and when you leave the page; **Sweep once** does one. While it sweeps, the radio does not receive messages. Needs the new firmware. Commands `0x3d`/`0xBF`, see the protocol specification.
 - **GPS**: sky view with every satellite (in use filled), signal per satellite, height, speed, accuracy (HDOP), position and time from the satellites. Needs the new firmware on a board with a GPS module (RAK WisMesh Tag); the GPS is only on while position sharing is on. Satellites that are used are matched by number only, so with several systems a number can be marked used for the wrong one.
@@ -767,6 +768,23 @@ Settings › **Experimental** (beta) holds tools that only read from the radio:
 History (battery, temperature, neighbour signals, war driving points) is kept for 7 days in the app's own files on the phone, one value a minute while the app runs and a radio answers; it can be switched off under Experimental. The PC web client has the Spectrum and Recordings pages (below) and a Battery tab without history; GPS, signal per neighbour, battery history and the war driving dots on the map are not in the web client yet (war driving trips and upload are, see below). Not tested on hardware.
 
 **Spectrum recordings** (web client and Android app, Settings › Experimental › Spectrum › Record; in the app the saved scans are under Experimental › Recordings): choose 1, 2, 5 or 10 minutes and press Record. The radio sweeps the whole time, so it hears no messages meanwhile. The result is a small file (a few hundred bytes for 5 minutes) saved in the browser under Recordings, with the player: a picture of the band over time, the spectrum at the chosen moment, what stands out (constant carriers, regular bursts, rising noise, pulses) in plain words, and statistics. **Save file** and **Open a file…** move a recording between devices. The file format is in the protocol specification (`MSR2`; files of the first format are still read). The frequencies shown come from the file, so a recording stays readable on any device. **Record on a radio** (web client: Settings › Experimental › Record on a radio; app: Experimental › Recordings): choose the radio connected to this computer or phone, or a repeater you are an administrator of, and a duration (1, 2, 5 or 10 minutes). The radio records on its own, 10 sweeps a second, and hears and sends nothing until it is done (a repeater is out of the network for that time), then sends the finished file (a few hundred bytes) back: over USB or Bluetooth at once, from a repeater over LoRa in a minute or two. The file lands under Recordings. The file has 1 s cells (4 bit each, range coded), so 5 minutes of real, busy band is about 600 bytes. Status 2026-11-26: the format and all three writers and readers are tested against each other (Rust, JavaScript and Kotlin give the same bytes); a recording on a Heltec V4 was made over USB and, through maarse-host and a XIAO as modem, over LoRa (60 s, the file came back and played); the Android screens on a phone and the XIAO nRF52840 firmware (it compiles) have not been tried on hardware. The ESP32 takes the memory for a recording from its file buffers, because its stack is what is left of its RAM.
+
+## Antenna aiming, range walk, fox hunt (working copy, not released)
+
+Web client and Android app, Settings › Experimental (Advanced settings view). No firmware change: they use what radios already do. For users: [signal tools](user/signal-tools.md). The rules are in `maarse-client/index.html` (between `<signal-tools>` markers) and `SignalRules.kt`.
+
+| Tool | Method | How often | Stops |
+|---|---|---|---|
+| Antenna aiming | Scan (`0x48`); the answer gives SNR both ways and RSSI. Repeaters, relays and anchors only. | every 10.5 s | after 10 min, on leaving the page |
+| Range walk | Scan under a passing name, so the walk does not announce who is walking. | at most every 15 s and after 30 m | after 2 h, on leaving the page |
+| Fox hunt, repeater | Scan, as antenna aiming. | every 10.5 s | after 10 min, on leaving the page |
+| Fox hunt, other radio | Trace route (`0x20`). The first one forgets a known way where the node supports it (`via`, hosts only) and may search the network once; an unanswered search is not repeated by itself. | every 10.5 s | after 10 min, on leaving the page, or when the answer comes through another radio |
+
+The meter is the weaker of the two directions, from the SF9 decoding limit upwards. A walk dot is green when both directions are at least 5 dB above that limit, yellow when weaker or when the repeater was only heard answering someone else, red when the scan was sent and not answered within 9 s. A scan the node refuses (it asked less than 10 s ago) makes no dot.
+
+Known limits: the radio firmware ignores `via`, so with a radio as the node fox hunt cannot force a direct search while a way through another radio is known (a probe with a hop limit of zero would need new firmware); a trace answer carries no RSSI.
+
+Verified 2026-12-10: `tools/signal_tools_test.mjs`, `SignalRulesTest`, and `tools/signal_tools_browser_test.mjs` (web client against a pretend radio). **Not tried on any radio or phone.**
 
 ## War driving: web client and map (since 0.9.15)
 

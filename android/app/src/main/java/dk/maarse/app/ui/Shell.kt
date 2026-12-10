@@ -55,7 +55,7 @@ enum class Tab(val title: String) { CHATS("Chats"), MAP("Map"), CONTACTS("Nodes"
 enum class MePage(val title: String) {
     ACCOUNT("Account and devices"), MESHCORE("MeshCore setup"), NODE("Name and position"), RADIO("Role and regions"), APP("Notifications and sounds"), ATAK("ATAK"),
     HOST("Internet and sharing"), FIRMWARE("Firmware"), WARDRIVING("War driving"), WAR_FOUND("Found on this trip"),
-    EXPERIMENTAL("Experimental"), X_SPECTRUM("Spectrum"), X_RECORDINGS("Recordings"), X_GPS("GPS"), X_NEIGHBOURS("Signal per neighbour"), X_POWER("Battery and temperature"), X_PING("Ping test"), X_CRAWL("Network crawl"), X_DHT("DHT check"),
+    EXPERIMENTAL("Experimental"), X_SPECTRUM("Spectrum"), X_RECORDINGS("Recordings"), X_GPS("GPS"), X_NEIGHBOURS("Signal per neighbour"), X_POWER("Battery and temperature"), X_PING("Ping test"), X_CRAWL("Network crawl"), X_DHT("DHT check"), X_AIM("Antenna aiming"), X_WALK("Range walk"), X_FOX("Fox hunt"),
     TRAFFIC("Traffic and debugging"),
     BATCH("Change several repeaters"),
     SHARE_PAGES("Your pages"),

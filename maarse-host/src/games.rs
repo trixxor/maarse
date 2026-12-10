@@ -18,6 +18,27 @@ fn error(status: &'static str, text: &str) -> (&'static str, String) {
     (status, serde_json::json!({ "ok": false, "error": text, "send": [] }).to_string())
 }
 
+/// Word lists for the word game: `<data>/words/<language>.txt` (`da.txt`,
+/// `en.txt`), one word per line. Read again when a file changes.
+fn load_word_lists(data_dir: &Path) {
+    static SEEN: Mutex<Vec<(String, std::time::SystemTime)>> = Mutex::new(Vec::new());
+    let Ok(entries) = std::fs::read_dir(data_dir.join("words")) else { return };
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    for e in entries.flatten() {
+        let path = e.path();
+        let (Some(lang), Some("txt")) = (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|s| s.to_str())) else { continue };
+        let Some(modified) = e.metadata().ok().and_then(|m| m.modified().ok()) else { continue };
+        if seen.iter().any(|(l, t)| l == lang && *t == modified) {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let _ = games::set_word_list(lang, &text);
+            seen.retain(|(l, _)| l != lang);
+            seen.push((lang.to_string(), modified));
+        }
+    }
+}
+
 /// `POST /api/games`: the request of `games::handle` plus `me`, the address
 /// of the node whose games these are.
 pub(crate) fn api(data_dir: &Path, body: &[u8]) -> (&'static str, String) {
@@ -29,6 +50,7 @@ pub(crate) fn api(data_dir: &Path, body: &[u8]) -> (&'static str, String) {
         return error("400 Bad Request", "Connect to your node first");
     }
     let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    load_word_lists(data_dir);
     let dir = data_dir.join("games");
     let path = dir.join(format!("{}.json", me.to_ascii_lowercase()));
     let store = match std::fs::read_to_string(&path) {

@@ -809,7 +809,6 @@ name = "maarse-core"
 version = "0.1.0"
 dependencies = [
  "heapless",
- "miniz_oxide 0.8.9",
  "sha2",
 ]
 

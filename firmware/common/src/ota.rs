@@ -38,7 +38,7 @@ pub trait OtaPort: Staging {
     fn confirm(&mut self, _keep: bool) -> bool {
         false
     }
-    /// Two buffers of `fastota::BUFFER` bytes for fast updates, asked for
+    /// Two buffers of `fastota::WIRE` bytes for fast updates, asked for
     /// once and then kept. `None`: no memory, or the board has no fast update.
     fn fast_buffers(&mut self) -> Option<[Buf; 2]> {
         None

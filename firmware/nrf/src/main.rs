@@ -262,11 +262,15 @@ async fn main(spawner: Spawner) {
     };
     // ----- LoRa -----
     let mut spi_cfg = spim::Config::default();
-    spi_cfg.frequency = spim::Frequency::M1;
-    // Lab build: the SX1262 takes up to 16 MHz; 8 MHz is the fastest the nRF SPIM2 does.
-    #[cfg(all(feature = "gfsk-lab", not(feature = "gfsk-lab-slowspi")))]
+    // The SX1262 takes up to 16 MHz; 8 MHz is the fastest the nRF SPIM2 does. At 1 MHz a full packet took
+    // 2.8 ms to hand over, a fifth of its time on the air in a fast update.
+    #[cfg(not(feature = "gfsk-lab-slowspi"))]
     {
         spi_cfg.frequency = spim::Frequency::M8;
+    }
+    #[cfg(feature = "gfsk-lab-slowspi")]
+    {
+        spi_cfg.frequency = spim::Frequency::M1;
     }
     let spim = Spim::new(p.SPI2, Irqs, sck, miso, mosi, spi_cfg);
     let spi = ExclusiveDevice::new(spim, cs, Delay).unwrap();

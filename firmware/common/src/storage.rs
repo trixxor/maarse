@@ -493,6 +493,19 @@ impl<F: NorFlash> maarse_crypto::ota::Staging for FlashSettings<F> {
         let a = o.staging + offset;
         self.flash.erase(a, a + PAGE).map_err(|_| ())
     }
+    /// ESP32 only (feature `block-erase`): its flash erases 64 KB in a
+    /// fraction of the time of sixteen sectors. The nRF52 has pages only.
+    #[cfg(feature = "block-erase")]
+    fn erase_blocks(&mut self, offset: u32, blocks: u32) -> Result<u32, ()> {
+        const LARGE: u32 = 0x10000;
+        let o = self.ota.as_ref().ok_or(())?;
+        let a = o.staging + offset;
+        if a % LARGE != 0 || blocks < LARGE / PAGE || offset + LARGE > o.capacity {
+            return self.erase_block(offset).map(|_| 1);
+        }
+        self.flash.erase(a, a + LARGE).map_err(|_| ())?;
+        Ok(LARGE / PAGE)
+    }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), ()> {
         let o = self.ota.as_ref().ok_or(())?;
         if offset + data.len() as u32 > o.capacity {

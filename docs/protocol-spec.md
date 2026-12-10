@@ -1890,7 +1890,7 @@ client queue is full, as before.
 | 0x95 | Regions | strict (1) \| names (text) |
 | 0x96 | FileLimit | dest (16) \| max_bytes (u32) \| flags (1: bit 0 via LoRa/unknown, bit 1 mailbox) \| est_airtime_s (u32) |
 | 0x9a | OtaState | req (2) \| state (1) \| next (u32) \| size (u32) \| version (u32) \| current (u32) \| text |
-| 0x9b | OtaInfo | board (u16 LE, `maarse_crypto::ota::board`); sent after `OtaState` as the answer to `OtaStatus` by firmware that can be updated, so a host picks the matching image. Older firmware never sends it (the host then says "update once over USB"). A frame of its own because `OtaState` ends in free text. |
+| 0x9b | OtaInfo | board (u16 LE, `maarse_crypto::ota::board`); sent after `OtaState` as the answer to `OtaStatus` by firmware that can be updated, so a host picks the matching image. An administrator's `OtaStatus` via `Remote` gets both too, as two replies (`RemoteReply` with `OtaState`, whose `current` is the running version, and with `OtaInfo`; they may arrive in either order or one may be lost). Older firmware never sends it (the host then says "update once over USB"). A frame of its own because `OtaState` ends in free text. |
 | 0xc5 | FastOta | req (2) \| state (1) \| block (2) \| blocks (2) \| want (2) \| have (2) \| sent (4) \| again (4) \| text | the sending radio: state `FAST_SENDING`, `FAST_DONE` or `ERROR`; `block` = what the target wants next; `want` = block needed from the host (0xFFFF: none), from byte `have`; repeated every second while the host is quiet |
 | 0xa0 | TraceResult | req (2) \| dest (16) \| k (1) \| k × PathId (u16 LE) \| m (1) \| m × SNR out (i8) \| SNR back (rest) |
 | 0xa1 | Neighbors | part (1) \| last (1) \| n × neighbour (15) |
@@ -2170,13 +2170,13 @@ host (the *sender*) to the node being updated (the *target*). The image is
 trusted only through the signed manifest (section 6.7), as for every update.
 
 Radio: 869.525 MHz, Gaussian BT 0.5, 64 bit preamble, sync word `6A D3 1C E5`,
-variable length, CRC 2 bytes, whitening, PA ramp 40 us. Profile 0: 200 kbit/s,
-deviation 20 kHz; profile 1: 150 kbit/s, deviation 37.5 kHz; receiver bandwidth
-234.3 kHz. All transmissions count towards the 10 % duty cycle of the band; the
+variable length, CRC 2 bytes, whitening, PA ramp 40 us. Profile 0 (default): 100 kbit/s,
+deviation 25 kHz, receiver bandwidth 187.2 kHz; profile 1: 200 kbit/s,
+deviation 20 kHz, receiver bandwidth 234.3 kHz. All transmissions count towards the 10 % duty cycle of the band; the
 sender refuses a session that does not fit in what is left of the hour.
 
-Blocks: 8 KB of the image, each as raw deflate (RFC 1951), for ESP32 targets;
-4 KB uncompressed for nRF52840 targets. A block on the air is cut into
+Blocks: 4 KB of the image, sent as it is with its CRC-32 (IEEE, little-endian)
+behind it; the target asks again for a block whose CRC is wrong. A block is cut into
 fragments of 244 bytes. Frames (integers little-endian):
 
 | frame | layout |
@@ -2185,14 +2185,14 @@ fragments of 244 bytes. Frames (integers little-endian):
 | poll | 2 \| session (2) |
 | status | 3 \| session (2) \| block wanted (2) \| missing fragments (16, one bit each) |
 
-The sender polls, sends the missing fragments of the wanted block back to back
-and polls again. The target writes a complete block to flash before it answers.
+The sender polls, sends the missing fragments of the wanted block back to back,
+waits 2 ms and polls again. The target writes a complete block to flash before it answers.
 Status with block = block count means everything has arrived.
 
 Sequence: `FastOtaStart` to the target (it checks the manifest, erases the
 staging area, answers `FAST_READY` and switches radio 0.3 s later, 8 s after a
 remote command), then `FastOtaSend` to the sender. Both return to LoRa after
-10 s without a valid frame, after 3 minutes, on an error, and when done. The
+10 s without a valid frame, after 5 minutes, on an error, and when done. The
 target keeps what it has written: a new `FastOtaStart` with the same manifest
 continues from there.
 

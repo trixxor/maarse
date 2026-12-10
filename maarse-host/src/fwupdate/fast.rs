@@ -8,6 +8,38 @@ use maarse_core::Address;
 use maarse_core::companion::{FAST_NONE, OTA_APPLY};
 use maarse_core::fastota;
 
+const STOPPED: &str = "Stopped. The node keeps what it has and can continue later.";
+const SENDER_TOO_OLD: &str = "The sending radio does not answer. Its firmware may be too old for the fast update.";
+
+/// A short code for why a fast update failed, so the apps can say it in their
+/// own words (empty: show the text as it is).
+pub(super) fn reason(text: &str) -> &'static str {
+    let has = |s: &str| text.contains(s);
+    if has("not an administrator") {
+        "not_admin"
+    } else if has("airtime") {
+        "budget"
+    } else if has("different board") || has("cannot be updated over the air") {
+        "board"
+    } else if has("too old for the fast update") {
+        "sender_old"
+    } else if has("not newer") {
+        "up_to_date"
+    } else if has("went back") {
+        "went_back"
+    } else if text.starts_with("Stopped") {
+        "stopped"
+    } else if has("sending radio") {
+        "sender"
+    } else if has("with the new firmware") {
+        "no_report"
+    } else if has("does not answer") || has("Nothing heard") {
+        "no_answer"
+    } else {
+        ""
+    }
+}
+
 /// Data bytes per `FastOtaBlock`.
 const PART: usize = 240;
 /// Attempts before giving up; each one continues where the last one stopped.
@@ -43,7 +75,9 @@ fn listeners() -> MutexGuard<'static, Vec<(From, Sender<Event>)>> {
 }
 
 pub(super) fn deliver(from: From, ev: &Event) {
-    if matches!(ev, Event::OtaState { .. } | Event::FastOta { .. }) {
+    // A node on the mesh answers a refused command ("not an administrator") with an error.
+    let refused = matches!(from, From::Node(_)) && matches!(ev, Event::Error { .. });
+    if refused || matches!(ev, Event::OtaState { .. } | Event::FastOta { .. }) {
         listeners().retain(|(f, tx)| *f != from || tx.send(ev.clone()).is_ok());
     }
 }
@@ -76,14 +110,9 @@ impl Endpoint {
     }
 }
 
-/// The image cut and packed the way the target's board takes it.
-pub(super) fn pack(board: u16, image: &[u8]) -> Vec<Vec<u8>> {
-    let esp = matches!(board, ota::board::HELTEC_V4 | ota::board::XIAO_ESP32S3);
-    if esp {
-        image.chunks(fastota::ESP_BLOCK).map(|c| miniz_oxide::deflate::compress_to_vec(c, 10)).collect()
-    } else {
-        image.chunks(fastota::NRF_BLOCK).map(<[u8]>::to_vec).collect()
-    }
+/// The image cut into the blocks that are sent, each with its check behind it.
+pub(super) fn pack(image: &[u8]) -> Vec<Vec<u8>> {
+    image.chunks(fastota::BLOCK).map(|c| [c, &fastota::check_bytes(c)].concat()).collect()
 }
 
 #[derive(Clone, Copy)]
@@ -103,8 +132,14 @@ fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Resu
     target.command(Command::FastOtaStart { req: session, session, profile, dbm, flags: OTA_APPLY, manifest: text(manifest) })?;
     let until = Instant::now() + READY_WAIT;
     loop {
+        if STOP.load(Ordering::Relaxed) {
+            return Err(STOPPED.into());
+        }
         let left = until.checked_duration_since(Instant::now()).ok_or("The radio to be updated does not answer.")?;
-        let Ok(ev) = target.rx.recv_timeout(left) else { continue };
+        let Ok(ev) = target.rx.recv_timeout(left.min(Duration::from_millis(500))) else { continue };
+        if let Event::Error { text, .. } = &ev {
+            return Err(String::from_utf8_lossy(text).into_owned());
+        }
         if let Event::OtaState { req, state, next, text, .. } = ev {
             match state {
                 ota_state::FAST_READY if req == session => return Ok(next as u16),
@@ -119,15 +154,22 @@ fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Resu
 fn feed(sender: &Endpoint, session: u16, blocks: &[Vec<u8>], progress: &dyn Fn(u16)) -> Result<(u32, u32), String> {
     // The block and offset sent last, and when.
     let mut last: Option<(u16, u16, Instant)> = None;
+    // Only reports of this session count as a sign of life: the radio also answers
+    // the status questions of an open firmware page.
+    let mut heard = Instant::now();
+    let mut started = false;
     loop {
         if STOP.load(Ordering::Relaxed) {
-            return Err("Stopped. The node keeps what it has and can continue later.".into());
+            return Err(STOPPED.into());
         }
-        let ev = sender.rx.recv_timeout(SENDER_SILENT).map_err(|_| "The sending radio does not answer.".to_string())?;
-        let Event::FastOta { req, state, block, want, have, sent, again, text: msg, .. } = ev else { continue };
+        let silent = || if started { "The sending radio does not answer.".to_string() } else { SENDER_TOO_OLD.to_string() };
+        let left = SENDER_SILENT.checked_sub(heard.elapsed()).ok_or_else(silent)?;
+        let ev = sender.rx.recv_timeout(left.min(Duration::from_millis(500)));
+        let Ok(Event::FastOta { req, state, block, want, have, sent, again, text: msg, .. }) = ev else { continue };
         if req != session {
             continue;
         }
+        (heard, started) = (Instant::now(), true);
         match state {
             ota_state::FAST_DONE => return Ok((sent, again)),
             ota_state::FAST_SENDING => {}
@@ -160,7 +202,9 @@ pub(super) fn transfer(target: &Endpoint, sender: &Endpoint, manifest: &[u8], bl
         }
         let session = session_id();
         progress(0, "Preparing the radio to be updated");
+        let asked = Instant::now();
         let first = ready(target, session, radio, manifest)?;
+        eprintln!("[fw] fast: ready after {:.1} s (checked and erased)", asked.elapsed().as_secs_f32());
         let wire: usize = blocks.iter().skip(first as usize).map(Vec::len).sum();
         while sender.rx.try_recv().is_ok() {}
         sender.command(Command::FastOtaSend {
@@ -277,12 +321,14 @@ pub fn start_fast(sender: u32, target: Target, source: &str, profile: u8, dbm: i
     let manifest = img.manifest_bytes;
     STOP.store(false, Ordering::Relaxed);
     GO_BACK.store(false, Ordering::Relaxed);
-    store().job = Some(Job { id: job_id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version, text: "Starting".into(), started: now(), trial_left: 0 });
+    let node = if local_name.is_none() { name.clone() } else { String::new() };
+    store().job = Some(Job { fast: true, node, id: job_id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version, text: "Starting".into(), started: now(), trial_left: 0 });
     std::thread::Builder::new()
         .name("firmware-fast".into())
         .spawn(move || {
-            let blocks = pack(board, &image);
-            let unit = image.len().div_ceil(blocks.len().max(1));
+            let pressed = Instant::now();
+            let blocks = pack(&image);
+            let unit = fastota::BLOCK;
             let progress = |block: u16, what: &str| {
                 set_job(|j| {
                     j.sent = (block as usize * unit).min(j.total as usize) as u32;
@@ -298,7 +344,10 @@ pub fn start_fast(sender: u32, target: Target, source: &str, profile: u8, dbm: i
                     Some(n) => await_restart(n, version),
                     None => await_remote(&receiving, version),
                 };
-                done.map(|t| format!("{t} Sent in {secs:.0} s."))
+                done.map(|t| {
+                    eprintln!("[fw] fast: on the air {secs:.1} s, {:.1} s from start to the new firmware kept", pressed.elapsed().as_secs_f32());
+                    format!("{t} Sent in {secs:.0} s.")
+                })
             });
             if let Err(e) = &mut result
                 && e.is_empty()

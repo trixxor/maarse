@@ -23,7 +23,7 @@ use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use alloc::vec::Vec;
 use embedded_storage::nor_flash::NorFlash;
-use maarse_core::fastota::BUFFER;
+use maarse_core::fastota::WIRE;
 use esp_bootloader_esp_idf::partitions::{self, AppPartitionSubType, PARTITION_TABLE_MAX_LEN};
 use esp_storage::FlashStorage;
 use maarse_crypto::ota::{Manifest, board};
@@ -85,15 +85,15 @@ const HEAP_KEEP: usize = 8 * 1024;
 
 /// From the heap, and kept: static buffers would come out of the stack.
 fn buffers() -> Option<[&'static mut [u8]; 2]> {
-    if esp_alloc::HEAP.free() < 2 * BUFFER + HEAP_KEEP {
+    if esp_alloc::HEAP.free() < 2 * WIRE + HEAP_KEEP {
         return None;
     }
     let mut a = Vec::new();
     let mut b = Vec::new();
-    a.try_reserve_exact(BUFFER).ok()?;
-    b.try_reserve_exact(BUFFER).ok()?;
-    a.resize(BUFFER, 0u8);
-    b.resize(BUFFER, 0u8);
+    a.try_reserve_exact(WIRE).ok()?;
+    b.try_reserve_exact(WIRE).ok()?;
+    a.resize(WIRE, 0u8);
+    b.resize(WIRE, 0u8);
     Some([a.leak(), b.leak()])
 }
 

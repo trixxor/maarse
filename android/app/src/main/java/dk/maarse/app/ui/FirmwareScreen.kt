@@ -1,66 +1,94 @@
 package dk.maarse.app.ui
 
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dk.maarse.app.Firmware
+import dk.maarse.app.Node
 import dk.maarse.app.tr
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
-private class Ask(val id: Int, val name: String, val board: String, val version: String, val source: String)
+private fun list(d: JSONObject?, key: String): List<JSONObject> = d?.optJSONArray(key).let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
 
-/** The text of a field that may be missing or null. */
+private fun kindName(kind: String) = when (kind) { "usb-modem" -> "USB"; "wifi-modem" -> "Wi-Fi"; "ble-modem" -> "Bluetooth"; else -> kind }
+
+private val WHY = mapOf(
+    "not_admin" to "You are not allowed to update this repeater.",
+    "no_answer" to "The repeater did not answer. Move closer to it.",
+    "budget" to "Your radio has sent as much as it may this hour. Try again later.",
+    "board" to "This radio cannot be updated this way.",
+    "sender" to "Your own radio stopped answering. Check that it is connected.",
+    "sender_old" to "Your own radio needs an update first.",
+    "up_to_date" to "It already has the newest version.",
+    "went_back" to "The new version did not start properly.",
+    "stopped" to "You stopped the update.",
+    "download" to "The new version could not be downloaded. Check your internet connection.",
+)
+
+/** Why a check stopped: title and the one thing to do. */
+private val PROBLEMS = mapOf(
+    "no_radio" to ("Connect your own radio" to "Plug it in with a cable, or connect it with Bluetooth."),
+    "old_radio" to ("Your radio needs an update first" to "Go back and choose “Update my radio”."),
+    "silent" to ("Your radio does not answer" to "Unplug it and plug it in again."),
+    "cable" to ("This radio needs a cable once" to "Update it once with the web flasher."),
+    "no_answer" to ("The repeater did not answer" to "Move closer to it."),
+    "not_admin" to ("You may not update this repeater" to "Ask its owner to add your address as administrator."),
+    "board" to ("This repeater cannot be updated this way" to "Update it once with a cable."),
+    "download" to ("The new version could not be downloaded" to "Check your internet connection."),
+)
+
 /**
- * A name a person can read. A radio behind the phone's Bluetooth bridge has the link name "modem 127.0.0.1:47081";
- * it is shown as the board name instead. Same rule as `fwRadioName` in the web client.
- */
-private fun radioName(name: String, devices: org.json.JSONArray?): String {
-    if (!name.startsWith("modem ")) return name
-    for (i in 0 until (devices?.length() ?: 0)) {
-        val d = devices!!.getJSONObject(i)
-        if (d.optString("name") == name) return d.optString("board_name").ifBlank { "Radio" } + " (Bluetooth)"
-    }
-    return "Radio"
-}
-
-private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
-
-/**
- * Firmware for the radios attached to the phone's node or your home computer. Same as the
- * web client's Firmware view: list the radios, offer an update, show the progress. The host does
- * the work; the radio checks the signature and keeps the old firmware if the new one does not start.
+ * Firmware, guided: update my radio, or a repeater near me. Same steps and wording as the web
+ * client (`fwFlowBuild` in index.html). The person sees one thing per screen; versions, files and
+ * everything technical live under "Advanced" at the bottom.
  */
 @Composable
 fun FirmwareSection() {
     val data by Firmware.data.collectAsState()
+    val flow by Firmware.flow.collectAsState()
     val message by Firmware.message.collectAsState()
-    val busy by Firmware.busy.collectAsState()
-    val ctx = LocalContext.current
-    var ask by remember { mutableStateOf<Ask?>(null) }
 
+    if (!Firmware.available()) {
+        Hint("Updating needs the Må:rse program on a computer or a phone, with your radio connected to it.")
+        return
+    }
     val running = data?.optJSONObject("job")?.optString("state") == "running"
     LaunchedEffect(running) {
         while (true) {
@@ -68,104 +96,250 @@ fun FirmwareSection() {
             delay(if (running) 1_500 else 8_000)
         }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
-        for (u in list) {
+    LaunchedEffect(data) { data?.let { Firmware.follow(it) } }
+    val d = data
+    if (d == null) {
+        Hint(message.ifBlank { "Loading…" })
+        return
+    }
+    val f = flow
+    if (f == null) {
+        Home(d)
+        Advanced(d)
+    } else FlowScreen(f, d)
+}
+
+@Composable
+private fun Choice(title: String, status: String, chosen: Boolean? = null, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.5.dp, if (chosen == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).heightIn(min = 72.dp),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (chosen != null) RadioButton(selected = chosen, onClick = null)
+        }
+    }
+}
+
+@Composable
+private fun Home(d: JSONObject) {
+    val own by Firmware.own.collectAsState()
+    val devices = list(d, "devices")
+    if (devices.isNotEmpty()) {
+        val newer = if (own) "local_newer" else "github_newer"
+        val status = when {
+            devices.any { it.optBoolean("trial") } -> "A new version is being tried out"
+            devices.any { !it.isNull(newer) && it.optString(newer).isNotBlank() } -> "A new version is ready"
+            devices.all { it.optInt("board") != 0 && it.optInt("state") != 255 } && (d.optJSONObject("github")?.optLong("checked_at") ?: 0) > 0 -> "Up to date"
+            else -> "Check for a new version"
+        }
+        Choice("Update my radio", status) { Firmware.begin(false) }
+    }
+    Choice("Update a repeater", if (Firmware.senders(d).isNotEmpty()) "A repeater near you" else "Connect your own radio first") { Firmware.begin(true) }
+}
+
+@Composable
+private fun Title(title: String, sub: String? = null) {
+    Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    if (sub != null) Line(sub)
+}
+
+@Composable
+private fun Line(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+}
+
+/** Back (or nothing) and the one primary button. */
+@Composable
+private fun Buttons(primary: String, onPrimary: () -> Unit, back: String? = "Back", enabled: Boolean = true, onBack: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (back != null) OutlinedButton(onClick = onBack, modifier = Modifier.heightIn(min = 52.dp)) { Text(back) }
+        Button(onClick = onPrimary, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text(primary) }
+    }
+}
+
+@Composable
+private fun Quiet(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) { Text(text) }
+}
+
+@Composable
+private fun Dots(at: Int, count: Int) {
+    val label = tr("Step {0} of {1}", at + 1, count)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(count) { i ->
+            Surface(Modifier.weight(1f).height(4.dp), RoundedCornerShape(2.dp), if (i <= at) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant) {}
+        }
+    }
+}
+
+@Composable
+private fun FlowScreen(f: Firmware.Flow, d: JSONObject) {
+    val rep = f.repeater
+    val order = if (rep) listOf(Firmware.Step.WHICH, Firmware.Step.CHECK, Firmware.Step.READY, Firmware.Step.PROGRESS, Firmware.Step.RESULT)
+    else listOf(Firmware.Step.CHECK, Firmware.Step.READY, Firmware.Step.PROGRESS, Firmware.Step.RESULT)
+    val at = order.indexOf(if (f.step == Firmware.Step.CHECKED || (f.step == Firmware.Step.WHICH && !rep)) Firmware.Step.CHECK else f.step)
+    if (at >= 0) Dots(at, order.size)
+    val toStart = { if (rep) Firmware.go(Firmware.Step.WHICH) else Firmware.home() }
+    // While the update runs, Back leaves the page; the update goes on and is shown again on return.
+    BackHandler(enabled = f.step != Firmware.Step.PROGRESS) {
+        when (f.step) {
+            Firmware.Step.CHECK, Firmware.Step.CHECKED -> toStart()
+            Firmware.Step.READY -> Firmware.go(Firmware.Step.CHECKED)
+            else -> Firmware.home()
+        }
+    }
+    val keep = if (rep) "Keep Må:rse open and do not move your radio." else "Keep Må:rse open and do not unplug your radio."
+    when (f.step) {
+        Firmware.Step.WHICH -> if (rep) WhichRepeater(f) else {
+            Title("Which radio?")
+            for (dev in list(d, "devices")) Choice(Firmware.PRODUCTS[dev.optString("board_name")] ?: "Radio", kindName(dev.optString("kind")), f.id == dev.optInt("id")) { Firmware.choose(id = dev.optInt("id")) }
+            Buttons("Continue", { Firmware.runCheck() }) { Firmware.home() }
+        }
+        Firmware.Step.CHECK -> {
+            Title(if (rep) "Checking the repeater…" else "Checking your radio…")
+            for ((i, name) in listOf("Your radio", if (rep) "The repeater" else null, "The new version").withIndex()) {
+                if (name == null) continue
+                Row(Modifier.padding(horizontal = 16.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        if (i < f.at) Text("✓", color = MaterialTheme.colorScheme.primary) else if (i == f.at) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                    Text(name, style = MaterialTheme.typography.bodyLarge, color = if (i > f.at) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            OutlinedButton(onClick = { toStart() }, modifier = Modifier.padding(16.dp).heightIn(min = 52.dp)) { Text("Back") }
+        }
+        Firmware.Step.CHECKED -> when (f.outcome) {
+            "new" -> {
+                Title("New version available", f.name + ": " + tr("version {0} → {1}", f.from, f.to))
+                Buttons("Continue", { Firmware.go(Firmware.Step.READY) }) { toStart() }
+            }
+            "current" -> {
+                Title("Already up to date", if (rep) "The repeater has the newest version." else "Your radio has the newest version.")
+                Buttons("Done", { Firmware.home() }) { toStart() }
+            }
+            else -> {
+                val p = PROBLEMS[f.outcome] ?: PROBLEMS.getValue("download")
+                Title(p.first, p.second)
+                if (f.outcome == "not_admin") SelectionContainer { Line(Node.me.value?.addr ?: "") }
+                Buttons("Try again", { Firmware.runCheck() }) { toStart() }
+            }
+        }
+        Firmware.Step.READY -> {
+            Title("Ready")
+            val lines = if (rep) listOf("Stand within about 20 metres of the repeater, with a clear view of it if you can.", "It takes a few minutes.", "The repeater is offline while it updates.", keep)
+            else listOf("It takes a few minutes.", "Your radio is offline while it updates.", keep)
+            for (line in lines) Line(line)
+            Buttons("Start update", { Firmware.start() }) { Firmware.go(Firmware.Step.CHECKED) }
+        }
+        Firmware.Step.PROGRESS -> {
+            Title(if (rep) "Updating the repeater" else "Updating your radio")
+            val j = d.optJSONObject("job")?.takeIf { it.optLong("started") == f.job }
+            val sent = j?.optLong("sent") ?: 0L
+            val total = j?.optLong("total") ?: 0L
+            LinearProgressIndicator(progress = { if (total > 0) sent.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(18.dp))
+            Line(timeLeft(f, sent, total))
+            Line(keep)
+            // Once everything is sent, stopping would only make the radio go back.
+            if (j != null && (total == 0L || sent < total)) Quiet("Stop") { Firmware.stop() }
+        }
+        Firmware.Step.RESULT -> {
+            val title = when {
+                f.ok -> if (rep) "The repeater is updated" else "Your radio is updated"
+                f.unsure -> "We could not confirm the update"
+                rep -> "Nothing was changed, the repeater works as before"
+                else -> "Nothing was changed, your radio works as before"
+            }
+            Text(if (f.ok) "✓" else "!", style = MaterialTheme.typography.displayMedium, color = if (f.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            Title(title, if (f.ok) null else if (f.unsure) "Wait a few minutes, then try again to check." else WHY[f.reason] ?: "Something went wrong along the way.")
+            if (f.ok) Buttons("Done", { Firmware.home() }, back = null)
+            else Buttons("Try again", { if (rep && f.node.isEmpty()) Firmware.begin(true) else Firmware.runCheck() }, back = "Done") { Firmware.home() }
+        }
+        Firmware.Step.TRIAL -> {
+            val dev = list(d, "devices").firstOrNull { it.optInt("id") == f.id }
+            if (dev == null || !dev.optBoolean("trial")) {
+                Title("Your radio is ready")
+                Buttons("Done", { Firmware.home() }, back = null)
+            } else {
+                Title("A new version is being tried out", tr("{0} minutes left. Keep it if your radio works as it should.", maxOf(1, (dev.optInt("trial_left") + 59) / 60)))
+                Buttons("Keep this version", { Firmware.confirm(f.id, true); Firmware.home() }) { Firmware.home() }
+                // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+                if (dev.optString("kind") == "wifi-modem") Line("To go back, restart the radio.")
+                else Quiet("Go back to the old version") { Firmware.confirm(f.id, false); Firmware.home() }
+            }
+        }
+    }
+}
+
+private fun timeLeft(f: Firmware.Flow, sent: Long, total: Long): String {
+    if (sent == 0L) return tr("Getting ready…")
+    if (sent >= total) return tr("Almost done. Restarting…")
+    val secs = (System.currentTimeMillis() - f.p0At) / 1000.0
+    val rate = if (f.p0At > 0 && secs > 0) (sent - f.p0Sent) / secs else 0.0
+    if (rate <= 0) return tr("This takes a few minutes.")
+    val mins = maxOf(1, kotlin.math.ceil((total - sent) / rate / 60).toInt())
+    return if (mins == 1) tr("About 1 minute left") else tr("About {0} minutes left", mins)
+}
+
+@Composable
+private fun WhichRepeater(f: Firmware.Flow) {
+    val nodes by Node.nodes.collectAsState()
+    val neighbors by Node.neighbors.collectAsState()
+    fun snr(addr: String) = neighbors.firstOrNull { addr.startsWith(it.prefix) }?.snr
+    Title("Which repeater?")
+    val repeaters = nodes.values.filter { kindOf(it) == NodeKind.REPEATER }
+        .sortedWith(compareByDescending<dk.maarse.app.NodeEntry> { snr(it.addr) ?: -1000 }.thenBy { Node.label(it.addr).lowercase() })
+    if (repeaters.isEmpty()) Line("No repeater has been heard yet. Move closer to the repeater and wait a minute.")
+    for (r in repeaters) {
+        val s = snr(r.addr)
+        val heard = if (s == null) "Not heard directly. Move closer to it." else if (s >= 0) "Heard well" else if (s >= -7) "Heard fairly well" else "Heard weakly"
+        Choice(Node.label(r.addr), heard, f.node == r.addr) { Firmware.choose(node = r.addr) }
+    }
+    Buttons("Continue", { Firmware.runCheck() }, enabled = f.node.isNotEmpty()) { Firmware.home() }
+}
+
+/** Everything technical, collapsed: own files, the release, versions. */
+@Composable
+private fun Advanced(d: JSONObject) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val own by Firmware.own.collectAsState()
+    val busy by Firmware.busy.collectAsState()
+    val message by Firmware.message.collectAsState()
+    val ctx = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        for (u in files) {
             val name = ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
             } ?: "firmware.bin"
             Firmware.uploadOwn(ctx, u, name)
         }
     }
-
-    if (!Firmware.available()) {
-        Hint("Updating a radio from the app needs the phone as node, or your home computer. With a radio alone over Bluetooth, update it over USB with the web flasher.")
-        return
-    }
-    val d = data
-    GroupTitle("Your radios")
-    if (d == null) {
-        Hint(message.ifBlank { "Loading…" })
-        return
-    }
-    val devices = d.optJSONArray("devices")
-    if (devices == null || devices.length() == 0) Hint("No radio is connected. A radio on USB, Bluetooth or Wi-Fi shows up here.")
-    for (i in 0 until (devices?.length() ?: 0)) {
-        val dev = devices!!.getJSONObject(i)
-        val kind = when (dev.optString("kind")) { "usb-modem" -> "USB"; "wifi-modem" -> "Wi-Fi"; "ble-modem" -> "Bluetooth"; else -> dev.optString("kind") }
-        Card2(Modifier.padding(vertical = 4.dp)) {
-            Text(dev.optString("board_name").ifBlank { "Radio" } + "  ·  " + kind, style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            if (!dev.optString("name").startsWith("modem ")) Text(dev.optString("name"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val gh = dev.str("github_newer")
-            val own = dev.str("local_newer")
-            val text = when {
-                dev.optInt("state") == 255 -> "Waiting for an answer. A radio with older firmware never answers: update it once over USB with the web flasher, and from then on it updates here."
-                dev.optInt("state") == 5 -> "This radio cannot be updated over the air."
-                dev.optInt("board") == 0 -> "Older firmware that cannot update itself. Update it once over USB with the web flasher; after that it updates here."
-                gh == null && own == null -> tr("Running {0} · up to date", dev.optString("current_text"))
-                else -> tr("Running {0}", dev.optString("current_text"))
-            }
-            val trial = dev.optBoolean("trial")
-            if (trial) {
-                // The new firmware runs on trial: keep it, or the radio goes back by itself.
-                Text(tr("Testing the new firmware – {0} min left", maxOf(1, (dev.optInt("trial_left") + 59) / 60)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = { Firmware.confirm(dev.optInt("id"), true) }) { Text(tr("Keep this version")) }
-                    // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
-                    if (dev.optString("kind") == "wifi-modem") Text(tr("To go back, restart the radio."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = { Firmware.confirm(dev.optInt("id"), false) }) { Text(tr("Go back")) }
-                }
-            } else {
-                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (dev.optBoolean("rolled_back")) Text(tr("The radio went back to the previous firmware."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            if (dev.optBoolean("can_update") && !trial) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val board = dev.optString("board_name")
-                if (gh != null) Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), radioName(dev.optString("name"), devices), board, gh, "github") }) { Text(tr("Update to {0}", gh)) }
-                if (own != null && own != gh) OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !running && !busy, onClick = { ask = Ask(dev.optInt("id"), radioName(dev.optString("name"), devices), board, own, "local") }) { Text(tr("Update to {0} (my file)", own)) }
-            }
-        }
-    }
-    val job: JSONObject? = d.optJSONObject("job")
-    if (job != null && (job.optString("state") == "running" || System.currentTimeMillis() / 1000 - job.optLong("started") < 1800)) {
-        val total = job.optInt("total")
-        val sent = job.optInt("sent")
-        val failed = job.optString("state") == "error"
-        Card2(Modifier.padding(vertical = 4.dp)) {
-            Text(radioName(job.optString("name"), devices) + " → " + job.optString("version"), style = MaterialTheme.typography.bodyLarge)
-            val p = if (job.optString("state") == "done") 1f else if (total > 0) sent.toFloat() / total else 0f
-            if (!failed) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-            Text(if (failed) tr("Failed:") + " " + tr(job.optString("text")) else tr(job.optString("text")) + " (" + (p * 100).toInt() + " %)", style = MaterialTheme.typography.bodySmall)
-            if (running) TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { Firmware.stop() }) { Text("Stop") }
-        }
-    }
+    Quiet(tr("Advanced") + if (open) "  ▴" else "  ▾") { open = !open }
+    if (!open) return
     if (message.isNotBlank()) Hint(message)
-
-    GroupTitle("Where the firmware comes from")
-    val gh = d.optJSONObject("github")
-    val boards = gh?.optJSONArray("boards")
-    val have = (0 until (boards?.length() ?: 0)).joinToString(", ") { boards!!.getJSONObject(it).let { b -> b.optString("name") + " " + b.optString("version_text") } }
-    val checked = gh?.optLong("checked_at") ?: 0L
-    Hint(
-        tr("Latest release on GitHub: {0}", have.ifBlank { tr("nothing found yet") }) + " · " +
-            if (checked == 0L) tr("not checked yet") else tr("checked {0} min ago", (System.currentTimeMillis() / 1000 - checked) / 60),
-    )
+    val local = list(d, "local")
+    if (local.isNotEmpty()) {
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = own, onCheckedChange = { Firmware.own.value = it })
+            Text("Use my own file instead of the latest release")
+        }
+        Hint(tr("Your own files: {0}", local.joinToString(", ") { it.optString("name") + " " + it.optString("version_text") + if (it.optBoolean("image")) "" else " " + tr("(image missing)") }))
+    }
+    for (x in list(d, "devices")) {
+        val name = x.optString("name").takeUnless { it.startsWith("modem ") } ?: ""
+        Hint(listOf(x.optString("board_name").ifBlank { tr("Radio") }, name, x.optString("current_text")).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+    val have = list(d.optJSONObject("github"), "boards").joinToString(", ") { it.optString("name") + " " + it.optString("version_text") }
+    Hint(tr("Latest release on GitHub: {0}", have.ifBlank { tr("nothing found yet") }))
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !busy, onClick = { Firmware.check() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Check for a new release") }
         OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Use my own build") }
     }
-    val local = d.optJSONArray("local")
-    if (local != null && local.length() > 0) {
-        Hint(tr("Your own files: {0}", (0 until local.length()).joinToString(", ") { local.getJSONObject(it).let { b -> b.optString("name") + " " + b.optString("version_text") + if (b.optBoolean("image")) "" else " " + tr("(image missing)") } }))
-    }
     Hint("Pick both the .manifest and the .bin file of your own build. The radio only installs firmware signed with the Må:rse release key, for its own board, and newer than what it runs; if the new firmware does not start, it goes back to the old one.")
-
-    ask?.let { a ->
-        AlertDialog(
-            onDismissRequest = { ask = null },
-            title = { Text(tr("Update") + " " + a.name + "?") },
-            text = { Text(tr(if (a.source == "local") "It will be updated to {0} (your own build). The radio restarts and is away for about a minute." else "It will be updated to {0} (the latest release). The radio restarts and is away for about a minute.", a.version)) },
-            confirmButton = { TextButton(onClick = { Firmware.update(a.id, a.board, a.source); ask = null }) { Text("Update") } },
-            dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancel") } },
-        )
-    }
+    d.optJSONObject("job")?.let { Hint(tr("Last update:") + " " + tr(it.optString("text"))) }
 }

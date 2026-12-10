@@ -4,7 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -75,56 +82,237 @@ object Firmware {
             r.body?.bytes() ?: ByteArray(0)
         }
 
-    private fun upload(name: String, bytes: ByteArray, source: String, done: (Result<JSONObject>) -> Unit) =
-        call("POST", "/api/firmware/upload?source=$source&name=" + Uri.encode(name), bytes, octet, done)
-
-    /** Looks for the newest release: downloads the small signed manifests and gives them to the host, which checks the signature. */
-    fun check() {
-        busy.value = true
-        Thread {
-            val files = BOARDS.mapNotNull { b -> runCatching { "maarse-$b-ota.manifest" to download("maarse-$b-ota.manifest") }.getOrNull() }
-            main.post {
-                if (files.isEmpty()) { busy.value = false; message.value = "Could not reach GitHub."; return@post }
-                var left = files.size
-                for ((n, b) in files) upload(n, b, "github") { r ->
-                    take(r)
-                    if (--left == 0) { busy.value = false; refresh() }
-                }
-            }
-        }.start()
-    }
-
-    /** Updates one radio. From GitHub the app fetches the image for the radio's board first. */
-    fun update(id: Int, board: String, source: String) {
-        if (source == "local") { call("POST", "/api/firmware/update", JSONObject().put("id", id).put("source", "local").toString().toByteArray()) { take(it); refresh() }; return }
-        busy.value = true
-        message.value = "Downloading the firmware…"
-        Thread {
-            val got = runCatching { download("maarse-$board-ota.manifest") to download("maarse-$board-ota.bin") }
-            main.post {
-                got.onFailure { busy.value = false; message.value = tr("Could not download the firmware: {0}", it.message ?: tr("no connection")) }
-                got.onSuccess { (m, img) ->
-                    upload("maarse-$board-ota.manifest", m, "github") { r1 ->
-                        take(r1)
-                        upload("maarse-$board-ota.bin", img, "github") { r2 ->
-                            take(r2)
-                            call("POST", "/api/firmware/update", JSONObject().put("id", id).put("source", "github").toString().toByteArray()) { r3 -> busy.value = false; take(r3); refresh() }
-                        }
-                    }
-                }
-            }
-        }.start()
-    }
-
     /** The person's own build: a `.manifest` or a `.bin` file picked on the phone. */
     fun uploadOwn(ctx: Context, uri: Uri, name: String) {
         Thread {
             val bytes = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
             main.post {
                 if (bytes == null) { message.value = "Could not read that file."; return@post }
-                upload(name, bytes, "local") { take(it); refresh() }
+                call("POST", "/api/firmware/upload?source=local&name=" + Uri.encode(name), bytes, octet) { take(it); refresh() }
             }
         }.start()
+    }
+
+    // ---------- the guided update: my radio, or a repeater near me ----------
+    // Same steps as the web client (`fwCheck`, `fwStart`, `fwFollow` in index.html).
+
+    enum class Step { WHICH, CHECK, CHECKED, READY, PROGRESS, RESULT, TRIAL }
+
+    data class Flow(
+        val repeater: Boolean,
+        val step: Step = Step.WHICH,
+        val id: Int = -1,
+        val node: String = "",
+        val name: String = "",
+        /** Checking: 0 own radio, 1 repeater, 2 new version. */
+        val at: Int = 0,
+        /** Result of the check: "new", "current" or a problem code. */
+        val outcome: String = "",
+        val board: String = "",
+        val source: String = "github",
+        val from: String = "",
+        val to: String = "",
+        /** The host's job we follow (its start time), and the first progress seen. */
+        val job: Long = 0,
+        val p0At: Long = 0,
+        val p0Sent: Long = 0,
+        val ok: Boolean = false,
+        val reason: String = "",
+        val unsure: Boolean = false,
+    )
+
+    val flow = MutableStateFlow<Flow?>(null)
+    /** "Use my own file instead of the latest release" (under Advanced). */
+    val own = MutableStateFlow(false)
+
+    private val scope = CoroutineScope(Dispatchers.Main)
+    private var work: Job? = null
+
+    /** A repeater's two replies to the version question: what it runs and which board it is. */
+    private class Question(val node: String) {
+        val answer = CompletableDeferred<String>()
+        var current: Long? = null
+        var board: Int? = null
+    }
+
+    private var question: Question? = null
+    val PRODUCTS = mapOf("heltec-v4" to "Heltec V4", "xiao-nrf52840" to "XIAO nRF52840", "xiao-esp32s3" to "XIAO ESP32-S3", "wismesh-tag" to "WisMesh Tag")
+    private val BOARD_NAMES = mapOf(1 to "xiao-nrf52840", 2 to "wismesh-tag", 3 to "heltec-v4", 4 to "xiao-esp32s3")
+
+    fun onReply(from: String, inner: Ev?): Boolean {
+        val q = question ?: return false
+        if (q.node != from) return false
+        when (inner) {
+            is Ev.OtaState -> q.current = inner.current
+            is Ev.Board -> q.board = inner.board
+            is Ev.Error -> { q.answer.complete(if (inner.text.contains("not an administrator", ignoreCase = true)) "not_admin" else "no_answer"); return true }
+            else -> return false
+        }
+        if (q.current != null && q.board != null) q.answer.complete("")
+        return true
+    }
+
+    private suspend fun api(method: String, path: String, body: ByteArray? = null, type: okhttp3.MediaType = json): JSONObject? {
+        val got = CompletableDeferred<JSONObject?>()
+        call(method, path, body, type) { r -> take(r); got.complete(r.getOrNull()) }
+        return got.await()
+    }
+
+    private suspend fun give(name: String, bytes: ByteArray) =
+        api("POST", "/api/firmware/upload?source=github&name=" + Uri.encode(name), bytes, octet)
+
+    /** Looks for the newest release: downloads the small signed manifests and gives them to the host, which checks the signature. */
+    private suspend fun fetchRelease() {
+        val files = withContext(Dispatchers.IO) {
+            BOARDS.mapNotNull { b -> runCatching { "maarse-$b-ota.manifest" to download("maarse-$b-ota.manifest") }.getOrNull() }
+        }
+        if (files.isEmpty()) message.value = "Could not reach GitHub."
+        for ((n, b) in files) give(n, b)
+    }
+
+    fun check() {
+        busy.value = true
+        scope.launch { fetchRelease(); api("GET", "/api/firmware"); busy.value = false }
+    }
+
+    fun home() {
+        work?.cancel()
+        question = null
+        flow.value = null
+    }
+
+    fun go(step: Step) { flow.value = flow.value?.copy(step = step) }
+
+    fun choose(id: Int = -1, node: String = "") {
+        flow.value = flow.value?.let { it.copy(id = if (id >= 0) id else it.id, node = node.ifEmpty { it.node }) }
+    }
+
+    private fun devices(d: JSONObject?): List<JSONObject> = d?.optJSONArray("devices").let { a -> (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it) } }
+
+    /** The radios that can send a repeater its new firmware. */
+    fun senders(d: JSONObject?) = devices(d).filter { it.optString("kind") != "wifi-modem" && it.optInt("board") != 0 }
+
+    fun begin(repeater: Boolean) {
+        val list = devices(data.value)
+        val trial = list.firstOrNull { it.optBoolean("trial") }
+        flow.value = Flow(repeater, id = list.firstOrNull()?.optInt("id") ?: -1)
+        if (repeater) Node.send(Cmd.getNeighbors())
+        else if (trial != null) flow.value = flow.value?.copy(step = Step.TRIAL, id = trial.optInt("id"))
+        else if (list.size <= 1) runCheck()
+    }
+
+    /** The newest firmware for a board: the release, or the person's own file if they chose that. */
+    private fun offer(board: String): JSONObject? {
+        val d = data.value ?: return null
+        val list = if (own.value) d.optJSONArray("local") else d.optJSONObject("github")?.optJSONArray("boards")
+        return (0 until (list?.length() ?: 0)).map { list!!.getJSONObject(it) }
+            .firstOrNull { it.optString("name") == board && (!own.value || it.optBoolean("image")) }
+    }
+
+    private fun ver(v: Long) = "${v shr 16}.${(v shr 8) and 255}.${v and 255}"
+
+    private fun set(f: (Flow) -> Flow) { flow.value = flow.value?.let(f) }
+
+    private suspend fun fetchNew() {
+        val gh = data.value?.optJSONObject("github")
+        val stale = System.currentTimeMillis() / 1000 - (gh?.optLong("checked_at") ?: 0) > 600 || (gh?.optJSONArray("boards")?.length() ?: 0) == 0
+        if (!own.value && stale) { fetchRelease(); api("GET", "/api/firmware") }
+    }
+
+    fun runCheck() {
+        work?.cancel()
+        flow.value = flow.value?.copy(step = Step.CHECK, at = 0) ?: return
+        work = scope.launch { checkSteps() }
+    }
+
+    private suspend fun checkSteps() {
+        fun problem(p: String) = set { it.copy(step = Step.CHECKED, outcome = p) }
+        api("GET", "/api/firmware")
+        val f = flow.value ?: return
+        val board: String
+        val current: Long
+        if (!f.repeater) {
+            // A radio that reconnects gets a new number.
+            val dev = devices(data.value).let { l -> l.firstOrNull { it.optInt("id") == f.id } ?: l.singleOrNull() } ?: return problem("no_radio")
+            set { it.copy(id = dev.optInt("id")) }
+            if (dev.optInt("state") == 255) return problem("silent")
+            if (dev.optInt("state") == 5 || dev.optInt("board") == 0) return problem("cable")
+            board = dev.optString("board_name")
+            current = dev.optLong("current")
+            set { it.copy(at = 2, name = PRODUCTS[board] ?: "Radio") }
+            fetchNew()
+        } else {
+            val sender = senders(data.value).firstOrNull()
+                ?: return problem(if (devices(data.value).any { it.optString("kind") != "wifi-modem" }) "old_radio" else "no_radio")
+            set { it.copy(at = 1, id = sender.optInt("id")) }
+            val q = Question(f.node)
+            question = q
+            Node.send(Cmd.remote(Node.req(), f.node, Cmd.otaStatus()))
+            val answered = withTimeoutOrNull(30_000) { q.answer.await() }
+            question = null
+            // The version without the board: a repeater too old to say what it is.
+            val bad = answered ?: if (q.current != null) "board" else "no_answer"
+            if (bad.isNotEmpty()) return problem(bad)
+            board = BOARD_NAMES[q.board] ?: return problem("board")
+            current = q.current ?: 0
+            set { it.copy(at = 2, name = Node.label(f.node)) }
+            fetchNew()
+        }
+        val o = offer(board) ?: return problem("download")
+        set {
+            it.copy(step = Step.CHECKED, outcome = if (o.optLong("version") > current) "new" else "current", board = board,
+                source = if (own.value) "local" else "github", from = ver(current), to = o.optString("version_text"))
+        }
+    }
+
+    fun start() {
+        val f = flow.value ?: return
+        flow.value = f.copy(step = Step.PROGRESS, job = 0, p0At = 0)
+        work = scope.launch { startSteps(f) }
+    }
+
+    private fun fail(reason: String) = set { it.copy(step = Step.RESULT, ok = false, reason = reason, unsure = false) }
+
+    /** Starts the update. From GitHub the app fetches the image first: the phone's host has no `curl`. */
+    private suspend fun startSteps(f: Flow) {
+        val t0 = System.currentTimeMillis() / 1000
+        if (f.source == "github") {
+            val got = withContext(Dispatchers.IO) {
+                runCatching { download("maarse-${f.board}-ota.manifest") to download("maarse-${f.board}-ota.bin") }.getOrNull()
+            } ?: return fail("download")
+            give("maarse-${f.board}-ota.manifest", got.first)
+            give("maarse-${f.board}-ota.bin", got.second)
+        }
+        val body = JSONObject().put("source", f.source)
+        if (f.repeater) body.put("sender", f.id).put("node", f.node).put("board", f.board) else body.put("id", f.id)
+        val r = api("POST", if (f.repeater) "/api/firmware/fast" else "/api/firmware/update", body.toString().toByteArray())
+        val job = r?.optJSONObject("job")
+        if (r != null && job != null && job.optLong("started") >= t0 - 5) {
+            set { it.copy(job = job.optLong("started")) }
+            follow(r)
+        } else {
+            val m = r?.optString("message") ?: ""
+            fail(if (m.contains("up to date", true)) "up_to_date" else if (Regex("GitHub|download|firmware for|image", RegexOption.IGNORE_CASE).containsMatchIn(m)) "download" else "")
+        }
+    }
+
+    /** Follows the host's job: a running one is shown even after leaving the page and coming back. */
+    fun follow(d: JSONObject) {
+        val j = d.optJSONObject("job") ?: return
+        val state = j.optString("state")
+        if (flow.value == null && state == "running") {
+            flow.value = Flow(j.optString("node").isNotEmpty() || j.optBoolean("fast"), Step.PROGRESS, j.optInt("id"), j.optString("node"), job = j.optLong("started"))
+        }
+        val f = flow.value ?: return
+        if (f.step != Step.PROGRESS || f.job != j.optLong("started")) return
+        val sent = j.optLong("sent")
+        val total = j.optLong("total")
+        if (state != "running") {
+            val reason = j.optString("reason")
+            flow.value = f.copy(step = Step.RESULT, ok = state == "done", reason = reason, unsure = state != "done" && total > 0 && sent >= total && reason != "went_back")
+        } else if (sent > 0 && f.p0At == 0L) {
+            flow.value = f.copy(p0At = System.currentTimeMillis(), p0Sent = sent)
+        }
     }
 
     fun stop() = call("POST", "/api/firmware/stop", "{}".toByteArray()) { take(it) }

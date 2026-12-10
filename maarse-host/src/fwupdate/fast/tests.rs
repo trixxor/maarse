@@ -4,7 +4,7 @@
 
 use super::*;
 use maarse_core::companion::FrameDecoder;
-use maarse_core::fastota::{BUFFER, End, Link, LinkError, MAX_FRAME, Source, Store, Stored};
+use maarse_core::fastota::{End, Link, LinkError, MAX_FRAME, Source, Store, Stored};
 use maarse_crypto::ota::{Policy, Receiver as Image, Staging, State};
 use std::sync::mpsc::{Receiver as Rx, Sender as Tx};
 
@@ -87,8 +87,6 @@ struct Node {
 struct Writer {
     node: Arc<Mutex<Node>>,
     buf: Vec<u8>,
-    unit: usize,
-    deflated: bool,
 }
 
 impl Store for Writer {
@@ -98,15 +96,9 @@ impl Store for Writer {
     async fn store(&mut self, block: u16, len: usize) -> Stored {
         let mut node = self.node.lock().unwrap();
         let node = &mut *node;
-        let mut out = vec![0u8; self.unit];
-        let plain = if self.deflated {
-            let Some(n) = maarse_core::inflate::inflate(&self.buf[..len], &mut out) else { return Stored::Again };
-            &out[..n]
-        } else {
-            &self.buf[..len]
-        };
-        let skip = node.image.next as usize - block as usize * self.unit;
-        match node.image.chunk(&mut node.flash, node.image.next, &plain[skip..]) {
+        let skip = node.image.next as usize - block as usize * fastota::BLOCK;
+        let Some(data) = fastota::open(&self.buf[..len]) else { return Stored::Again };
+        match node.image.chunk(&mut node.flash, node.image.next, &data[skip..]) {
             Ok(_) => Stored::Done,
             Err(_) => Stored::Failed,
         }
@@ -180,13 +172,12 @@ fn sim(board: u16, size: usize, percent: u32, dies_after: u32) -> Sim {
         let Command::FastOtaStart { req, session, manifest, .. } = c else { return true };
         let m = Manifest::parse(&manifest).unwrap();
         let policy = Policy { public_key: ota::dev_public_key(), board, current_version: 1, capacity: 1 << 22 };
-        let unit = pack_unit(board);
         let first = {
             let mut node = n.lock().unwrap();
             let node = &mut *node;
             node.image.begin(&mut node.flash, m, &policy, false).unwrap();
             while !node.image.erase_ahead(&mut node.flash).unwrap() {}
-            (node.image.next as usize / unit) as u16
+            (node.image.next as usize / fastota::BLOCK) as u16
         };
         s.lock().unwrap().push(first);
         let (to_target, from_sender) = channel();
@@ -196,8 +187,8 @@ fn sim(board: u16, size: usize, percent: u32, dies_after: u32) -> Sim {
         let n = n.clone();
         std::thread::spawn(move || {
             let mut air = Air { tx: to_sender, rx: from_sender, percent, seed: 7 + attempt, dies_after: if attempt == 0 { dies_after } else { u32::MAX }, start: Instant::now() };
-            let mut store = Writer { node: n, buf: vec![0; BUFFER], unit, deflated: unit == fastota::ESP_BLOCK };
-            run(fastota::receive(&mut air, &mut store, session, (m.size as usize).div_ceil(unit) as u16, first));
+            let mut store = Writer { node: n, buf: vec![0; fastota::WIRE] };
+            run(fastota::receive(&mut air, &mut store, session, (m.size as usize).div_ceil(fastota::BLOCK) as u16, first));
         });
         let _ = target_tx.send(Event::OtaState { req, state: ota_state::FAST_READY, next: first as u32, size: m.size, version: m.version, current: 1, text: text(b"") });
         true
@@ -227,10 +218,6 @@ fn sim(board: u16, size: usize, percent: u32, dies_after: u32) -> Sim {
     }
 }
 
-fn pack_unit(board: u16) -> usize {
-    if board == ota::board::HELTEC_V4 { fastota::ESP_BLOCK } else { fastota::NRF_BLOCK }
-}
-
 fn image(size: usize) -> Vec<u8> {
     (0..size).map(|i| ((i / 7) * (i / 977 + 1)) as u8).collect()
 }
@@ -239,7 +226,7 @@ fn check(board: u16, size: usize, percent: u32, dies_after: u32) -> Vec<u16> {
     let image = image(size);
     let manifest = Manifest::sign(&ota::dev_signing_key(), board, 2, &image).to_bytes();
     let s = sim(board, size, percent, dies_after);
-    let blocks = pack(board, &image);
+    let blocks = pack(&image);
     transfer(&s.target, &s.sender, &manifest, &blocks, Radio { profile: 0, dbm: 0 }, &|_, _| {}).unwrap();
     let node = s.node.lock().unwrap();
     assert_eq!(node.image.state, State::Verified);
@@ -248,8 +235,7 @@ fn check(board: u16, size: usize, percent: u32, dies_after: u32) -> Vec<u16> {
 }
 
 #[test]
-fn deflated_image_reaches_an_esp32_over_a_lossy_link() {
-    assert!(pack(ota::board::HELTEC_V4, &image(100_000)).iter().map(Vec::len).sum::<usize>() < 60_000);
+fn an_image_arrives_whole_over_a_lossy_link() {
     assert_eq!(check(ota::board::HELTEC_V4, 100_001, 10, u32::MAX), [0]);
 }
 
@@ -287,4 +273,51 @@ fn replies_reach_the_job_that_listens() {
     dec.push(&ev.encode());
     crate::fwupdate::on_frame(4_000_000, &dec.next_frame().unwrap());
     assert_eq!(e.rx.try_recv().unwrap(), ev);
+}
+
+#[test]
+fn a_node_that_does_not_know_us_ends_the_job_at_once_with_a_reason() {
+    let node = maarse_core::Address([0x77; 16]);
+    let target = Endpoint::new(From::Node(node), Box::new(move |_| {
+        let deny = Event::Error { req: 0, code: 1, text: text(b"You are not an administrator of this node") };
+        let mut dec = FrameDecoder::new();
+        dec.push(&deny.encode());
+        crate::fwupdate::on_remote(node, &dec.next_frame().unwrap());
+        true
+    }));
+    let sender = Endpoint { send: Box::new(|_| panic!("the sender must not start")), rx: channel().1 };
+    let r = transfer(&target, &sender, &[0; 112], &[vec![0; 100]], Radio { profile: 0, dbm: 0 }, &|_, _| {});
+    assert_eq!(reason(&r.unwrap_err()), "not_admin");
+}
+
+#[test]
+fn a_sender_that_only_answers_status_questions_is_too_old() {
+    let (tx, rx) = channel();
+    let sender = Endpoint { send: Box::new(|_| true), rx };
+    let chatter = std::thread::spawn(move || {
+        let state = Event::OtaState { req: 0, state: ota_state::IDLE, next: 0, size: 0, version: 0, current: 1, text: text(b"") };
+        while tx.send(state.clone()).is_ok() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    });
+    let e = feed(&sender, 7, &[vec![0; 10]], &|_| {}).unwrap_err();
+    assert_eq!(reason(&e), "sender_old");
+    drop(sender);
+    chatter.join().unwrap();
+}
+
+#[test]
+fn failure_texts_have_reasons() {
+    for (words, code) in [
+        ("Not enough airtime left this hour (duty cycle)", "budget"),
+        ("The firmware is for a different board", "board"),
+        ("The radio to be updated does not answer.", "no_answer"),
+        ("The radio did not answer with the new firmware. Look at its state before trying again.", "no_report"),
+        ("The new firmware did not start properly, so the radio went back to the previous version.", "went_back"),
+        ("The sending radio does not answer.", "sender"),
+        ("Stopped. The node keeps what it has and can continue later.", "stopped"),
+        ("Flash error", ""),
+    ] {
+        assert_eq!(reason(words), code, "{words}");
+    }
 }

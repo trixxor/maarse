@@ -27,7 +27,10 @@
 //! POST /api/firmware/stop             stop the running job
 //! POST /api/firmware/fast             fast update over GFSK (see `fast`): {"sender": link,
 //!                                     "id": link} or {"sender": link, "node": address,
-//!                                     "board": name}; optional "source", "profile", "dbm"
+//!                                     "board": name}; optional "source", "profile", "dbm".
+//!                                     The job then has "fast" and "node". Any failed job has "reason":
+//!                                     not_admin, no_answer, no_report, budget, board, sender,
+//!                                     sender_old, up_to_date, went_back, stopped or ""
 //! ```
 //! The Android app has no `curl`: it downloads the two files itself and posts
 //! them to `upload`, then asks for `"source": "local"`.
@@ -97,6 +100,10 @@ struct Job {
     started: i64,
     /// Seconds left of the trial of the new firmware (0: not testing).
     trial_left: u32,
+    /// A fast update over GFSK.
+    fast: bool,
+    /// The address of the node on the mesh that is updated (empty: a radio on a link).
+    node: String,
 }
 
 #[derive(Default)]
@@ -393,7 +400,7 @@ pub fn start(id: u32, source: &str) -> Result<String, String> {
         d.waiter = Some(tx);
     }
     STOP.store(false, Ordering::Relaxed);
-    let job = Job { id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version: img.manifest.version, text: "Starting".into(), started: now(), trial_left: 0 };
+    let job = Job { id, name: name.clone(), state: "running", sent: 0, total: image.len() as u32, version: img.manifest.version, text: "Starting".into(), started: now(), trial_left: 0, fast: false, node: String::new() };
     store().job = Some(job);
     let manifest_bytes = img.manifest_bytes.clone();
     GO_BACK.store(false, Ordering::Relaxed);
@@ -554,6 +561,8 @@ fn await_restart(name: &str, version: u32) -> Result<String, String> {
     let mut cur: Option<(u32, Receiver<Ota>)> = None;
     let mut trial_answers = 0;
     let mut confirmed = false;
+    let mut running = false;
+    let waiting = std::time::Instant::now();
     let result = loop {
         if STOP.load(Ordering::Relaxed) {
             break Err("Stopped. The radio is on its own now; if it is still testing the new firmware, use Keep this version or Go back.".into());
@@ -573,8 +582,26 @@ fn await_restart(name: &str, version: u32) -> Result<String, String> {
             }
             cur = Some((id, rx));
         }
+        // Only a fresh answer counts: an open firmware page also asks the radios, and its answers
+        // would queue up here faster than they are read.
+        if let Some((_, rx)) = &cur {
+            while rx.try_recv().is_ok() {}
+        }
         send(Command::OtaStatus.encode().to_vec());
-        let Ok(ev) = cur.as_ref().unwrap().1.recv_timeout(REPLY_WAIT) else { continue };
+        let ev = match cur.as_ref().unwrap().1.recv_timeout(REPLY_WAIT) {
+            Ok(ev) => ev,
+            Err(RecvTimeoutError::Timeout) => continue,
+            // The link was set up anew under the same number, without our waiter: take the new one.
+            Err(RecvTimeoutError::Disconnected) => {
+                cur = None;
+                std::thread::sleep(POLL);
+                continue;
+            }
+        };
+        if ev.current == version && !running {
+            running = true;
+            eprintln!("[fw] {name} runs the new firmware {:.1} s after the last data", waiting.elapsed().as_secs_f32());
+        }
         match ev.state {
             ota_state::ROLLED_BACK => {
                 break if GO_BACK.load(Ordering::Relaxed) {
@@ -683,7 +710,8 @@ pub fn status_json() -> J {
         "local": local,
         "can_verify": release_key().is_some(),
         "job": s.job.as_ref().map(|j| json!({"id": j.id, "name": j.name, "state": j.state, "sent": j.sent, "total": j.total,
-                                              "version": ver(j.version), "text": j.text, "started": j.started, "trial_left": j.trial_left})),
+                                              "version": ver(j.version), "text": j.text, "started": j.started, "trial_left": j.trial_left,
+                                              "fast": j.fast, "node": j.node, "reason": if j.state == "error" { fast::reason(&j.text) } else { "" }})),
     })
 }
 
@@ -1075,6 +1103,7 @@ pub(crate) mod tests {
         let (job, sim) = run_update(911, 22, Boot::Back);
         assert_eq!(job["state"], json!("error"), "{job}");
         assert_eq!(job["text"], json!("The new firmware did not start properly, so the radio went back to the previous version."));
+        assert_eq!(job["reason"], json!("went_back"), "{job}");
         assert_eq!(sim.lock().unwrap().booted, Boot::Back);
     }
 

@@ -15,7 +15,3 @@ quiet-only = []
 [dependencies]
 heapless = "0.8"
 sha2 = { version = "0.10", default-features = false }
-
-[dev-dependencies]
-# Compresses the test data for `inflate`.
-miniz_oxide = "0.8"

@@ -1,7 +1,6 @@
 //! Transfer protocol of the fast firmware update (the GFSK window).
 //!
-//! The image is sent whole, in blocks, block after block. A block's bytes (the
-//! compressed block on ESP32, the plain block on nRF52) are cut into
+//! The image is sent whole and as it is, block after block. A block is cut into
 //! fragments that are sent back to back without acknowledgements; then the
 //! sender polls, and the receiver says which block it wants and which of its
 //! fragments are missing. Only those are sent again. The receiver writes a
@@ -35,17 +34,18 @@ pub const BAND_PERMILLE: u32 = 100;
 pub struct Profile {
     pub bitrate: u32,
     pub fdev_hz: u32,
-    /// SX126x receiver bandwidth code (0x0A = 234.3 kHz).
+    /// SX126x receiver bandwidth code (0x0A = 234.3 kHz, 0x12 = 187.2 kHz).
     pub rx_bw: u8,
     pub preamble_bits: u16,
     /// SX126x PA ramp code (0x02 = 40 us; 200 us lost up to 99 % at 20 m).
     pub ramp: u8,
 }
 
-/// Profile 0 is the normal one, profile 1 the slower fallback.
+/// Profile 0 is the normal one: about 3 dB more link margin than profile 1,
+/// which is twice as fast and for a link known to be good.
 pub const PROFILES: [Profile; 2] = [
+    Profile { bitrate: 100_000, fdev_hz: 25_000, rx_bw: 0x12, preamble_bits: 64, ramp: 0x02 },
     Profile { bitrate: 200_000, fdev_hz: 20_000, rx_bw: 0x0A, preamble_bits: 64, ramp: 0x02 },
-    Profile { bitrate: 150_000, fdev_hz: 37_500, rx_bw: 0x0A, preamble_bits: 64, ramp: 0x02 },
 ];
 
 /// Sync word of the update frames.
@@ -75,23 +75,42 @@ impl Profile {
 
 // ---------- blocks ----------
 
-/// Block of the image on an ESP32 target, sent as raw deflate. Small enough
-/// that the two buffers of a session fit in the Heltec's free heap.
-pub const ESP_BLOCK: usize = 8192;
-/// Block of the image on an nRF52840 target, sent as it is.
-pub const NRF_BLOCK: usize = 4096;
-/// Size of a session buffer: a block that did not shrink (deflate adds a few
-/// bytes) still fits.
-pub const BUFFER: usize = ESP_BLOCK + 64;
+/// Block of the image: one flash sector.
+pub const BLOCK: usize = 4096;
+/// A block as it travels, with its CRC-32 behind it, and the size of a session
+/// buffer. Still 17 fragments, so the check costs no extra frame.
+pub const WIRE: usize = BLOCK + 4;
+
+/// CRC-32 (IEEE). The radio's own 16 bit CRC does not cover a buffer that the
+/// next packet overwrote before it was read; without this check one such
+/// fragment would only show in the hash of the whole image.
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0u32, |crc, &b| (0..8).fold(crc ^ b as u32, |c, _| (c >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(c & 1))))
+}
+
+/// The CRC to put behind an image block (little-endian).
+pub fn check_bytes(block: &[u8]) -> [u8; 4] {
+    crc32(block).to_le_bytes()
+}
+
+/// The image block in `wire`, if its CRC is right.
+pub fn open(wire: &[u8]) -> Option<&[u8]> {
+    let (data, check) = wire.split_last_chunk::<4>()?;
+    (check_bytes(data) == *check).then_some(data)
+}
 
 // ---------- session ----------
 
 /// Without a valid frame for this long a session ends.
 pub const IDLE_MS: u64 = 10_000;
 /// No session lasts longer than this.
-pub const TOTAL_MS: u64 = 180_000;
+pub const TOTAL_MS: u64 = 300_000;
 /// How long the receiver keeps answering after the last block.
-const LINGER_MS: u64 = 3_000;
+const LINGER_MS: u64 = 1_000;
+/// Pause between the last fragment and the poll. A poll is on the air for under
+/// a millisecond, so one sent at once can be over before the receiver has read
+/// the fragment before it; then one of the two is lost.
+const GAP_MS: u32 = 2;
 /// How long the sender waits for the answer to a poll.
 const ANSWER_MS: u32 = 150;
 
@@ -130,7 +149,7 @@ pub trait Link {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Stored {
     Done,
-    /// It could not be unpacked: ask for it again.
+    /// It is not what was expected: ask for it again.
     Again,
     Failed,
 }
@@ -247,6 +266,7 @@ pub async fn send(link: &mut impl Link, source: &mut impl Source, session: u16, 
             sent += 1;
             again += repeat as u32;
         }
+        let _ = link.recv(&mut frame, GAP_MS).await;
         // Waiting for the host does not count as silence from the receiver.
         heard = link.now_ms();
     }
@@ -400,7 +420,7 @@ impl Receiver {
         self.have = 0;
     }
 
-    /// The block could not be unpacked: ask for all of it again.
+    /// The block cannot be used: ask for all of it again.
     pub fn reject(&mut self) {
         self.len = 0;
         self.have = 0;
@@ -545,7 +565,7 @@ mod tests {
     }
 
     struct Flash {
-        buf: [u8; BUFFER],
+        buf: [u8; BLOCK],
         got: std::vec::Vec<u8>,
         refuse_once: bool,
     }
@@ -591,7 +611,7 @@ mod tests {
         let all: std::vec::Vec<u8> = blocks.iter().skip(2).flatten().copied().collect();
         let receiver = std::thread::spawn(move || {
             let mut link = Pipe { tx: c, rx: b, lose: loss(10), count: 0, start: Instant::now() };
-            let mut flash = Flash { buf: [0; BUFFER], got: Default::default(), refuse_once: true };
+            let mut flash = Flash { buf: [0; BLOCK], got: Default::default(), refuse_once: true };
             // The first two blocks are there from an earlier attempt.
             (run(receive(&mut link, &mut flash, 9, 12, 2)), flash.got)
         });
@@ -603,13 +623,26 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_block_is_not_opened() {
+        // The standard check value of CRC-32.
+        assert_eq!(check_bytes(b"123456789"), 0xCBF4_3926u32.to_le_bytes());
+        let mut wire = *b"123456789\0\0\0\0";
+        wire[9..].copy_from_slice(&check_bytes(b"123456789"));
+        assert_eq!(open(&wire), Some(&b"123456789"[..]));
+        wire[3] ^= 4;
+        assert_eq!(open(&wire), None);
+        assert_eq!(open(&[1, 2]), None);
+        assert!(fragments(WIRE) == fragments(BLOCK));
+    }
+
+    #[test]
     fn airtime_of_a_whole_image_fits_the_hour() {
         let p = Profile::get(0).unwrap();
-        // 252 bytes at 200 kbit/s with preamble, sync, length and CRC.
-        assert_eq!(p.airtime_us(252), 10_680);
-        // 880 KB: about a minute with the margin, well under the 360 s an hour allows.
-        let us = p.estimate_us(880 * 1024, 163);
-        assert!((45_000_000..70_000_000).contains(&us), "{us}");
+        // 252 bytes at 100 kbit/s with preamble, sync, length and CRC.
+        assert_eq!(p.airtime_us(252), 21_360);
+        // A 1.36 MB image: under 3 minutes with the margin, so two fit in the 360 s an hour allows.
+        let us = p.estimate_us(1_363_000, 333);
+        assert!((120_000_000..180_000_000).contains(&us), "{us}");
         assert!(Profile::get(2).is_none());
     }
 }

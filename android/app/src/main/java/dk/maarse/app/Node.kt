@@ -1294,7 +1294,7 @@ object Node : LinkListener {
             is Ev.Sweep -> addSweep(ev)
             is Ev.SweepRecState -> RadioRec.onState("", ev)
             is Ev.DhtLine -> DhtCheck.onLine(ev)
-            is Ev.RemoteReply -> (ev.inner as? Ev.SweepRecState)?.let { RadioRec.onState(ev.from, it) } ?: run { if (!Crawl.onReply(ev.from, ev.inner)) RemoteAdmin.onReply(ev.from, ev.inner) }
+            is Ev.RemoteReply -> (ev.inner as? Ev.SweepRecState)?.let { RadioRec.onState(ev.from, it) } ?: run { if (!Crawl.onReply(ev.from, ev.inner) && !Firmware.onReply(ev.from, ev.inner)) RemoteAdmin.onReply(ev.from, ev.inner) }
             is Ev.Radio -> radio.value = ev.cfg
             is Ev.Board -> board.value = ev.board
             is Ev.Regions -> regions.value = ev

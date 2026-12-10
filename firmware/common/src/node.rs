@@ -1705,6 +1705,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         | Command::OtaEnd { .. }
                         | Command::OtaStatus
                         | Command::OtaConfirm { .. }
+                        | Command::FastOtaStart { .. }
                         | Command::Sensor { .. }
                         | Command::SweepRecStart { .. }
                         | Command::SweepRecStop
@@ -2291,6 +2292,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             ) => {
                 let ev = self.ota.handle(self.settings.ota(), &c, true);
                 reply(self, ev);
+                // The board too (the version is in the state), so that nobody has to be asked which one it is.
+                if matches!(c, Command::OtaStatus)
+                    && let Some(info) = self.ota.info()
+                {
+                    reply(self, info);
+                }
             }
             Ok(c @ Command::FastOtaStart { .. }) => {
                 // Accepted: the answer comes when the staging area is erased.

@@ -186,6 +186,8 @@ sealed class Ev {
     data class Joined(val channel: String, val name: String) : Ev()
     data class Log(val text: String) : Ev()
     data class Error(val req: Int, val code: Int, val text: String) : Ev()
+    /** What a node says about its firmware (reply to `otaStatus`). */
+    data class OtaState(val state: Int, val current: Long, val text: String) : Ev()
     data class Deposited(val msgId: Long) : Ev()
     data class CarryAcked(val msgId: Long) : Ev()
     data class Stats(val items: List<Pair<Int, Int>>) : Ev()
@@ -289,6 +291,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0x88 -> Ev.Joined(r.addr(1), r.txt(17))
         0x8e -> Ev.Log(r.txt(1))
         0x8f -> Ev.Error(r.u16(1), r.u8(3), r.txt(4))
+        0x9a -> Ev.OtaState(r.u8(3), r.u32(16).toLong() and 0xffffffffL, r.txt(20))
         0x90 -> Ev.Deposited(r.u64(1))
         0xc0 -> Ev.DhtLine(r.u16(1), r.u8(3), r.u8(4) != 0, r.txt(5))
         0xbe -> GpsInfo.parse(f.copyOfRange(1, f.size))?.let { Ev.Gps(it) } ?: Ev.Unknown(t)

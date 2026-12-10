@@ -8,7 +8,7 @@ use crate::node::emit;
 use embassy_time::{Duration, Instant};
 use maarse_core::Address;
 use maarse_core::companion::{Command, Event, FAST_NONE, OTA_ALLOW_DOWNGRADE, OTA_APPLY, ota_state, text};
-use maarse_core::fastota::{self, End, Profile, Stored};
+use maarse_core::fastota::{self, BLOCK, End, Profile, Stored};
 use maarse_crypto::ota::{Manifest, OtaError, Policy, State as Rx, board};
 
 /// Time from "ready" to the radio switch, so that the reply gets out first.
@@ -106,25 +106,6 @@ impl State {
         }
         self.spare.iter().all(Option::is_some)
     }
-}
-
-/// Size of an image block on `id`, and whether it is deflated on the air.
-fn layout(id: u16) -> (usize, bool) {
-    match id {
-        board::HELTEC_V4 | board::XIAO_ESP32S3 => (fastota::ESP_BLOCK, true),
-        _ => (fastota::NRF_BLOCK, false),
-    }
-}
-
-#[cfg(feature = "deflate")]
-fn unpack<'a>(data: &[u8], out: &'a mut [u8]) -> Option<&'a [u8]> {
-    let n = maarse_core::inflate::inflate(data, out)?;
-    Some(&out[..n])
-}
-
-#[cfg(not(feature = "deflate"))]
-fn unpack<'a>(_data: &[u8], _out: &'a mut [u8]) -> Option<&'a [u8]> {
-    None
 }
 
 fn end_text(end: End) -> &'static str {
@@ -228,7 +209,13 @@ impl OtaManager {
         self.rolled_back = false;
         let policy = Policy { public_key: key, board: port.board(), current_version: fw_version(), capacity: port.capacity() };
         let downgrade = flags & OTA_ALLOW_DOWNGRADE != 0 && remote.is_none();
-        if let Err(e) = Manifest::parse(manifest).and_then(|m| self.rx.begin(port, m, &policy, downgrade)) {
+        // A hash mismatch here means the record of an earlier attempt no longer fits what is in flash
+        // (after a USB flash, say). That record is gone now, so begin again instead of failing the attempt.
+        let started = Manifest::parse(manifest).and_then(|m| match self.rx.begin(port, m, &policy, downgrade) {
+            Err(OtaError::HashMismatch) => self.rx.begin(port, m, &policy, downgrade),
+            other => other,
+        });
+        if let Err(e) = started {
             return error(self, e.text());
         }
         self.fast.phase = Phase::Erasing(Plan { req, session, profile, dbm, apply: flags & OTA_APPLY != 0, remote });
@@ -293,8 +280,7 @@ impl OtaManager {
                 match done {
                     Ok(false) => self.fast.phase = Phase::Erasing(plan),
                     Ok(true) => {
-                        let (unit, _) = layout(self.board);
-                        let first = self.rx.next as usize / unit;
+                        let first = self.rx.next as usize / BLOCK;
                         let mut ev = self.state(plan.req, ota_state::FAST_READY, "Switching to the fast link");
                         if let Event::OtaState { next, .. } = &mut ev {
                             *next = first as u32;
@@ -321,15 +307,14 @@ impl OtaManager {
                 }
             }
             Phase::Switching(plan, at) if Instant::now() >= at => {
-                let (unit, _) = layout(self.board);
                 let size = self.rx.manifest.map_or(0, |m| m.size) as usize;
-                let first = (self.rx.next as usize / unit) as u16;
+                let first = (self.rx.next as usize / BLOCK) as u16;
                 if let Some(buf) = self.fast.take() {
                     FAST_JOB.signal(Job::Receive {
                         session: plan.session,
                         profile: plan.profile,
                         dbm: plan.dbm,
-                        blocks: size.div_ceil(unit) as u16,
+                        blocks: size.div_ceil(BLOCK) as u16,
                         first,
                         buf,
                     });
@@ -347,20 +332,18 @@ impl OtaManager {
         }
     }
 
-    /// Writes block `block`, which is `data` as it came over the air.
-    fn fast_store(&mut self, port: &mut dyn OtaPort, block: u16, data: &[u8], work: &mut [u8]) -> Stored {
-        let (unit, deflated) = layout(self.board);
+    /// Writes block `block`.
+    fn fast_store(&mut self, port: &mut dyn OtaPort, block: u16, data: &[u8]) -> Stored {
         let Some(m) = self.rx.manifest else { return Stored::Failed };
-        let at = block as usize * unit;
-        let want = unit.min((m.size as usize).saturating_sub(at));
-        let plain = if deflated { unpack(data, work) } else { Some(data) };
-        let Some(plain) = plain.filter(|p| p.len() == want && want > 0) else { return Stored::Again };
+        let at = block as usize * BLOCK;
+        let want = BLOCK.min((m.size as usize).saturating_sub(at));
+        let Some(data) = fastota::open(data).filter(|d| want > 0 && d.len() == want) else { return Stored::Again };
         // An interrupted attempt may have written the start of this block.
         let Some(skip) = (self.rx.next as usize).checked_sub(at) else { return Stored::Failed };
-        if skip >= plain.len() {
+        if skip >= data.len() {
             return Stored::Done;
         }
-        match self.rx.chunk(port, self.rx.next, &plain[skip..]) {
+        match self.rx.chunk(port, self.rx.next, &data[skip..]) {
             Ok(_) => Stored::Done,
             Err(e) => {
                 crate::node::log(e.text());
@@ -373,14 +356,10 @@ impl OtaManager {
     pub fn on_fast(&mut self, port: Option<&mut dyn OtaPort>, up: Up) {
         match up {
             Up::Store { block, len, buf } => {
-                let mut work = self.fast.take();
-                let result = match (port, work.as_deref_mut()) {
-                    (Some(p), Some(w)) => self.fast_store(p, block, &buf[..len.min(buf.len())], w),
-                    _ => Stored::Failed,
+                let result = match port {
+                    Some(p) => self.fast_store(p, block, &buf[..len.min(buf.len())]),
+                    None => Stored::Failed,
                 };
-                if let Some(w) = work {
-                    self.fast.put(w);
-                }
                 let _ = FAST_DOWN.try_send(Down::Stored { result, buf });
             }
             Up::Free(buf) => {
@@ -419,7 +398,7 @@ impl OtaManager {
                     Phase::Receiving(plan) => {
                         let complete = self.rx.state == Rx::Verified;
                         if complete && plan.apply {
-                            self.install_at = Some(Instant::now() + Duration::from_secs(2));
+                            self.install_at = Some(Instant::now() + Duration::from_millis(500));
                         }
                         let msg = if complete { "Fast update received and verified" } else { end_text(end) };
                         crate::node::log(msg);

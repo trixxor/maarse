@@ -286,6 +286,13 @@ pub struct Policy {
 /// the meta page (one block) is addressed separately. Writes are word aligned.
 pub trait Staging {
     fn erase_block(&mut self, offset: u32) -> Result<(), ()>;
+    /// Erases from `offset` and returns how many blocks (at most `blocks`, at
+    /// least one) went in one step: some flash chips erase a large area much
+    /// faster than block by block.
+    fn erase_blocks(&mut self, offset: u32, blocks: u32) -> Result<u32, ()> {
+        let _ = blocks;
+        self.erase_block(offset).map(|_| 1)
+    }
     fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), ()>;
     fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), ()>;
     fn erase_meta(&mut self) -> Result<(), ()>;
@@ -373,8 +380,9 @@ impl Receiver {
         if self.state != State::Receiving || self.erased >= m.size.div_ceil(BLOCK) {
             return Ok(true);
         }
-        st.erase_block(self.erased * BLOCK).map_err(|_| OtaError::Flash)?;
-        self.erased += 1;
+        let left = m.size.div_ceil(BLOCK) - self.erased;
+        let n = st.erase_blocks(self.erased * BLOCK, left).map_err(|_| OtaError::Flash)?;
+        self.erased += n.clamp(1, left);
         Ok(self.erased >= m.size.div_ceil(BLOCK))
     }
 

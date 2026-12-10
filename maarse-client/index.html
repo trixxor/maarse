@@ -1208,6 +1208,8 @@
 @media (max-width: 700px) { .wz-rail { display: none; } .wz-dlg { border-radius: 0; } .wz-ov { padding: 0; } }
 /* Set up a radio (guide) */
 .wz { max-width: 640px; padding: 4px 4px 24px; }
+.progress.fw-big { height: 18px; border-radius: 9px; margin: 12px 0; } .progress.fw-big > div { height: 100%; }
+#fw-adv { max-width: 640px; }
 .wz h3 { font-size: 20px; margin: 6px 0 6px; line-height: 1.25; }
 .wz-sub { color: var(--muted); margin: 0 0 16px; }
 .wz-head { color: var(--muted); font-size: 13px; }
@@ -2744,6 +2746,7 @@ function onEvent(ev) {
       if (i.type === "sweepRecState") { xpRecState(ev.from, i); break; }
       if (crawlOnReply(ev.from, i)) break;
       if (batchOnReply(ev.from, i)) break;
+      if (fnOnReply(ev.from, i)) break;
       if (ev.from !== state.target) break;
       if (i.type === "stats" || i.type === "radio") state.remoteNote = null;
       if (i.type === "stats" || i.type === "radio" || i.type === "neighbors") delete state.remoteAsked[i.type];
@@ -5530,17 +5533,11 @@ function fwPaint() {
   const b = document.getElementById("fw-host");
   if (b) { b.replaceChildren(); fwBuild(b); }
 }
-function fwAgo(t) { return t ? hsAgo(Math.max(0, Math.round(Date.now() / 1000 - t))) + " ago" : "not yet"; }
 // A radio behind the phone's Bluetooth bridge has the link name "modem 127.0.0.1:47081"; show the board instead (Android: radioName).
 function fwRadioName(name) {
   if (!String(name).startsWith("modem ")) return name;
   const d = (fw.data?.devices || []).find(x => x.name === name);
   return (d?.board_name || "Radio") + " (Bluetooth)";
-}
-async function fwUpdate(d, source, version) {
-  const what = source === "local" ? "your own build" : "the latest release";
-  if (!await askConfirm(`Update ${fwRadioName(d.name)} to ${version} (${what})? The radio restarts and is away for about a minute.`)) return;
-  await fwLoad("/api/firmware/update", "POST", { id: d.id, source });
 }
 async function fwUpload(files) {
   for (const f of files) {
@@ -5548,66 +5545,287 @@ async function fwUpload(files) {
     await fwLoad("/api/firmware/upload?name=" + encodeURIComponent(f.name), "POST", bytes, true);
   }
 }
-function fwDeviceRow(d) {
-  const kind = { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[d.kind] || d.kind;
-  const row = el("div", { className: "row" }, el("b", { textContent: d.board_name || "Radio" }), " ",
-    el("span", { className: "hint", textContent: String(d.name).startsWith("modem ") ? kind : `${kind} · ${d.name}` }));
-  const line = el("div", { className: "hint" });
-  let canAct = false;
-  if (d.state === 255) line.textContent = "Waiting for an answer. A radio with older firmware never answers: update it once over USB with the web flasher, and from then on it updates here.";
-  else if (d.state === 5) line.textContent = "This radio cannot be updated over the air" + (d.note ? ": " + d.note : ".");
-  else if (!d.board) line.textContent = "Older firmware that cannot update itself. Update it once over USB with the web flasher; after that it updates here.";
-  else if (d.trial) {
-    // The new firmware runs on trial: it must be kept, or the radio goes back by itself.
-    line.textContent = `Testing the new firmware – ${Math.max(1, Math.ceil(d.trial_left / 60))} min left`;
-    row.append(line, el("div", { className: "row" },
-      el("button", { className: "primary", textContent: "Keep this version", onclick: () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep: true }) }),
+// ---------- the guided update: my radio, or a repeater near me ----------
+// Same steps and wording as the Android app (ui/FirmwareScreen.kt). The person sees one thing per
+// screen; versions, files and everything technical live under "Advanced" at the bottom.
+const FW_BOARDS = { 1: "xiao-nrf52840", 2: "wismesh-tag", 3: "heltec-v4", 4: "xiao-esp32s3" };
+const FW_PRODUCTS = { "heltec-v4": "Heltec V4", "xiao-nrf52840": "XIAO nRF52840", "xiao-esp32s3": "XIAO ESP32-S3", "wismesh-tag": "WisMesh Tag" };
+const fwVer = v => `${v >>> 16}.${(v >>> 8) & 255}.${v & 255}`;
+const FW_WHY = {
+  not_admin: "You are not allowed to update this repeater.",
+  no_answer: "The repeater did not answer. Move closer to it.",
+  budget: "Your radio has sent as much as it may this hour. Try again later.",
+  board: "This radio cannot be updated this way.",
+  sender: "Your own radio stopped answering. Check that it is connected.",
+  sender_old: "Your own radio needs an update first.",
+  up_to_date: "It already has the newest version.",
+  went_back: "The new version did not start properly.",
+  stopped: "You stopped the update.",
+  download: "The new version could not be downloaded. Check your internet connection.",
+};
+// Why a check stopped: title and the one thing to do.
+const FW_PROBLEMS = {
+  no_radio: ["Connect your own radio", "Plug it in with a cable, or connect it with Bluetooth."],
+  old_radio: ["Your radio needs an update first", "Go back and choose “Update my radio”."],
+  silent: ["Your radio does not answer", "Unplug it and plug it in again."],
+  cable: ["This radio needs a cable once", "Update it once with the web flasher."],
+  no_answer: ["The repeater did not answer", "Move closer to it."],
+  not_admin: ["You may not update this repeater", "Ask its owner to add your address as administrator."],
+  board: ["This repeater cannot be updated this way", "Update it once with a cable."],
+  download: ["The new version could not be downloaded", "Check your internet connection."],
+};
+const ff = { flow: null, own: false, ask: null, advOpen: false };
+const fwSenders = d => d.devices.filter(x => x.kind !== "wifi-modem" && x.board);
+function fwHeard(addr) {
+  const n = state.neighbors.find(n => addr.startsWith(n.prefix));
+  if (!n) return [-1000, "Not heard directly. Move closer to it."];
+  return [n.snr, n.snr >= 0 ? "Heard well" : n.snr >= -7 ? "Heard fairly well" : "Heard weakly"];
+}
+// The newest firmware for a board: the release, or the person's own file if they chose that.
+function fwOffer(d, board) {
+  const b = (ff.own ? d.local.filter(b => b.image) : d.github.boards).find(b => b.name === board);
+  return b ? { source: ff.own ? "local" : "github", version: b.version, text: b.version_text } : null;
+}
+// A repeater answers a version question over the network with two replies (case "remoteReply").
+function fnOnReply(from, i) {
+  const a = ff.ask;
+  if (!a || a.node !== from || !["ota", "board", "error"].includes(i.type)) return false;
+  if (i.type === "ota") a.current = i.current;
+  if (i.type === "board") a.board = i.board;
+  if (i.type === "error") a.done(/not an administrator/i.test(i.text) ? "not_admin" : "no_answer");
+  else if (a.current !== undefined && a.board !== undefined) a.done("");
+  // The version came; the second reply should follow shortly.
+  else if (a.current !== undefined) { clearTimeout(a.timer); a.timer = setTimeout(() => a.done("board"), 10000); }
+  return true;
+}
+function fwAskRepeater(node) {
+  return new Promise(resolve => {
+    const a = ff.ask = { node };
+    a.done = problem => { clearTimeout(a.timer); if (ff.ask === a) ff.ask = null; resolve({ ...a, problem }); };
+    a.timer = setTimeout(() => a.done("no_answer"), 30000);
+    transport.send(Cmd.remote(state.nextReq++ & 0xffff, node, Cmd.otaStatus()));
+  });
+}
+function fwGo(step, more) {
+  if (!ff.flow) return;
+  Object.assign(ff.flow, more, { step });
+  fwPaint();
+}
+function fwHome() { ff.flow = null; ff.ask = null; fwPaint(); }
+function fwBegin(kind) {
+  const d = fw.data;
+  ff.flow = { kind, step: "which", id: d.devices[0]?.id, node: "" };
+  if (kind === "repeater") { transport?.send(Cmd.getNeighbors()); fwPaint(); }
+  else if (d.devices.find(x => x.trial)) fwGo("trial", { id: d.devices.find(x => x.trial).id });
+  else if (d.devices.length > 1) fwPaint();
+  else fwCheck();
+}
+async function fwCheck() {
+  const f = ff.flow;
+  const seq = f.seq = (f.seq || 0) + 1;
+  const live = () => ff.flow === f && f.seq === seq;
+  const problem = p => { if (live()) fwGo("checked", { outcome: "problem", problem: p }); };
+  fwGo("check", { at: 0 });
+  await fwLoad();
+  if (!live()) return;
+  let d = fw.data, board, current;
+  if (!d) return problem("no_radio");
+  const fetchNew = async () => {
+    if (!ff.own && (Date.now() / 1000 - d.github.checked_at > 600 || !d.github.boards.length)) await fwLoad("/api/firmware/check", "POST", {});
+    d = fw.data;
+  };
+  if (f.kind === "radio") {
+    // A radio that reconnects gets a new number.
+    let dev = d.devices.find(x => x.id === f.id) || (d.devices.length === 1 ? d.devices[0] : null);
+    if (!dev) return problem("no_radio");
+    f.id = dev.id;
+    if (dev.state === 255) return problem("silent");
+    if (dev.state === 5 || !dev.board) return problem("cable");
+    fwGo("check", { at: 2 });
+    await fetchNew();
+    if (!live()) return;
+    dev = d.devices.find(x => x.id === f.id) || dev;
+    board = dev.board_name; current = dev.current;
+    f.name = FW_PRODUCTS[board] || "Radio";
+  } else {
+    const senders = fwSenders(d);
+    if (!senders.length) return problem(d.devices.some(x => x.kind !== "wifi-modem") ? "old_radio" : "no_radio");
+    f.id = senders[0].id;
+    fwGo("check", { at: 1 });
+    const a = await fwAskRepeater(f.node);
+    if (!live()) return;
+    if (a.problem) return problem(a.problem);
+    board = FW_BOARDS[a.board]; current = a.current;
+    if (!board) return problem("board");
+    f.name = label(f.node);
+    fwGo("check", { at: 2 });
+    await fetchNew();
+    if (!live()) return;
+  }
+  const offer = fwOffer(d, board);
+  if (!offer) return problem("download");
+  fwGo("checked", { outcome: offer.version > current ? "new" : "current", board, source: offer.source, from: fwVer(current), to: offer.text });
+}
+async function fwStart() {
+  const f = ff.flow;
+  fwGo("progress", { job: 0, p0: null, t0: Math.floor(Date.now() / 1000) });
+  await (f.kind === "radio" ? fwLoad("/api/firmware/update", "POST", { id: f.id, source: f.source })
+    : fwLoad("/api/firmware/fast", "POST", { sender: f.id, node: f.node, board: f.board, source: f.source }));
+  if (ff.flow !== f) return;
+  const j = fw.data?.job;
+  if (j && j.started >= f.t0 - 5) { f.job = j.started; fwPaint(); }
+  else fwGo("result", { ok: false, reason: /up to date/i.test(fw.msg) ? "up_to_date" : /GitHub|download|firmware for|image/i.test(fw.msg) ? "download" : "" });
+}
+// Follows the host's job: a running one is shown even after leaving the page and coming back.
+function fwFollow(d) {
+  const j = d.job;
+  if (!j) return;
+  if (!ff.flow && j.state === "running") ff.flow = { kind: j.node || j.fast ? "repeater" : "radio", step: "progress", node: j.node, id: j.id, job: j.started };
+  const f = ff.flow;
+  if (f?.step === "progress" && f.job === j.started && j.state !== "running") {
+    Object.assign(f, { step: "result", ok: j.state === "done", reason: j.reason,
+      unsure: j.state !== "done" && j.total > 0 && j.sent >= j.total && j.reason !== "went_back" });
+  }
+}
+function fwTimeLeft(f, j) {
+  if (!j || !j.sent) return "Getting ready…";
+  if (j.sent >= j.total) return "Almost done. Restarting…";
+  if (!f.p0) f.p0 = { at: Date.now(), sent: j.sent };
+  const rate = (j.sent - f.p0.sent) / ((Date.now() - f.p0.at) / 1000);
+  if (!(rate > 0)) return "This takes a few minutes.";
+  const mins = Math.max(1, Math.ceil((j.total - j.sent) / rate / 60));
+  return mins === 1 ? "About 1 minute left" : t("About {0} minutes left", mins);
+}
+const fwBtn = (text, onclick, primary, disabled) => el("button", { className: "wz-btn" + (primary ? " primary" : ""), textContent: text, onclick, disabled: !!disabled });
+function fwChoice(title, status, onclick, disabled, chosen) {
+  const b = el("button", { className: "wz-opt", disabled: !!disabled, onclick }, el("span", { style: "flex:1" }, el("b", { textContent: title }), el("span", { className: "wz-t", textContent: status })));
+  if (chosen !== undefined) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", chosen); b.append(el("span", { className: "wz-radio", style: "flex:none" })); }
+  return b;
+}
+function fwFlowBuild(w, d) {
+  const f = ff.flow, rep = f.kind === "repeater";
+  const box = el("div", { className: "wz" });
+  const order = rep ? ["which", "check", "ready", "progress", "result"] : ["check", "ready", "progress", "result"];
+  const at = order.indexOf(f.step === "checked" ? "check" : f.step === "which" && !rep ? "check" : f.step);
+  if (at >= 0) box.append(el("div", { className: "wz-dots", role: "img", "aria-label": t("Step {0} of {1}", at + 1, order.length) }, ...order.map((_, i) => el("i", { className: i <= at ? "on" : "" }))));
+  const head = (title, sub) => { box.append(el("h3", { textContent: title })); if (sub) box.append(el("p", { className: "wz-sub", textContent: sub })); };
+  const foot = (...kids) => box.append(el("div", { className: "wz-foot" }, ...kids));
+  const toStart = () => fwBtn("Back", rep ? () => fwGo("which") : fwHome);
+  if (f.step === "which") {
+    if (rep) {
+      head("Which repeater?");
+      const reps = [...state.nodeInfo.values()].filter(n => n.role >= 1 && n.role <= 3 && !n.person)
+        .map(n => ({ addr: n.addr, heard: fwHeard(n.addr) })).sort((a, b) => b.heard[0] - a.heard[0] || label(a.addr).localeCompare(label(b.addr)));
+      if (!reps.length) box.append(el("div", { className: "wz-note", textContent: "No repeater has been heard yet. Move closer to the repeater and wait a minute." }));
+      for (const r of reps) {
+        const b = fwChoice(label(r.addr), r.heard[1], () => fwGo("which", { node: r.addr }), false, f.node === r.addr);
+        b.querySelector("b").translate = false;
+        box.append(b);
+      }
+      foot(fwBtn("Back", fwHome), fwBtn("Continue", fwCheck, true, !f.node));
+    } else {
+      head("Which radio?");
+      for (const x of d.devices) box.append(fwChoice(FW_PRODUCTS[x.board_name] || "Radio", { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[x.kind] || x.kind,
+        () => fwGo("which", { id: x.id }), false, f.id === x.id));
+      foot(fwBtn("Back", fwHome), fwBtn("Continue", fwCheck, true));
+    }
+  } else if (f.step === "check") {
+    head(rep ? "Checking the repeater…" : "Checking your radio…");
+    const names = ["Your radio", rep ? "The repeater" : null, "The new version"];
+    box.append(el("ul", { className: "wz-chk" }, ...names.map((n, i) => n && el("li", { className: i < f.at ? "done" : i === f.at ? "run" : "wait" },
+      el("span", { className: "wz-st" }), el("span", { textContent: n }))).filter(Boolean)));
+    foot(toStart());
+  } else if (f.step === "checked") {
+    if (f.outcome === "new") {
+      head("New version available");
+      box.append(el("p", { className: "wz-sub" }, el("b", { textContent: f.name, translate: false }), ": ", el("span", { textContent: t("version {0} → {1}", f.from, f.to) })));
+      foot(toStart(), fwBtn("Continue", () => fwGo("ready"), true));
+    } else if (f.outcome === "current") {
+      head("Already up to date", rep ? "The repeater has the newest version." : "Your radio has the newest version.");
+      foot(toStart(), fwBtn("Done", fwHome, true));
+    } else {
+      const [title, todo] = FW_PROBLEMS[f.problem];
+      head(title, todo);
+      if (f.problem === "not_admin") box.append(el("div", { className: "wz-note mono", style: "user-select:all;overflow-wrap:anywhere", textContent: state.me || "", translate: false }));
+      foot(toStart(), fwBtn("Try again", fwCheck, true));
+    }
+  } else if (f.step === "ready") {
+    head("Ready");
+    const lines = rep ? ["Stand within about 20 metres of the repeater, with a clear view of it if you can.", "It takes a few minutes.",
+      "The repeater is offline while it updates.", "Keep Må:rse open and do not move your radio."]
+      : ["It takes a few minutes.", "Your radio is offline while it updates.", "Keep Må:rse open and do not unplug your radio."];
+    box.append(el("ul", { className: "wz-chk" }, ...lines.map(l => el("li", { textContent: l }))));
+    foot(fwBtn("Back", () => fwGo("checked")), fwBtn("Start update", fwStart, true));
+  } else if (f.step === "progress") {
+    head(rep ? "Updating the repeater" : "Updating your radio");
+    const j = d.job && d.job.started === f.job ? d.job : null;
+    const bar = el("div", { className: "progress fw-big", role: "progressbar" }, el("div"));
+    bar.firstChild.style.width = (j?.total ? Math.floor(100 * j.sent / j.total) : 0) + "%";
+    box.append(bar, el("p", { className: "wz-sub", textContent: fwTimeLeft(f, j) }),
+      el("p", { className: "wz-sub", textContent: rep ? "Keep Må:rse open and do not move your radio." : "Keep Må:rse open and do not unplug your radio." }));
+    // Once everything is sent, stopping would only make the radio go back.
+    if (j && (!j.total || j.sent < j.total)) box.append(el("button", { className: "wz-link", textContent: "Stop", onclick: () => fwLoad("/api/firmware/stop", "POST", {}) }));
+  } else if (f.step === "result") {
+    const title = f.ok ? (rep ? "The repeater is updated" : "Your radio is updated") : f.unsure ? "We could not confirm the update"
+      : rep ? "Nothing was changed, the repeater works as before" : "Nothing was changed, your radio works as before";
+    const why = f.ok ? "" : f.unsure ? "Wait a few minutes, then try again to check." : FW_WHY[f.reason] || "Something went wrong along the way.";
+    box.append(el("div", { className: "wz-big" }, el("div", { className: "wz-badge" + (f.ok ? "" : " bad"), textContent: f.ok ? "✓" : "!" }), el("h3", { textContent: title }), why ? el("p", { className: "wz-sub", textContent: why }) : ""));
+    if (f.ok) foot(fwBtn("Done", fwHome, true));
+    else foot(fwBtn("Done", fwHome), fwBtn("Try again", () => (rep && !f.node ? fwBegin("repeater") : fwCheck()), true));
+  } else if (f.step === "trial") {
+    const dev = d.devices.find(x => x.id === f.id);
+    if (!dev?.trial) { head("Your radio is ready"); foot(fwBtn("Done", fwHome, true)); }
+    else {
+      head("A new version is being tried out", t("{0} minutes left. Keep it if your radio works as it should.", Math.max(1, Math.ceil(dev.trial_left / 60))));
+      const answer = keep => async () => { await fwLoad("/api/firmware/confirm", "POST", { id: dev.id, keep }); fwHome(); };
+      foot(fwBtn("Back", fwHome), fwBtn("Keep this version", answer(true), true));
       // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
-      d.kind === "wifi-modem" ? el("span", { className: "hint", textContent: "To go back, restart the radio." })
-        : el("button", { textContent: "Go back", onclick: () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep: false }) })));
-    return row;
+      box.append(dev.kind === "wifi-modem" ? el("p", { className: "wz-sub", textContent: "To go back, restart the radio." }) : el("button", { className: "wz-link", textContent: "Go back to the old version", onclick: answer(false) }));
+    }
   }
-  else { line.textContent = `Running ${d.current_text}` + (d.github_newer || d.local_newer ? "" : " · up to date"); canAct = true; }
-  row.append(line);
-  if (d.rolled_back) row.append(el("div", { className: "warn", textContent: "The radio went back to the previous firmware." }));
-  if (canAct) {
-    const btns = el("div", { className: "row" });
-    const busy = fw.data?.job?.state === "running";
-    if (d.github_newer) btns.append(el("button", { className: "primary", textContent: "Update to " + d.github_newer, disabled: busy, onclick: () => fwUpdate(d, "github", d.github_newer) }));
-    if (d.local_newer && d.local_newer !== d.github_newer) btns.append(el("button", { textContent: "Update to " + d.local_newer + " (my file)", disabled: busy, onclick: () => fwUpdate(d, "local", d.local_newer) }));
-    if (btns.childNodes.length) row.append(btns);
+  w.append(box);
+}
+// The page itself: at most two big choices.
+function fwHomeBuild(w, d) {
+  const box = el("div", { className: "wz" });
+  if (!(transport instanceof WsTransport)) {
+    box.append(el("div", { className: "wz-note", textContent: "Updating needs the Må:rse program on a computer or a phone, with your radio connected to it." }));
+  } else {
+    const dev = d.devices;
+    if (dev.length) {
+      const status = dev.some(x => x.trial) ? "A new version is being tried out" : dev.some(x => ff.own ? x.local_newer : x.github_newer) ? "A new version is ready"
+        : dev.every(x => x.board && x.state !== 255) && d.github.checked_at ? "Up to date" : "Check for a new version";
+      box.append(fwChoice("Update my radio", status, () => fwBegin("radio")));
+    }
+    box.append(fwChoice("Update a repeater", fwSenders(d).length ? "A repeater near you" : "Connect your own radio first", () => fwBegin("repeater")));
   }
-  return row;
+  w.append(box);
 }
 function fwBuild(w) {
   const d = fw.data;
+  if (d) fwFollow(d);
+  const adv = document.getElementById("fw-adv");
+  if (adv) adv.hidden = !!ff.flow;
+  if (ff.flow && d) { fwFlowBuild(w, d); return; }
   if (fw.err) w.append(el("div", { className: "warn", textContent: fw.err }));
-  if (!d) { w.append(el("p", { className: "hint", textContent: "Loading…" })); return; }
-  w.append(el("h3", { textContent: "Your radios" }));
-  if (!d.devices.length) w.append(el("p", { className: "hint", textContent: "No radio is connected to this computer. A radio on USB or on Wi-Fi shows up here." }));
-  for (const dev of d.devices) w.append(fwDeviceRow(dev));
-  const j = d.job;
-  if (j && (j.state === "running" || Date.now() / 1000 - j.started < 1800)) {
-    const pct = j.total ? Math.floor(100 * j.sent / j.total) : 0;
-    const box = el("div", { className: "row" }, el("b", { textContent: `${fwRadioName(j.name)} → ${j.version}` }), " ",
-      // The host's text in its own node, so the translation finds it as a whole.
-      j.state === "error" ? el("span", { className: "hint" }, el("span", { textContent: "Failed:" }), " ", el("span", { textContent: j.text }))
-        : el("span", { className: "hint" }, el("span", { textContent: j.text }), ` (${pct} %)`));
-    const bar = el("div", { className: "progress" }, el("div"));
-    bar.firstChild.style.width = (j.state === "done" ? 100 : pct) + "%";
-    box.append(bar);
-    if (j.state === "running") box.append(el("div", { className: "row" }, el("button", { textContent: "Stop", onclick: () => fwLoad("/api/firmware/stop", "POST", {}) })));
-    w.append(box);
-  }
+  if (!d && transport instanceof WsTransport) { w.append(el("p", { className: "hint", textContent: "Loading…" })); return; }
+  fwHomeBuild(w, d);
+  const info = document.getElementById("fw-adv-info");
+  if (info && d) { info.replaceChildren(); fwAdvanced(info, d); }
+}
+function fwAdvanced(w, d) {
   if (fw.msg) w.append(el("p", { className: "hint", textContent: fw.msg }));
-  w.append(el("h3", { textContent: "Where the firmware comes from" }));
-  const gh = d.github;
-  const have = gh.boards.map(b => `${b.name} ${b.version_text}`).join(", ");
-  const check = el("button", { textContent: "Check for a new release", onclick: () => fwLoad("/api/firmware/check", "POST", {}) });
-  w.append(el("div", { className: "row" }, el("b", { textContent: "Latest release on GitHub" }), " ",
-    el("span", { className: "hint", textContent: (have || "nothing found yet") + " · checked " + fwAgo(gh.checked_at) + (gh.error ? " · " + gh.error : "") }), check));
-  if (d.local.length) w.append(el("div", { className: "row" }, el("b", { textContent: "Your own files" }), " ",
-    el("span", { className: "hint", textContent: d.local.map(b => `${b.name} ${b.version_text}` + (b.image ? "" : " (image missing)")).join(", ") })));
+  if (d.local.length) {
+    const cb = el("input", { type: "checkbox", checked: ff.own });
+    cb.onchange = () => { ff.own = cb.checked; fwPaint(); };
+    w.append(el("label", { className: "row" }, cb, " ", el("span", { textContent: "Use my own file instead of the latest release" })),
+      el("p", { className: "hint", textContent: t("Your own files: {0}", d.local.map(b => `${b.name} ${b.version_text}` + (b.image ? "" : " " + t("(image missing)"))).join(", ")) }));
+  }
+  for (const x of d.devices) w.append(el("p", { className: "hint", textContent: [x.board_name || "Radio", String(x.name).startsWith("modem ") ? "" : x.name, x.current_text].filter(Boolean).join(" · "), translate: false }));
+  const have = d.github.boards.map(b => `${b.name} ${b.version_text}`).join(", ");
+  w.append(el("p", { className: "hint", textContent: t("Latest release on GitHub: {0}", have || t("nothing found yet")) }),
+    el("button", { textContent: "Check for a new release", onclick: () => fwLoad("/api/firmware/check", "POST", {}) }));
+  if (d.job) w.append(el("p", { className: "hint" }, el("span", { textContent: "Last update:" }), " ", el("span", { textContent: d.job.text })));
   if (!d.can_verify) w.append(el("p", { className: "hint", textContent: "This build of the host has no release key, so it cannot check signatures itself; the radio still does." }));
 }
 function fwUploadBox() {
@@ -5620,11 +5838,17 @@ function fwUploadBox() {
 
 function renderFirmware(box) {
   $("chat-title").textContent = "Firmware update";
-  $("chat-sub").textContent = "Signed firmware over USB, Bluetooth, Wi-Fi or the network";
+  $("chat-sub").textContent = "";
   const host = el("div", { id: "fw-host" });
-  box.append(host, fwUploadBox(), el("h3", { textContent: "Update the connected radio directly" }));
+  const adv = el("details", { id: "fw-adv", className: "wz-det", open: ff.advOpen });
+  adv.ontoggle = () => { ff.advOpen = adv.open; };
+  const inner = el("div", {});
+  adv.append(el("summary", { textContent: "Advanced" }), inner);
+  box.append(host, adv);
+  inner.append(el("div", { id: "fw-adv-info" }), fwUploadBox(), el("h3", { textContent: "Update the connected radio directly" }));
   fwBuild(host);
   if (Date.now() - fw.at > 3000) fwLoad(); else fwSchedule();
+  box = inner;
   targetPicker(box);
   if (!ota.running) ota.target = state.target;
   const w = document.createElement("div");

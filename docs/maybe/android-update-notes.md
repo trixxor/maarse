@@ -83,3 +83,19 @@ Bluetooth code again). XIAO nRF52840: released 0.9.21 UF2 by cable, client role,
 administrators, same identity and settings. Tag and lab XIAO not used. Phone: this
 build of the app, same mode and chosen radio as before, language English, test files
 and the pairing removed. Throwaway key and test images deleted.
+
+## Leftovers done (10 Dec 2026, later)
+
+- A radio chosen under "How this phone connects" is connected at once when that way is in use (a phone node
+  also switches the modem on). A way not in use still waits for "Connect". Seen on the phone: choosing an
+  unpaired radio brought up Android's pairing request with no further button.
+- Before an unpaired Bluetooth radio is used, the app says that a new radio has the code 123456 (seen in
+  English and Danish). The web client says it on "How this computer connects".
+- Web client: "Radio on this computer" applies the chosen port at once (checked in headless Edge with a
+  stand-in host, not against a real one).
+- Firmware update texts from the host and the radio are in i18n/da.json ("Filen er gemt." seen on the phone).
+
+Not tested: typing the code and the modem connection after pairing (cancelled at the pairing request), server
+mode, "Through my radio only", a USB radio. `tools/setup_guide_browser_test.mjs` has 4 failures (map pin, and
+role/name/place) both with and without these changes. "Your pages" still shows one English host text in Danish
+("Not sharing: this node is a client...").

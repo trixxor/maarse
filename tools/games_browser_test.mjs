@@ -52,6 +52,7 @@ async function open(port) {
   const shot = async (name) => {
     if (!shots) return;
     await sleep(300);
+    await cdp("Page.bringToFront");
     const r = await cdp("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(shots, name + ".png"), Buffer.from(r.result.data, "base64"));
   };
@@ -227,16 +228,17 @@ try {
   await wait(a, "backgammon", "lost");
   await wait(b, "backgammon", "won");
   ok("Backgammon given up");
+  const openWords = async (p) => { await p.until(`gm.games.some(g => g.game === "words")`, "the word game"); await p.ev(`gmOpen(gm.games.find(g => g.game === "words"))`); };
   // Word tiles: a word with tiles from our own rack, a pass, a swap, and giving up.
   await a.closeDialogs(); await b.closeDialogs();
   await chat(a, B); await chat(b, A);
   await challenge(a, "Word tiles");
   await wait(b, "words", "invited");
-  await b.closeDialogs(); await open1(b);
+  await b.closeDialogs(); await openWords(b);
   await b.shot("21-words-invited");
   await b.click("Accept");
   await turnOf(a, "words");
-  await a.closeDialogs(); await a.ev(`fsClose()`); await open1(a);
+  await a.closeDialogs(); await a.ev(`fsClose()`); await openWords(a);
   await a.until(`document.querySelector(".gm-words")`, "the word board");
   const rack = await a.ev(`gm.games.find(g => g.game === "words").board.rack`);
   if (rack.length !== 7) throw new Error("expected seven tiles, got " + rack);
@@ -254,20 +256,20 @@ try {
   await a.until(`[...document.querySelectorAll("button")].some(x => x.textContent.trim() === "Send move" && !x.disabled)`, "Send move");
   await a.click("Send move");
   await turnOf(b, "words");
-  await b.closeDialogs(); await open1(b);
+  await b.closeDialogs(); await openWords(b);
   await b.until(`document.querySelector(".gm-words .tile")`, "their word on my board");
   if (!await b.ev(`document.querySelector(".gm-game").innerText.includes(${JSON.stringify(word)})`)) throw new Error("the other side does not say which word was played");
   await b.shot("23-words-board");
   await b.click("Pass"); await b.click("Pass");
   await turnOf(a, "words");
-  await a.closeDialogs(); await open1(a);
+  await a.closeDialogs(); await openWords(a);
   await a.click("Swap tiles");
   await a.ev(`document.querySelector(".gm-rack button").click()`);
   await a.click("Swap 1 tiles");
   await turnOf(b, "words");
   ok("Word tiles: a word made of our own tiles, seen by the other side, a pass and a swap");
   await a.closeDialogs(); await a.ev(`fsClose()`);
-  await open1(a); await a.click("Give up"); await a.click("Give up");
+  await openWords(a); await a.click("Give up"); await a.click("Give up");
   await wait(a, "words", "lost");
   await wait(b, "words", "won");
   ok("Word tiles given up");

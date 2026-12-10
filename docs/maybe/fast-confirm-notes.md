@@ -1,7 +1,7 @@
 # Fast confirm after a firmware update over the mesh
 
-Status: built and tested on branch `fast-confirm` (from v0.9.21). Not released,
-not merged. Measured on the desk on 10 Dec 2026, one run per case.
+Status: built on top of v0.9.21 and merged into the local `main`. Not pushed, not
+released. Measured on the desk on 10 Dec 2026, one run per case.
 
 ## Where the time went on 0.9.21
 
@@ -48,13 +48,17 @@ signed with a throwaway key. Times are from the last data.
 
 The nRF52840 takes longer to come up with the new image than the Heltec.
 
-## Seen, not fixed
+## A start that got no answer
 
-One attempt failed before any data was sent ("The radio to be updated does not
-answer", 120 s). The Heltec had been restarted by cable, and the host sent the
-start command in its saved session. The node could not read it and the retries
-carried the same bytes. The next attempt worked. This path is unchanged from
-0.9.21. A start command that is sent again in the new session would fix it.
+One attempt on the desk failed before any data was sent ("The radio to be updated
+does not answer", 120 s). The Heltec had been restarted by cable, and the host
+sent the start command in its saved session. The node could not read it, and the
+router's retries carried the same bytes.
+
+The host now sends the start command again after 25 s without an answer, by then
+in the new session. A node that did receive the first one answers a repeat with
+"An update is already running"; the host then waits for the first answer. Only
+the host changed, so it also helps with a node on 0.9.21. Tested on the PC only.
 
 ## Resources compared with 0.9.21
 
@@ -70,6 +74,7 @@ Measured before the route fix, which adds little code.
 ## Not tested
 
 - A lost report or a lost confirmation on the air (PC tests only).
+- The repeated start command on hardware.
 - A rollback on hardware with the new report.
 - XIAO ESP32-S3 and WisMesh Tag as target.
 - A target at a distance or more than one hop away.

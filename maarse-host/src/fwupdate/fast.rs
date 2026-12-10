@@ -49,6 +49,15 @@ const ATTEMPTS: u32 = 3;
 const READY_WAIT: Duration = Duration::from_secs(120);
 #[cfg(test)]
 const READY_WAIT: Duration = Duration::from_secs(3);
+/// A start command that got no answer is sent again. A node that restarted
+/// since we last spoke cannot read the first one: it asks for a new encryption
+/// session, and only a command sent after that reaches it.
+#[cfg(not(test))]
+const START_AGAIN: Duration = Duration::from_secs(25);
+#[cfg(test)]
+const START_AGAIN: Duration = Duration::from_millis(800);
+/// What a node answers to a start command while it works on an earlier one.
+const BUSY: &str = "An update is already running";
 /// The sender reports at least once a second while it waits for the host and
 /// at every finished block.
 #[cfg(not(test))]
@@ -153,21 +162,38 @@ fn session_id() -> u16 {
 fn ready(target: &Endpoint, session: u16, radio: Radio, manifest: &[u8]) -> Result<u16, String> {
     while target.rx.try_recv().is_ok() {}
     let Radio { profile, dbm } = radio;
-    target.command(Command::FastOtaStart { req: session, session, profile, dbm, flags: OTA_APPLY, manifest: text(manifest) })?;
+    let start = || target.command(Command::FastOtaStart { req: session, session, profile, dbm, flags: OTA_APPLY, manifest: text(manifest) });
+    start()?;
     let until = Instant::now() + READY_WAIT;
+    // When to send it again; never once the node has answered.
+    let mut again = Some(Instant::now() + START_AGAIN);
+    let (mut repeated, mut busy) = (false, false);
     loop {
         if STOP.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
         }
-        let left = until.checked_duration_since(Instant::now()).ok_or("The radio to be updated does not answer.")?;
-        let Ok(ev) = target.rx.recv_timeout(left.min(Duration::from_millis(500))) else { continue };
+        let Some(left) = until.checked_duration_since(Instant::now()) else {
+            return Err(if busy { BUSY } else { "The radio to be updated does not answer." }.into());
+        };
+        if again.is_some_and(|at| Instant::now() >= at) {
+            start()?;
+            repeated = true;
+            again = Some(Instant::now() + START_AGAIN);
+        }
+        let Ok(ev) = target.rx.recv_timeout(left.min(Duration::from_millis(100))) else { continue };
         if let Event::Error { text, .. } = &ev {
             return Err(String::from_utf8_lossy(text).into_owned());
         }
-        if let Event::OtaState { req, state, next, text, .. } = ev {
+        if let Event::OtaState { req, state, next, text, .. } = ev
+            && req == session
+        {
             match state {
-                ota_state::FAST_READY if req == session => return Ok(next as u16),
-                ota_state::ERROR | ota_state::UNSUPPORTED if req == session => return Err(String::from_utf8_lossy(&text).into_owned()),
+                ota_state::FAST_READY => return Ok(next as u16),
+                // A repeat reached a node that had the first one after all
+                // (it is still erasing): its answer is on the way.
+                ota_state::ERROR if repeated && text.as_slice() == BUSY.as_bytes() => (busy, again) = (true, None),
+                ota_state::ERROR | ota_state::UNSUPPORTED => return Err(String::from_utf8_lossy(&text).into_owned()),
+                ota_state::FAST_ERASING => again = None,
                 _ => {}
             }
         }

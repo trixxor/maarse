@@ -1959,6 +1959,12 @@ sensor owner, if the node is a host's modem, or after an update over USB,
 Bluetooth or the Wi-Fi modem link. The report keeps nothing: only `OtaConfirm`
 does, so a node the administrator cannot reach still goes back.
 
+The host that runs a fast update sends `FastOtaStart` again every 25 s while it
+gets no answer (in the working copy, not yet released): a node that restarted
+since they last spoke cannot read the first one and first asks for a new
+session. After a repeat, the answer "An update is already running" does not end
+the job.
+
 The host that runs a fast update confirms as soon as the report (or an answer
 to `OtaStatus`) says state 6 with the new version, and sends `OtaConfirm` again
 after 7, 14 and then every 21 s until the node answers state 0. If no report

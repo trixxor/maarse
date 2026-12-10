@@ -402,3 +402,60 @@ fn a_node_that_never_answers_is_not_reported_updated() {
     assert_eq!(reason(&await_remote(&target, NEW).unwrap_err()), "no_report");
     assert!(sent.lock().unwrap().iter().all(|&confirm| !confirm));
 }
+
+/// A target that answers the n-th start command with `answer(n, session)`.
+/// Returns what `ready` made of it and how many commands were sent.
+fn starting(answer: impl Fn(usize, u16) -> Vec<Event> + Send + 'static) -> (Result<u16, String>, usize) {
+    let (tx, rx) = channel();
+    let sent = Arc::new(Mutex::new(0));
+    let count = sent.clone();
+    let send = move |c: Command| {
+        let Command::FastOtaStart { session, .. } = c else { return true };
+        let mut n = count.lock().unwrap();
+        *n += 1;
+        for ev in answer(*n, session) {
+            let _ = tx.send(ev);
+        }
+        true
+    };
+    let target = Endpoint { send: Box::new(send), rx };
+    let got = ready(&target, 7, Radio { profile: 0, dbm: 0 }, b"m");
+    let n = *sent.lock().unwrap();
+    (got, n)
+}
+
+fn start_state(req: u16, state: u8, next: u32, msg: &str) -> Event {
+    Event::OtaState { req, state, next, size: 0, version: 0, current: 0, text: text(msg.as_bytes()) }
+}
+
+#[test]
+fn an_unanswered_start_is_sent_again() {
+    // The node restarted: it cannot read the first one.
+    let (got, sent) = starting(|n, s| if n == 1 { vec![] } else { vec![start_state(s, ota_state::FAST_READY, 3, "")] });
+    assert_eq!((got, sent), (Ok(3), 2));
+}
+
+#[test]
+fn a_repeat_to_a_node_still_erasing_does_not_end_the_job() {
+    let (got, sent) = starting(|n, s| match n {
+        1 => vec![],
+        _ => vec![start_state(s, ota_state::ERROR, 0, BUSY), start_state(s, ota_state::FAST_READY, 0, "")],
+    });
+    assert_eq!((got, sent), (Ok(0), 2));
+}
+
+#[test]
+fn a_start_that_was_heard_is_not_repeated() {
+    let (got, sent) = starting(|_, s| vec![start_state(s, ota_state::FAST_ERASING, 0, "Erasing")]);
+    assert_eq!(sent, 1);
+    assert_eq!(got.unwrap_err(), "The radio to be updated does not answer.");
+}
+
+#[test]
+fn a_node_busy_with_another_update_is_reported() {
+    // At once on the first command, and after the wait when only a repeat got through.
+    let (got, sent) = starting(|_, s| vec![start_state(s, ota_state::ERROR, 0, BUSY)]);
+    assert_eq!((got, sent), (Err(BUSY.to_string()), 1));
+    let (got, _) = starting(|n, s| if n == 1 { vec![] } else { vec![start_state(s, ota_state::ERROR, 0, BUSY)] });
+    assert_eq!(got, Err(BUSY.to_string()));
+}

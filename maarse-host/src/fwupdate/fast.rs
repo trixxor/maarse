@@ -61,6 +61,24 @@ const RETRY_WAIT: Duration = Duration::from_secs(12);
 #[cfg(test)]
 const RETRY_WAIT: Duration = Duration::from_millis(100);
 
+/// A node on the mesh reports by itself when it is up again (the first time
+/// after about 5 s, then again for two minutes). Only when nothing has come
+/// is it asked, first after `ASK_FIRST`.
+#[cfg(not(test))]
+const ASK_FIRST: Duration = Duration::from_secs(25);
+#[cfg(test)]
+const ASK_FIRST: Duration = Duration::from_millis(600);
+#[cfg(not(test))]
+const ASK_EVERY: Duration = Duration::from_secs(15);
+#[cfg(test)]
+const ASK_EVERY: Duration = Duration::from_millis(150);
+/// A confirmation that got no answer is sent again after this long, then
+/// after twice and three times as long (enough for a route over several hops).
+#[cfg(not(test))]
+const CONFIRM_AGAIN: Duration = Duration::from_secs(7);
+#[cfg(test)]
+const CONFIRM_AGAIN: Duration = Duration::from_millis(100);
+
 /// Who an event comes from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum From {
@@ -82,8 +100,14 @@ pub(super) fn deliver(from: From, ev: &Event) {
     }
 }
 
-/// Sends a command to a node over the mesh, as its administrator.
-pub type RemoteFn = Arc<dyn Fn(Address, Vec<u8>) -> bool + Send + Sync>;
+/// What a job asks of the host's own node about a node on the mesh.
+pub enum Remote {
+    /// Send it this command, as its administrator.
+    Command(Vec<u8>),
+    /// It is about to restart and will have forgotten the encryption session.
+    Restarting,
+}
+pub type RemoteFn = Arc<dyn Fn(Address, Remote) -> bool + Send + Sync>;
 static REMOTE: Mutex<Option<RemoteFn>> = Mutex::new(None);
 
 pub fn set_remote(f: RemoteFn) {
@@ -237,16 +261,33 @@ pub(super) fn transfer(target: &Endpoint, sender: &Endpoint, manifest: &[u8], bl
     Err(error)
 }
 
-/// Waits for a node reached over the mesh to run `version`, and keeps it.
+/// Waits for a node reached over the mesh to run `version`, and keeps it. It
+/// is confirmed as soon as it says it runs it, and again until it answers; a
+/// node that is never reached goes back to its old firmware by itself.
 fn await_remote(target: &Endpoint, version: u32) -> Result<String, String> {
     let deadline = Instant::now() + RESTART_WAIT;
+    let mut confirms = 0u32;
+    let mut next = Instant::now() + ASK_FIRST;
     while Instant::now() < deadline && !STOP.load(Ordering::Relaxed) {
-        std::thread::sleep(POLL * 5);
-        target.command(Command::OtaStatus)?;
-        let Ok(Event::OtaState { state, current, .. }) = target.rx.recv_timeout(REPLY_WAIT * 2) else { continue };
+        if Instant::now() >= next {
+            if confirms == 0 {
+                target.command(Command::OtaStatus)?;
+                next = Instant::now() + ASK_EVERY;
+            } else {
+                target.command(Command::OtaConfirm { req: 0, keep: true })?;
+                confirms += 1;
+                next = Instant::now() + CONFIRM_AGAIN * confirms.min(3);
+            }
+        }
+        let wait = next.saturating_duration_since(Instant::now()).min(Duration::from_millis(500));
+        let Ok(Event::OtaState { state, current, .. }) = target.rx.recv_timeout(wait) else { continue };
         match state {
             ota_state::ROLLED_BACK => return Err("The new firmware did not start properly, so the radio went back to the previous version.".into()),
-            ota_state::TRIAL if current == version => target.command(Command::OtaConfirm { req: 0, keep: true })?,
+            ota_state::TRIAL if current == version && confirms == 0 => {
+                target.command(Command::OtaConfirm { req: 0, keep: true })?;
+                confirms = 1;
+                next = Instant::now() + CONFIRM_AGAIN;
+            }
             ota_state::IDLE if current == version => return Ok("The radio runs the new firmware.".into()),
             _ => {}
         }
@@ -282,6 +323,7 @@ pub fn start_fast(sender: u32, target: Target, source: &str, profile: u8, dbm: i
     let (_, send, _, _) = link(sender)?;
     let sending = endpoint(sender, send);
     // The target: its board, a name for the person, and how to reach it.
+    let mut restarting: Option<Box<dyn Fn() + Send>> = None;
     let (board, name, job_id, receiving, local_name, current) = match target {
         Target::Link(id) => {
             if id == sender {
@@ -293,7 +335,11 @@ pub fn start_fast(sender: u32, target: Target, source: &str, profile: u8, dbm: i
         }
         Target::Node(address, board) => {
             let remote = REMOTE.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or("This program cannot reach nodes over the mesh.")?;
-            let e = Endpoint::new(From::Node(address), Box::new(move |c| remote(address, c.encode()[2..].to_vec())));
+            let tell = remote.clone();
+            restarting = Some(Box::new(move || {
+                tell(address, Remote::Restarting);
+            }));
+            let e = Endpoint::new(From::Node(address), Box::new(move |c| remote(address, Remote::Command(c.encode()[2..].to_vec()))));
             (board, address.to_string(), sender, e, None, 0)
         }
     };
@@ -340,6 +386,9 @@ pub fn start_fast(sender: u32, target: Target, source: &str, profile: u8, dbm: i
                     j.sent = j.total;
                     j.text = "Restarting the radio".into();
                 });
+                if let Some(restarting) = &restarting {
+                    restarting();
+                }
                 let done = match &local_name {
                     Some(n) => await_restart(n, version),
                     None => await_remote(&receiving, version),

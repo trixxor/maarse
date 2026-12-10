@@ -1243,6 +1243,7 @@ impl Node {
                     self.send_client(client, &Event::DhtLine { req, level, last: i + 1 == n, text: maarse_core::companion::text(text.as_bytes()) });
                 }
             }
+            In::NodeRestarting { node } => self.node_restarting(node),
             In::ClientFrame { id, frame } if is_get_backbones(&frame) => self.backbones(id),
             In::ClientFrame { id, frame } if crate::history::is_history_command(&frame) => {
                 self.hist_command(id, &frame)
@@ -2468,6 +2469,18 @@ impl Node {
         if ratchet::reset(&self.identity, &id, &mut self.sessions, &mut OsRng).is_ok() {
             self.fs_peers.insert(peer);
             let _ = self.send_sealed(peer, &[content::RESYNC], Pending::Control);
+        }
+    }
+
+    /// A node we are updating over the mesh is about to restart. A new
+    /// session now means that it can read the first command we send after it,
+    /// and the counter is moved past what it reserved for the commands before
+    /// the restart (up to 60 s), which it would otherwise ignore.
+    fn node_restarting(&mut self, node: Address) {
+        self.last_control = self.last_control.max(unix_now() + 60);
+        let Some(id) = self.known.get(&node).copied() else { return };
+        if ratchet::reset(&self.identity, &id, &mut self.sessions, &mut OsRng).is_ok() {
+            self.fs_peers.insert(node);
         }
     }
 
@@ -7138,6 +7151,26 @@ mod radio_file_e2e_tests {
         }
         let (_, eb, _, _) = run_radio(&mut a, &mut b, 90, &mut |_, _| false);
         assert_eq!(notices(&eb), 1, "one notice for the lost session");
+    }
+
+    /// Before a node restarts into new firmware the host starts a new session,
+    /// so the first command after the restart is read and answered, and counts
+    /// past what the node reserved before it.
+    #[test]
+    fn a_restarted_node_reads_the_first_command() {
+        let (mut a, mut b) = radio_pair("fwrestart");
+        a.n.command(1, Command::SendDirect { req: 1, dest: b.n.addr, text: text(b"hello") });
+        run_radio(&mut a, &mut b, 60, &mut |_, eb| eb.iter().any(|e| matches!(e, Event::DirectReceived { .. })));
+        b.n.command(1, Command::SendDirect { req: 2, dest: a.n.addr, text: text(b"hi") });
+        run_radio(&mut a, &mut b, 60, &mut |ea, _| ea.iter().any(|e| matches!(e, Event::DirectReceived { .. })));
+        b.n.admins = vec![a.n.addr];
+        b.n.sessions = crate::sessions::Sessions::load(b.n.data_dir.join("gone.bin"));
+        a.n.node_restarting(b.n.addr);
+        assert!(a.n.last_control >= unix_now() + 59, "the counter did not move");
+        a.n.command(1, Command::Remote { req: 3, dest: b.n.addr, frame: text(&Command::OtaStatus.encode()[2..]) });
+        let (ea, eb, _, _) = run_radio(&mut a, &mut b, 40, &mut |ea, _| ea.iter().any(|e| matches!(e, Event::RemoteReply { .. })));
+        assert!(ea.iter().any(|e| matches!(e, Event::RemoteReply { .. })), "no answer to the first command");
+        assert!(!eb.iter().any(|e| matches!(e, Event::DirectReceived { .. })), "something could not be read");
     }
 
     /// A packet anyone can make look like it comes from a contact (it cannot

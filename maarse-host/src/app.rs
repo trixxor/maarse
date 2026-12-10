@@ -132,6 +132,10 @@ pub enum In {
     ClientDown {
         id: ClientId,
     },
+    /// A node we are updating over the mesh is about to restart.
+    NodeRestarting {
+        node: maarse_core::Address,
+    },
     ClientFrame {
         id: ClientId,
         frame: Vec<u8>,
@@ -1236,10 +1240,15 @@ pub fn run(cli: Vec<String>) {
     // A fast update of a node on the mesh is started with a remote command of this host's.
     {
         let tx = std::sync::Mutex::new(tx.clone());
-        fwupdate::set_remote(std::sync::Arc::new(move |dest, frame| {
-            let command = maarse_core::companion::Command::Remote { req: 0, dest, frame: maarse_core::companion::text(&frame) };
-            // No client has this ID: the answers to the command itself go nowhere.
-            let sent = In::ClientFrame { id: ClientId::MAX, frame: command.encode()[2..].to_vec() };
+        fwupdate::set_remote(std::sync::Arc::new(move |dest, what| {
+            let sent = match what {
+                fwupdate::Remote::Command(frame) => {
+                    let command = maarse_core::companion::Command::Remote { req: 0, dest, frame: maarse_core::companion::text(&frame) };
+                    // No client has this ID: the answers to the command itself go nowhere.
+                    In::ClientFrame { id: ClientId::MAX, frame: command.encode()[2..].to_vec() }
+                }
+                fwupdate::Remote::Restarting => In::NodeRestarting { node: dest },
+            };
             tx.lock().is_ok_and(|tx| tx.send(sent).is_ok())
         }));
     }

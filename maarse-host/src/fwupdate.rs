@@ -45,7 +45,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 mod fast;
-pub use fast::{Target, set_remote, start_fast};
+pub use fast::{Remote, Target, set_remote, start_fast};
 
 /// Where the newest release's firmware is published.
 pub const LATEST_URL: &str = "https://github.com/trixxor/maarse/releases/latest/download/";

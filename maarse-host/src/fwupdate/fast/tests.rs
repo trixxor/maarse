@@ -321,3 +321,84 @@ fn failure_texts_have_reasons() {
         assert_eq!(reason(words), code, "{words}");
     }
 }
+
+// ---------- after the restart of a node on the mesh ----------
+
+const NEW: u32 = 2;
+
+fn node_state(state: u8, current: u32) -> Event {
+    Event::OtaState { req: 0, state, next: 0, size: 0, version: 0, current, text: text(b"") }
+}
+
+/// A restarted node. `answer` is called for each command (`true`: a
+/// confirmation; counted per kind from 1) and gives what comes back. Returns
+/// the endpoint, a way to send reports unasked, and the commands the host sent.
+fn restarted(answer: impl Fn(bool, usize) -> Option<Event> + Send + 'static) -> (Endpoint, Tx<Event>, Arc<Mutex<Vec<bool>>>) {
+    let (tx, rx) = channel();
+    let sent = Arc::new(Mutex::new(Vec::new()));
+    let (log, reply) = (sent.clone(), tx.clone());
+    let send = move |c: Command| {
+        let confirm = match c {
+            Command::OtaStatus => false,
+            Command::OtaConfirm { keep: true, .. } => true,
+            other => panic!("{other:?}"),
+        };
+        let mut log = log.lock().unwrap();
+        log.push(confirm);
+        if let Some(ev) = answer(confirm, log.iter().filter(|&&c| c == confirm).count()) {
+            let _ = reply.send(ev);
+        }
+        true
+    };
+    (Endpoint { send: Box::new(send), rx }, tx, sent)
+}
+
+fn confirmed() -> Option<Event> {
+    Some(node_state(ota_state::IDLE, NEW))
+}
+
+#[test]
+fn a_report_is_confirmed_at_once_without_asking() {
+    let (target, report, sent) = restarted(|confirm, _| confirm.then(confirmed).flatten());
+    report.send(node_state(ota_state::TRIAL, NEW)).unwrap();
+    let started = Instant::now();
+    assert!(await_remote(&target, NEW).is_ok());
+    assert!(started.elapsed() < ASK_FIRST, "{:?}", started.elapsed());
+    assert_eq!(*sent.lock().unwrap(), [true]);
+}
+
+#[test]
+fn a_lost_report_is_found_by_asking() {
+    let (target, _report, sent) = restarted(|confirm, n| match confirm {
+        true => confirmed(),
+        // The first question gets no answer either.
+        false => (n > 1).then(|| node_state(ota_state::TRIAL, NEW)),
+    });
+    assert!(await_remote(&target, NEW).is_ok());
+    assert_eq!(*sent.lock().unwrap(), [false, false, true]);
+}
+
+#[test]
+fn a_lost_confirmation_is_sent_again() {
+    let (target, report, sent) = restarted(|confirm, n| (confirm && n > 2).then(confirmed).flatten());
+    report.send(node_state(ota_state::TRIAL, NEW)).unwrap();
+    // A second report while the confirmation is on its way changes nothing.
+    report.send(node_state(ota_state::TRIAL, NEW)).unwrap();
+    assert!(await_remote(&target, NEW).is_ok());
+    assert_eq!(*sent.lock().unwrap(), [true, true, true]);
+}
+
+#[test]
+fn a_node_that_went_back_says_so() {
+    let (target, report, sent) = restarted(|_, _| None);
+    report.send(node_state(ota_state::ROLLED_BACK, 1)).unwrap();
+    assert_eq!(reason(&await_remote(&target, NEW).unwrap_err()), "went_back");
+    assert!(sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_node_that_never_answers_is_not_reported_updated() {
+    let (target, _report, sent) = restarted(|_, _| None);
+    assert_eq!(reason(&await_remote(&target, NEW).unwrap_err()), "no_report");
+    assert!(sent.lock().unwrap().iter().all(|&confirm| !confirm));
+}

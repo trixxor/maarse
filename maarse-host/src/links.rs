@@ -707,8 +707,9 @@ mod tests {
         let mut commands = 0;
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(20) {
-            // Looked at before each read: the job can finish after the last frame the host sends.
-            if crate::fwupdate::status_json()["job"]["state"] == serde_json::json!("done") {
+            // Looked at before each read: the job can finish after the last frame the host sends. Not before
+            // our update has started, because the job state is global and an earlier test may have left one.
+            if commands > 0 && crate::fwupdate::status_json()["job"]["state"] == serde_json::json!("done") {
                 finished = Some(sim.installed.clone());
                 break;
             }

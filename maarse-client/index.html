@@ -13627,6 +13627,7 @@ function renderConnectPage(box) {
   for (const [id, t, primary] of [["btn-ws", "Connect to maarse-host", true], ["btn-serial", "Radio over USB"], ["btn-ble", "Radio over Bluetooth"]]) { const b = dbtn(t, () => $(id).click(), primary ? "primary" : ""); b.disabled = on || $(id).hidden; btns.append(b); }
   const dis = dbtn("Disconnect", () => $("btn-disconnect").click(), "danger"); dis.disabled = !on; btns.append(dis);
   cur.append(btns);
+  if (!on && !$("btn-ble").hidden) cur.append(el("p", { className: "hint", textContent: "Over Bluetooth, your computer asks for a code the first time. A new radio has the code 123456. If you chose your own code, type that." }));
   const other = el("div", { className: "card" }, el("h4", { textContent: "Another maarse-host" }), el("p", { className: "cardnote", textContent: "Follow a maarse-host on your network (Wi-Fi or VPN) with its address and access key." }), el("div", { className: "btnrow" }, dbtn("Address and access key…", () => setView("remote"))));
   setPage(box, "How this computer connects", "A radio over USB or Bluetooth needs Chrome or Edge", cur, connectRadioCard(), other);
 }
@@ -13651,14 +13652,17 @@ function connectRadioCard() {
   const sel = el("select", { className: "wz-in" });
   sel.append(new Option(cur ? "Stop using a radio" : "Choose the radio's port", ""));
   for (const pt of ports) sel.append(new Option(label(pt) + (pt === cur ? " (in use)" : ""), pt));
+  if (cur && !ports.includes(cur)) sel.append(new Option(cur + " (in use)", cur));
+  sel.value = cur;
   const msg = el("p", { className: "hint", textContent: hs.msg || "" });
-  const go = dbtn(cur ? "Change" : "Use as antenna", async () => {
-    if (!sel.value && !cur) return;
+  // Choosing is enough: the radio is saved and the host restarts with it.
+  sel.onchange = async () => {
+    if (sel.value === cur) return;
     const body = lines.filter(l => !/^\s*--serial(\s|$)/.test(l) && l.trim() !== "").join("\n") + (sel.value ? `\n--serial ${sel.value}` : "") + "\n";
-    go.disabled = true;
-    try { await hsPost("/api/settings", body); hsAfterRestart(); } catch (e) { msg.textContent = "Could not save that: " + e.message; go.disabled = false; }
-  }, "primary");
-  card.append(el("div", { className: "btnrow" }, sel, go), msg, el("p", { className: "hint", textContent: "Each radio is listed by the name it was given. A radio that does not answer is shown by its port only." }));
+    sel.disabled = true;
+    try { await hsPost("/api/settings", body); hsAfterRestart(); } catch (e) { msg.textContent = "Could not save that: " + e.message; sel.disabled = false; sel.value = cur; }
+  };
+  card.append(el("div", { className: "btnrow" }, sel), msg, el("p", { className: "hint", textContent: "Each radio is listed by the name it was given. A radio that does not answer is shown by its port only." }));
   return card;
 }
 function renderNotifsPage(box) {

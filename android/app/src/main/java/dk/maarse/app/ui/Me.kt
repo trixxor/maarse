@@ -208,7 +208,17 @@ fun ModeChooser(advanced: Boolean = false, first: Boolean = false, onConnected: 
     }
     if (picking) BlePicker { addr, name ->
         picking = false
-        if (addr != null) { Node.prefs.bleAddress = addr; Node.prefs.bleName = name; radio = name }
+        if (addr == null) return@BlePicker
+        Node.prefs.bleAddress = addr; Node.prefs.bleName = name; radio = name
+        // The way that is in use takes the chosen radio at once. A way that is not in use yet waits for "Connect":
+        // choosing a radio never switches how the phone connects.
+        if (Node.prefs.onboarded && mode == conn.mode) {
+            // For a phone that is the node, choosing a radio means: use it as the LoRa modem.
+            val turnOn = (mode == Mode.PHONE || mode == Mode.SERVER) && !ModemBridge.enabled(ctx)
+            if (turnOn) { ModemBridge.configure(ctx, true); modem = true }
+            Node.start(mode)
+            if (turnOn) Node.restartHost()
+        }
     }
 }
 

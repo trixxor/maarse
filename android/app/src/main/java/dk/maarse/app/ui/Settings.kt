@@ -89,6 +89,8 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
     }
     // Bumped by "Scan again": the scan restarts and the list starts empty, so a radio switched on a moment ago shows up.
     var round by remember { mutableStateOf(0) }
+    // A radio over Bluetooth that is not paired yet: the code is told before the phone's own window asks for it.
+    var unpaired by remember { mutableStateOf<Pair<String, String>?>(null) }
     // Radios on the USB cable show at once and follow plugging in and out.
     var usbRadios by remember { mutableStateOf(UsbRadio.devices(ctx)) }
     LaunchedEffect(round) { while (true) { usbRadios = UsbRadio.devices(ctx); kotlinx.coroutines.delay(1500) } }
@@ -121,6 +123,16 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
         onDispose { runCatching { sc.stopScan(cb) } }
     }
+    unpaired?.let { (a, n) ->
+        AlertDialog(
+            onDismissRequest = { unpaired = null },
+            title = { Text("The code for this radio") },
+            text = { Text("The first time, your phone asks for a code. A new radio has the code 123456. If you chose your own code, type that.") },
+            confirmButton = { TextButton(onClick = { onDone(a, n) }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { unpaired = null }) { Text("Back") } },
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = { onDone(null, null) },
         title = { Text("Choose a Må:rse radio") },
@@ -141,7 +153,10 @@ internal fun BlePicker(onDone: (String?, String?) -> Unit) {
                 if (error == null && found.isEmpty()) Text("Searching… The radio must be switched on and close by.")
                 else if (error == null) Text(tr("Searching… Found {0}. Tap a radio to use it.", found.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 found.sortedByDescending { it.third }.forEach { (a, n, rssi) ->
-                    ListItem(headlineContent = { Text(n) }, supportingContent = { Text("$a · $rssi dBm") }, modifier = Modifier.clickable { onDone(a, n) })
+                    ListItem(headlineContent = { Text(n) }, supportingContent = { Text("$a · $rssi dBm") }, modifier = Modifier.clickable {
+                        val paired = runCatching { ctx.getSystemService(BluetoothManager::class.java).adapter.getRemoteDevice(a).bondState == android.bluetooth.BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+                        if (paired) onDone(a, n) else unpaired = a to n
+                    })
                 }
             }
         },

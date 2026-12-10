@@ -912,10 +912,10 @@
   .gm-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .gm-choices button { min-height: 56px; font-size: 16px; font-weight: 600; }
   /* Chess and Backgammon use the whole width of a phone. */
-  .dlg.gm-dlg { margin-top: 12px; max-height: calc(100vh - 24px); padding: 12px 10px; max-width: calc(100vw - 8px); }
+  .dlg.gm-dlg { margin-top: 12px; max-height: calc(100vh - 24px); padding: 12px 10px; max-width: min(600px, calc(100vw - 8px)); width: 600px; }
   .gm-game button.gm-sq, .gm-game button.gm-pt { padding: 0; border: 0; border-radius: 0; min-width: 0; min-height: 0; }
   .gm-game button.gm-sq:disabled, .gm-game button.gm-pt:disabled { opacity: 1; cursor: default; }
-  .gm-chess { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 440px; justify-self: center; border: 2px solid #6b4a2f; }
+  .gm-chess { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 560px; justify-self: center; border: 2px solid #6b4a2f; }
   .gm-game button.gm-sq { position: relative; aspect-ratio: 1; background: #ead9b5; display: block; }
   .gm-game button.gm-sq.dark { background: #a97c53; }
   .gm-game button.gm-sq.last { background: #dccd6a; }
@@ -931,7 +931,7 @@
   .gm-promo svg { position: absolute; inset: 8%; width: 84%; height: 84%; fill: #fff; stroke: #1c1c1c; stroke-width: 2; }
   .gm-promo svg.b { fill: #1c1c1c; stroke: #f4f4f4; stroke-width: 1.3; }
   .gm-check { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 40px; }
-  .gm-words { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 1px; width: 100%; max-width: 460px; justify-self: center; background: #5d4b3a; border: 2px solid #5d4b3a; border-radius: 6px; }
+  .gm-words { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 1px; width: 100%; max-width: 560px; justify-self: center; background: #5d4b3a; border: 2px solid #5d4b3a; border-radius: 6px; }
   .gm-game button.gm-wc { position: relative; aspect-ratio: 1; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: #efe6d2; color: #2b2118; font-weight: 700; font-size: clamp(11px, 3.6vw, 18px); display: flex; align-items: center; justify-content: center; }
   .gm-game button.gm-wc:disabled { opacity: 1; cursor: default; }
   .gm-game button.gm-wc.pw2 { background: #e9a898; } .gm-game button.gm-wc.pw3 { background: #cc5a43; color: #fff; } .gm-game button.gm-wc.pl2 { background: #b7d6e6; } .gm-game button.gm-wc.pl3 { background: #4b86ad; color: #fff; }
@@ -942,12 +942,37 @@
   .gm-game button.gm-wc.tile.new { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff0b8; }
   .gm-game button.gm-wc.tile.last { box-shadow: inset 0 0 0 2px #8a3a2a; }
   .gm-wc i, .gm-rt i { position: absolute; right: 8%; bottom: 2%; font-style: normal; font-size: clamp(6px, 1.8vw, 9px); font-weight: 600; }
-  .gm-rack { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
-  .gm-game button.gm-rt { position: relative; width: 44px; height: 48px; padding: 0; min-width: 0; border: 2px solid #c49a3c; border-radius: 6px; font-size: 22px; font-weight: 700; }
+  .gm-rack { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; max-width: 560px; justify-self: center; }
+  .gm-game button.gm-rt { position: relative; width: 100%; aspect-ratio: .88; height: auto; padding: 0; min-width: 0; border: 2px solid #c49a3c; border-radius: 6px; font-size: clamp(22px, 7vw, 34px); font-weight: 700; }
   .gm-game button.gm-rt.sel { outline: 3px solid var(--accent); transform: translateY(-4px); }
-  .gm-rt i { font-size: 11px; right: 4px; bottom: 2px; }
+  .gm-rt i { font-size: 12px; right: 4px; bottom: 2px; }
+  .gm-zoom { position: relative; overflow: hidden; width: 100%; max-width: 560px; justify-self: center; aspect-ratio: 1; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .gm-zoom > * { transform-origin: 0 0; }
+  .gm-zoom .gm-words { max-width: none; width: 100%; height: 100%; box-sizing: border-box; border-radius: 0; border-width: 1px; grid-template-rows: repeat(var(--n), 1fr); }
+  .gm-zoom .gm-wc { aspect-ratio: auto; font-size: clamp(14px, 5vw, 24px); }
+  .gm-zoom .gm-wc .pn { font-size: clamp(9px, 2.8vw, 13px); }
+  .gm-zoom .gm-wc i { font-size: clamp(8px, 2.4vw, 11px); }
+  .gm-top { display: flex; gap: 6px; align-items: center; }
+  .gm-top .gm-status { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; }
+  .gm-top button { min-height: 44px; min-width: 44px; padding: 0 10px; }
+  .gm-top .gm-x { display: none; }
+  .gm-how { font-size: 13px; }
+  .gm-bottom { display: grid; gap: 6px; margin-top: auto; }
+  .gm-bottom .row { display: flex; gap: 4px; margin: 0; }
+  .gm-bottom .row button { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 2px; font-size: 14px; }
+  .gm-bottom .row button.primary { flex: 2.2 1 0; font-size: 16px; font-weight: 700; }
+  @media (max-width: 760px) {
+    .dlg.gm-dlg { position: fixed; inset: 0; margin: 0; width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 6px 0 0; gap: 4px; display: flex; flex-direction: column; overflow-y: auto; box-shadow: none; }
+    .dlg.gm-dlg > h3, .dlg.gm-dlg > .row:last-child { display: none; }
+    .gm-dlg .gm-game { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+    .gm-dlg .gm-game > p, .gm-dlg .gm-game > .gm-top, .gm-dlg .gm-game > details { margin-left: 8px; margin-right: 8px; }
+    .gm-dlg .gm-zoom, .gm-dlg .gm-chess, .gm-dlg .gm-bg, .gm-dlg .gm-rack { max-width: none; }
+    .gm-dlg .gm-chess, .gm-dlg .gm-bg { border-left: 0; border-right: 0; border-radius: 0; }
+    .gm-dlg .gm-bottom { padding: 0 4px 6px; }
+    .gm-top .gm-x { display: inline-flex; align-items: center; justify-content: center; }
+  }
   .gm-letters { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
-  .gm-bg { display: grid; grid-template-columns: repeat(6, 1fr) 1.1fr repeat(6, 1fr); grid-template-rows: 150px 150px; row-gap: 14px; width: 100%; max-width: 460px; justify-self: center; background: #2f6b4f; border: 3px solid #6b4a2f; border-radius: 6px; padding: 0 2px; }
+  .gm-bg { display: grid; grid-template-columns: repeat(6, 1fr) 1.1fr repeat(6, 1fr); grid-template-rows: 150px 150px; row-gap: 14px; width: 100%; max-width: 560px; justify-self: center; background: #2f6b4f; border: 3px solid #6b4a2f; border-radius: 6px; padding: 0 2px; }
   .gm-game button.gm-pt { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; background: none; }
   .gm-game button.gm-pt.low { flex-direction: column-reverse; }
   .gm-pt::before { content: ""; position: absolute; inset: 0 7% 8% 7%; background: #d9b98a; clip-path: polygon(0 0, 100% 0, 50% 100%); }
@@ -13486,12 +13511,54 @@ function gmRedraw(changed) {
   if (gm.box && gm.box.isConnected) gmDraw();
 }
 
+const GM_FULL = ["chess", "backgammon", "words"];
+
+// Pinch, double-tap and drag for a board; clicks inside still land where the finger is, also when zoomed.
+function gmZoomable(inner) {
+  const wrap = el("div", { className: "gm-zoom" }, inner), zm = gm.zoom;
+  const apply = () => { inner.style.transform = `translate(${zm.x}px, ${zm.y}px) scale(${zm.z})`; };
+  const clamp = () => { zm.x = Math.min(0, Math.max(wrap.clientWidth * (1 - zm.z), zm.x)); zm.y = Math.min(0, Math.max(wrap.clientHeight * (1 - zm.z), zm.y)); };
+  const zoomAt = (nz, cx, cy) => { nz = Math.min(4, Math.max(1, nz)); zm.x = (zm.x - cx) * (nz / zm.z) + cx; zm.y = (zm.y - cy) * (nz / zm.z) + cy; zm.z = nz; clamp(); apply(); };
+  const local = e => { const r = wrap.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const ptrs = new Map(); let dragged = false, lastDist = 0;
+  wrap.addEventListener("pointerdown", e => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); dragged = false; lastDist = 0; });
+  wrap.addEventListener("pointermove", e => {
+    const prev = ptrs.get(e.pointerId); if (!prev) return;
+    const now = [e.clientX, e.clientY];
+    if (ptrs.size === 2) {
+      ptrs.set(e.pointerId, now);
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = wrap.getBoundingClientRect();
+      if (lastDist) zoomAt(zm.z * d / lastDist, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
+      lastDist = d; dragged = true; return;
+    }
+    if (zm.z > 1 && ptrs.size === 1) {
+      const dx = now[0] - prev[0], dy = now[1] - prev[1];
+      if (dragged || Math.hypot(dx, dy) > 4) { dragged = true; zm.x += dx; zm.y += dy; clamp(); apply(); ptrs.set(e.pointerId, now); }
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); lastDist = 0; };
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
+  wrap.addEventListener("click", e => {
+    if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); return; }
+    if (!e.detail) return; // keyboard or script activation is never a double tap
+    const now = performance.now(), l = gm.lastTap;
+    gm.lastTap = { t: now, x: e.clientX, y: e.clientY };
+    if (l && now - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 30) {
+      e.stopPropagation(); e.preventDefault(); gm.lastTap = null;
+      const [cx, cy] = local(e);
+      if (zm.z > 1.05) { zm.z = 1; zm.x = 0; zm.y = 0; apply(); } else zoomAt(1.9, cx, cy);
+    }
+  }, true);
+  apply();
+  return wrap;
+}
+
 function gmOpen(g) {
   gm.open = { peer: g.peer, id: g.id }; gm.error = "";
   gm.box = el("div", { className: "gm-game" });
-  gm.ui = null;
+  gm.ui = null; gm.zoom = { z: 1, x: 0, y: 0 }; gm.lastTap = null;
   gm.close = editDialog(g.name, gm.box);
-  if (g.game === "chess" || g.game === "backgammon" || g.game === "words") gm.box.parentElement.classList.add("gm-dlg");
+  if (GM_FULL.includes(g.game)) gm.box.parentElement.classList.add("gm-dlg");
   gmDraw();
 }
 
@@ -13592,11 +13659,11 @@ const GM_BOARDS = {
     if (ui.parts.length) {
       const offer = el("input", { type: "checkbox", checked: ui.draw, onchange: e => { ui.draw = e.target.checked; } });
       if (!b.end) out.push(el("label", { className: "gm-check" }, offer, el("span", { textContent: "Offer a draw with this move" })));
-      out.push(el("div", { className: "row" },
-        el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts[0] + (ui.draw ? "=" : "")) }),
-        el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, []) })));
+      out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" },
+        el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, []) }),
+        el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts[0] + (ui.draw ? "=" : "")) }))));
     } else if (can) {
-      if (board.offer) out.push(el("p", { textContent: t("{0} offers a draw. Accept it, or just move.", label(g.peer)), translate: false }), el("div", { className: "row" }, el("button", { type: "button", textContent: "Accept draw", onclick: () => move("draw") })));
+      if (board.offer) out.push(el("p", { textContent: t("{0} offers a draw. Accept it, or just move.", label(g.peer)), translate: false }), el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept draw", onclick: () => move("draw") }))));
       out.push(el("p", { className: "muted", textContent: ui.sel === null ? "Tap a piece to see where it can go." : "Tap a marked square." }));
     } else if (board.offered) out.push(el("p", { className: "muted", textContent: "You offered a draw." }));
     return out;
@@ -13651,12 +13718,12 @@ const GM_BOARDS = {
       out.push(el("p", { className: "muted", textContent: b.done ? "Press Send move." : ui.sel === null ? "Tap a checker with a yellow ring." : "Tap a green point." }));
       if (ui.parts.length || b.done) {
         const row = el("div", { className: "row" });
-        if (b.done) row.append(el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts.join(",") || "pass") }));
         if (ui.parts.length) row.append(el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }));
-        out.push(row);
+        if (b.done) row.append(el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts.join(",") || "pass") }));
+        out.push(el("div", { className: "gm-bottom" }, row));
       }
     }
-    if (board.accept) out.push(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") })));
+    if (board.accept) out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") }))));
     out.push(el("p", { className: "hint", textContent: "Your checkers are white. Move them round to the bottom right, then take them off." }));
     return out;
   },
@@ -13692,9 +13759,8 @@ const GM_BOARDS = {
       grid.append(btn);
     }
     const out = [
-      el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", board.score[0], board.score[1], who), translate: false }),
-      el("p", { className: "muted", textContent: t("Your bag: {0} tiles. {1}'s bag: {2}.", board.bag[0], who, board.bag[1]), translate: false }),
-      grid,
+      el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", board.score[0], board.score[1], who) + " \u00b7 " + t("Bags: {0} / {1}", board.bag[0], board.bag[1]), translate: false, style: "font-size:17px" }),
+      gmZoomable(grid),
     ];
     const lp = board.last;
     if (lp && !ui.parts.length) {
@@ -13709,7 +13775,8 @@ const GM_BOARDS = {
     if (g.finished && board.left) out.push(el("p", { textContent: t("Tiles left over: you {0} points, {1} {2} points.", board.left[0], who, board.left[1]), translate: false }));
     if (board.accept) out.push(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") })));
     if (!mine) return out;
-    // Our tiles.
+    // Our tiles; the rack and the buttons sit at the bottom.
+    const bottom = el("div", { className: "gm-bottom" });
     const swapping = ui.swapping;
     const rack = el("div", { className: "gm-rack" });
     left.forEach((tile, i) => {
@@ -13723,28 +13790,29 @@ const GM_BOARDS = {
       btn.append(el("span", { textContent: tile === "?" ? "" : tile }), el("i", { textContent: tile === "?" ? "" : String(board.values[tile] ?? "") }));
       rack.append(btn);
     });
-    out.push(rack);
+    
     const blankPicked = !swapping && ui.sel !== null && ui.sel !== undefined && left[ui.sel] === "?";
-    if (blankPicked) out.push(el("div", { className: "gm-letters" }, ...Object.keys(board.values).map(l => el("button", { type: "button", className: "sm" + (ui.as === l ? " primary" : ""), textContent: l, onclick: () => { ui.as = l; gmDraw(); } }))));
+    if (blankPicked) bottom.append(el("div", { className: "gm-letters" }, ...Object.keys(board.values).map(l => el("button", { type: "button", className: "sm" + (ui.as === l ? " primary" : ""), textContent: l, onclick: () => { ui.as = l; gmDraw(); } }))));
     const row = el("div", { className: "row" });
     if (swapping) {
-      out.push(el("p", { className: "muted", textContent: "Tap the tiles to swap. They go back into your bag and you draw new ones." }));
+      bottom.append(el("p", { className: "muted", textContent: "Tap the tiles to swap. They go back into your bag and you draw new ones." }));
       row.append(el("button", { type: "button", className: "primary", textContent: t("Swap {0} tiles", ui.swap.length), disabled: !ui.swap.length, translate: false,
         onclick: () => move("swap:" + ui.swap.map(i => left[i]).join("")) }),
         el("button", { type: "button", textContent: "Cancel", onclick: () => { ui.swapping = false; ui.swap = []; gmDraw(); } }));
     } else {
       if (ui.parts.length) {
-        out.push(el("p", { className: b.valid ? "" : "warn", translate: false, textContent: b.valid ? t("{0} = {1} points", b.words.map(w => w.word + " " + w.points).join(" + "), b.points) : (b.problem || "") }));
+        bottom.append(el("p", { className: b.valid ? "" : "warn", translate: false, textContent: b.valid ? t("{0} = {1} points", b.words.map(w => w.word + " " + w.points).join(" + "), b.points) : (b.problem || "") }));
         row.append(el("button", { type: "button", className: "primary", textContent: "Send move", disabled: !b.valid, onclick: () => move(ui.parts.join(",")) }),
           el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }),
           el("button", { type: "button", textContent: "Clear", onclick: () => gmPreview(g, []) }));
       } else {
-        out.push(el("p", { className: "muted", textContent: blankPicked && !ui.as ? "Choose the letter the blank stands for, then tap a square." : ui.sel === null || ui.sel === undefined ? "Tap one of your tiles, then a square." : "Now tap a square." }));
+        bottom.append(el("p", { className: "muted", textContent: blankPicked && !ui.as ? "Choose the letter the blank stands for, then tap a square." : ui.sel === null || ui.sel === undefined ? "Tap one of your tiles, then a square." : "Now tap a square." }));
         row.append(el("button", { type: "button", textContent: "Swap tiles", disabled: !board.can_swap, title: board.can_swap ? "" : "Too few tiles are left in your bag to swap", onclick: () => { ui.swapping = true; ui.sel = null; gmDraw(); } }),
           el("button", { type: "button", textContent: "Pass", onclick: async () => { if (await askConfirm("Pass this turn?", "Pass", false)) move("pass"); } }));
       }
     }
-    out.push(row);
+    bottom.append(rack, row);
+    out.push(bottom);
     return out;
   },
   four(g, b, can, move) {
@@ -13774,9 +13842,16 @@ function gmDraw() {
   if (!g) { gm.close?.(); gm.box = null; return; }
   const act = (op, choice) => gmCall({ op, peer: g.peer, id: g.id, choice }).catch(() => gmDraw());
   const can = gmMine(g);
-  const kids = [
+  const full = GM_FULL.includes(g.game);
+  const status = el("p", { className: "gm-status" + (can ? " mine" : ""), textContent: gmStatus(g), translate: false });
+  const kids = full ? [
+    el("div", { className: "gm-top" }, el("button", { type: "button", className: "gm-x", ariaLabel: "Close", textContent: "\u2715", onclick: () => gm.close() }), status,
+      ...(!g.finished && g.status !== "invited" && g.status !== "offered" ? [el("button", { type: "button", className: "ghost", textContent: "Give up", onclick: async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); } })] : [])),
+    el("details", { className: "gm-how" }, el("summary", { textContent: "How to play" }), el("p", { className: "muted", textContent: g.rules })),
+    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
+  ] : [
     el("p", { className: "muted", textContent: g.rules }),
-    el("p", { className: "gm-status" + (can ? " mine" : ""), textContent: gmStatus(g), translate: false }),
+    status,
     ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
   ];
   if (g.status === "invited" && g.game === "four") kids.push(el("p", { textContent: "Tap a column to accept and make the first move." }));
@@ -13787,13 +13862,13 @@ function gmDraw() {
   const btn = (text, fn, cls) => row.append(el("button", { type: "button", className: cls || "", textContent: text, onclick: fn }));
   if (g.status === "invited") btn("No thanks", () => act("decline"));
   else if (g.status === "offered") btn("Take it back", () => act("resign"));
-  else if (!g.finished) btn("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); });
+  else if (!g.finished && !full) btn("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); });
   if (g.send_again && g.status !== "elsewhere") btn("Send again", () => act("again"));
   if (g.finished) {
     btn("Play again", () => { gm.close(); gmPick(g.peer, g.game); }, "primary");
     btn("Remove from the list", () => act("remove"));
   }
-  kids.push(row);
+  if (row.children.length) kids.push(row);
   if (g.send_again && !g.finished) kids.push(el("p", { className: "hint", textContent: "No answer for a long time? Send again, in case the message was lost." }));
   gm.box.replaceChildren(...kids);
 }

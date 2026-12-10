@@ -133,6 +133,7 @@ fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted
                                 else "Choose the language of the words.",
                             )
                             kind.choices.forEach { (key, name) -> OutlinedButton(onClick = { start(kind, key) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { RawText(name) } }
+                            Text("Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else if (kind.firstChoice) {
                             Text("Choose your first one. It stays hidden until they have chosen.", style = MaterialTheme.typography.bodySmall)
                             RpsChoices { start(kind, it) }

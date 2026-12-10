@@ -91,6 +91,19 @@ val copyMapFiles by tasks.registering(Copy::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/map"))
 tasks.named("preBuild") { dependsOn(copyMapFiles) }
 
+// The Tilewords word lists (third-party data, gzipped) and their licence texts go into the app as
+// assets/words/<language>.words (gzip) and assets/licenses (the same files the PC host embeds).
+val copyWordLists by tasks.registering(Sync::class) {
+    from(File(rootProject.projectDir.parentFile, "third-party/wordlists")) {
+        include("words/*.gz", "licenses/**", "LICENSES.md")
+    }
+    // Android's build tools unpack files that end in .gz; a different ending keeps them as they are.
+    rename { name -> if (name.endsWith(".txt.gz")) name.removeSuffix(".txt.gz") + ".words" else name }
+    into(layout.buildDirectory.dir("generated/wordlists"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/wordlists"))
+tasks.named("preBuild") { dependsOn(copyWordLists) }
+
 dependencies {
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(bom)

@@ -13813,7 +13813,7 @@ async function gmPick(peer, only) {
   if (!gm.catalog.length) { box.append(el("p", { textContent: gm.error })); return; }
   for (const kind of gm.catalog.filter(k => !only || k.game === only)) {
     const card = el("div", { className: "opt" }, el("h4", { textContent: kind.name }), el("div", { className: "muted", textContent: kind.rules }));
-    if (kind.choices) card.append(el("div", { textContent: kind.choices.length ? "Choose the language of the words." : "No word list is installed yet. Put a list for a language in the words folder of the Må:rse data folder (for example da.txt, one word per line)." }), gmChoices(c => start(kind, c), kind.choices));
+    if (kind.choices) card.append(el("div", { textContent: kind.choices.length ? "Choose the language of the words." : "No word list is installed yet. Put a list for a language in the words folder of the Må:rse data folder (for example da.txt, one word per line)." }), gmChoices(c => start(kind, c), kind.choices), el("div", { className: "muted", style: "font-size:12px", textContent: "Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code." }));
     else if (kind.first_choice) card.append(el("div", { textContent: "Choose your first one. It stays hidden until they have chosen." }), gmChoices(c => start(kind, c)));
     else card.append(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Challenge", onclick: () => start(kind) })));
     box.append(card);

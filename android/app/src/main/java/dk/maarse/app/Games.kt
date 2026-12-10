@@ -24,26 +24,44 @@ object Games {
 
     @JvmStatic private external fun nativeWordList(lang: String, text: String): Int
 
+    @JvmStatic private external fun nativeWordListGz(lang: String, gzip: ByteArray): Int
+
     @JvmStatic private external fun nativeCall(store: String, request: String): String?
 
     fun init(context: Context) {
         dir = File(context.filesDir, "games")
         words = File(context.filesDir, "words")
+        assets = context.applicationContext.assets
     }
 
     private var words: File? = null
+    private var assets: android.content.res.AssetManager? = null
+    private val shippedLoaded = HashSet<String>()
     private val loaded = HashMap<String, Long>()
+    private val SHIPPED_LANGUAGES = listOf("da", "en")
 
     /**
-     * Word lists for the word game: files/words/<language>.txt (da.txt, en.txt), one word per line.
-     * Read again when a file changes. No list is bundled; they are installed separately.
+     * Word lists for the word game, the same rule as on the PC host: files/words/<language>.txt
+     * (da.txt, en.txt), one word per line, wins and is read again when it changes. A language without
+     * such a file uses the list that ships in the app (assets/words/<language>.words (gzip), unpacked by the
+     * same Rust code as the host's own copy, so the list fingerprints are equal).
      */
     private fun loadWordLists() {
-        val files = words?.listFiles { f -> f.extension == "txt" } ?: return
+        val files = words?.listFiles { f -> f.extension == "txt" } ?: emptyArray()
         for (f in files) {
             if (loaded[f.name] == f.lastModified()) continue
             runCatching { nativeWordList(f.nameWithoutExtension, f.readText()) }
             loaded[f.name] = f.lastModified()
+            shippedLoaded.remove(f.nameWithoutExtension)
+        }
+        val own = files.map { it.nameWithoutExtension }.toSet()
+        // A user file that was removed since: forget it so the shipped list comes back.
+        loaded.keys.removeAll { it.removeSuffix(".txt") !in own }
+        val am = assets ?: return
+        for (lang in SHIPPED_LANGUAGES) {
+            if (lang in own || lang in shippedLoaded) continue
+            runCatching { am.open("words/$lang.words").use { nativeWordListGz(lang, it.readBytes()) } }
+            shippedLoaded.add(lang)
         }
     }
 

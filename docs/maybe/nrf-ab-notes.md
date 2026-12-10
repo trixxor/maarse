@@ -2,7 +2,7 @@
 
 Branch `nrf-ab`. Background: [nrf-rollback-and-size.md](nrf-rollback-and-size.md) ("proposal 2").
 State: bench-tested 2026-12-10 on the XIAO nRF52840 and the WisMesh Tag, both now on this layout
-with a release-key build of 0.9.20. Not released.
+with a release-key build of 0.9.20. Released as 0.9.21.
 
 ## Flash map (both boards, `maarse-nrfboot/src/lib.rs`)
 

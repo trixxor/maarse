@@ -1932,7 +1932,7 @@ OTA states (`ota_state`): 0 idle, 1 receiving, 2 verified, 3 installing,
 4 error, 5 unsupported, 6 trial, 7 rolled back.
 
 Firmware trial (all four boards; on the nRF52840 since the two firmware slots,
-not released yet): a freshly installed firmware runs on trial.
+from 0.9.21): a freshly installed firmware runs on trial.
 `OtaState` has state 6 and `next` holds the seconds left (15 minutes from
 start). Only `OtaConfirm` with keep = 1 makes it permanent. Any restart before
 that, `OtaConfirm` with keep = 0, or the end of the 15 minutes marks it bad and

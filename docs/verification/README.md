@@ -5,7 +5,7 @@
 ## The short version
 
 - **Nothing is `field-tested`.** No range, loss or power measurement has been made
-  outdoors yet. The range test mode was removed after 0.9.19 and will be rebuilt later.
+  outdoors yet. The range test mode was removed in 0.9.21 and will be rebuilt later.
 - Behavior is checked by **automated tests**, **fuzzing**, **simulators**, and
   **bench tests** on a few boards on a desk (Heltec V4, WisMesh Tag, XIAO nRF52840).
 - Simulator results use a log-distance path-loss model (exponent 3); real radio is
@@ -42,7 +42,7 @@
 | War driving (app, car, web client, server, simulator layer) | tested (automated) | checked with made-up points against a local server; **no real drive**, no upload to a public server tried, no real radio in the web client |
 | Android Auto | tried on a phone in the Desktop Head Unit | not in a real car; coverage with a real radio and voice replies not tried |
 | Smaller nRF52840 image, settings that survive a power cut | tested on a PC; the image runs on a WisMesh Tag | a write without pairing and a wrong code were refused there; reconnecting a paired phone, an over-the-air update and a power cut during a save are *not on hardware* |
-| nRF52840 firmware slots A and B (trial, rollback; not released) | tested (automated), bench-tested | XIAO and Tag: switch by cable with data kept, USB update, keep, Go back, LoRa messages. XIAO only: 30 forced resets inside swaps, rollback after hang, panic, restart and 15 minutes, fast update, serial DFU, drive fallback. **Not** tried: real power cuts, Bluetooth update, the browser flasher, the way back |
+| nRF52840 firmware slots A and B (trial, rollback; from 0.9.21) | tested (automated), bench-tested | XIAO and Tag: switch by cable with data kept, USB update, keep, Go back, LoRa messages. XIAO only: 30 forced resets inside swaps, rollback after hang, panic, restart and 15 minutes, fast update, serial DFU, drive fallback. **Not** tried: real power cuts, Bluetooth update, the web flasher in a real browser, the way back to an older release |
 | Host post office | tested (automated) | `tools/post_office_test.py`, e2e |
 | LoRa trunks between post offices | simulated | |
 | Backbone DHT | tested (automated) | `tools/dht_test.py`; with a DHT check tool |

@@ -61,7 +61,7 @@ cd maarse</code></pre></li>
     <li>Use Chrome or Edge on a computer and open <code>flash.html</code>: from your running host at <code>http://127.0.0.1:8080/flash.html</code>, or from the project's site.</li>
     <li>Choose your board and follow the page.</li>
     <li><strong>ESP32-S3:</strong> connect by USB. If it will not connect, hold BOOT and press RST. Your identity, contacts and mailbox are kept unless you tick <em>erase the whole flash</em>.</li>
-    <li><strong>nRF52840:</strong> press <em>Start bootloader</em>, then <em>Flash over USB</em>. If that fails, double-press reset so a USB drive appears, and copy the <code>.uf2</code> file onto it.</li>
+    <li><strong>nRF52840:</strong> press <em>Start bootloader</em>, then <em>Write to USB drive</em> and pick the drive. If no drive appears, double-press reset and copy the <code>.uf2</code> file onto it. <em>Flash over USB</em> works only on a board that already runs 0.9.21 or newer.</li>
   </ol>
   <p><strong>Check:</strong> the board reconnects and shows up in the web client over USB or Bluetooth, and the status page shows the firmware version.</p>
   <h3>Troubleshooting</h3>

@@ -85,14 +85,14 @@
       <li>Close the Må:rse host, the web client and any other program that uses the board's port.</li>
       <li><b>Start the bootloader.</b> Press the button and pick the board's port. The board restarts as a USB drive (e.g. <code>XIAO-SENSOR</code>).
         No port, or the drive does not appear: press reset twice quickly instead.</li>
-      <li><b>Flash over USB.</b> Press the button and pick the port again (the bootloader's port; it may have a new name). The firmware is sent over serial DFU, the same way the MeshCore and RNode flashers do it, and the board restarts by itself.</li>
+      <li><b>Flash.</b> The first time on a board, use <b>Write to USB drive</b> and pick the drive. After that <b>Flash over USB</b> also works: pick the port again (the bootloader's port; it may have a new name). It needs Start bootloader to have been pressed on this page, so the page can check the board.</li>
       <li>Connect with the web client over USB and choose your own Bluetooth code. Every new node has the code <b>123456</b>.</li>
     </ol>
     <button id="nrf-boot">Start bootloader</button>
+    <button id="nrf-write">Write to USB drive</button>
     <button id="nrf-dfu">Flash over USB</button>
     <details style="margin-top:10px"><summary>Other ways: the USB drive</summary>
       <p class="sub">With the bootloader started, the board is also a USB drive. Pick the drive, or save the file and drag it onto the drive yourself.</p>
-      <button id="nrf-write" class="ghost">Write to USB drive</button>
       <button id="nrf-save" class="ghost">Save the file instead</button>
     </details>
   </div>
@@ -139,7 +139,7 @@ for (const b of BOARDS) {
   const l = document.createElement("label");
   l.className = "board";
   l.innerHTML = `<input type="radio" name="board" value="${b.id}"${b === board ? " checked" : ""}><span>${b.name}<small>${b.note ? b.note + " · " : ""}${b.chip} · file <code>${b.file}</code></small></span>`;
-  l.querySelector("input").onchange = () => { board = b; image = null; $("file").value = ""; $("fileinfo").textContent = ""; refresh(); loadRelease(); };
+  l.querySelector("input").onchange = () => { board = b; image = null; nrfSlots = false; $("file").value = ""; $("fileinfo").textContent = ""; refresh(); loadRelease(); };
   $("boards").append(l);
 }
 
@@ -157,6 +157,56 @@ function refresh() {
 refresh();
 
 const rd32 = (u, o) => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
+
+// nRF52840 firmware with slots A and B starts at 0x1000 (the boot guard) and has
+// no SoftDevice under it. A board that still has one starts apps at 0x26000 or
+// 0x27000, and its serial DFU would write the file there, where it cannot run.
+const NRF_GUARD = 0x1000;
+const uf2Start = u => { let lo = Infinity; for (let o = 0; o < u.length; o += 512) lo = Math.min(lo, rd32(u, o + 12)); return lo; };
+// Seen to run with two firmware slots (asked before the bootloader was started).
+let nrfSlots = false;
+
+// Why this UF2 must not go onto the drive that says `info`, or null.
+function driveRefusal(u, info) {
+  const start = uf2Start(u), boot = /UF2 Bootloader\s+v?(\d+)\.(\d+)\.(\d+)/.exec(info);
+  if (start === NRF_GUARD) {
+    if (boot && (+boot[1] * 1e6 + +boot[2] * 1e3 + +boot[3]) < 4001)
+      return "this firmware needs UF2 bootloader 0.4.1 or newer; the board has " + boot.slice(1).join(".");
+  } else if ((start === 0x26000 || start === 0x27000) && /SoftDevice:\s*not found/i.test(info)) {
+    return "this is a firmware from before slots A and B; the board has no SoftDevice any more, so it would not start";
+  }
+  return null;
+}
+
+// Asks the running firmware how many firmware slots it has (status key 126).
+async function askSlots(port) {
+  let reader, timer;
+  try {
+    await port.open({ baudRate: 115200 });
+    try { await port.setSignals({ dataTerminalReady: true }); } catch {}
+    const w = port.writable.getWriter();
+    await w.write(new Uint8Array([2, 0, 0x09, 126]));
+    w.releaseLock();
+    reader = port.readable.getReader();
+    timer = setTimeout(() => reader.cancel().catch(() => {}), 2000);
+    let buf = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      buf.push(...value);
+      // Frames: length (2, little endian), type, payload. Status is 0x91 with (key, value (4)) pairs.
+      while (buf.length >= 2 && buf.length >= 2 + (buf[0] | buf[1] << 8)) {
+        const f = buf.splice(0, 2 + (buf[0] | buf[1] << 8)).slice(2);
+        if (f[0] === 0x91) for (let o = 1; o + 5 <= f.length; o += 5) if (f[o] === 126) return f[o + 1] >= 2;
+      }
+    }
+  } catch { return false; } finally {
+    clearTimeout(timer);
+    try { await reader?.cancel(); } catch {}
+    try { reader?.releaseLock(); } catch {}
+    try { await port.close(); } catch {}
+  }
+}
 
 // Checks the chosen file against the board; returns an error text or null.
 function check(name, u) {
@@ -336,11 +386,13 @@ $("nrf-boot").onclick = async () => {
   setBusy(true);
   try {
     const port = await navigator.serial.requestPort();
+    nrfSlots = await askSlots(port);
     await port.open({ baudRate: 1200 });
     try { await port.setSignals({ dataTerminalReady: false }); } catch {}
     await new Promise(r => setTimeout(r, 100));
     await port.close();
     log("Bootloader requested. Wait for the USB drive (a few seconds), then press Write to USB drive.", "ok");
+    if (nrfSlots) log("This board has two firmware slots: Flash over USB works too.");
   } catch (e) {
     if (e?.name !== "NotFoundError") log("Could not open the port (" + (e?.message || e) + "). Press reset twice quickly instead.", "bad");
   } finally {
@@ -355,8 +407,8 @@ $("nrf-boot").onclick = async () => {
 const NRFUTIL_WEB = "https://cdn.jsdelivr.net/npm/nrfutil-web@1.0.0/+esm";
 const JSZIP = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
 
-// UF2 -> flat image from the lowest address (the app start, 0x27000 on the
-// XIAO, 0x26000 on the WisMesh Tag), gaps filled with 0xFF.
+// UF2 -> flat image from the lowest address (the boot guard, 0x1000), gaps
+// filled with 0xFF.
 function uf2ToBin(u) {
   const blocks = [];
   for (let o = 0; o < u.length; o += 512) blocks.push([rd32(u, o + 12), u.subarray(o + 32, o + 32 + rd32(u, o + 16))]);
@@ -409,6 +461,10 @@ async function dfuZip(bin) {
 
 $("nrf-dfu").onclick = async () => {
   if (!image) return;
+  if (uf2Start(image.bytes) !== NRF_GUARD || !nrfSlots) {
+    log("Not sent: this page has not seen that the board has two firmware slots, and a serial DFU could then write the file to the wrong address. Use Write to USB drive (always right, and needed the first time).", "bad");
+    return;
+  }
   setBusy(true);
   $("bar").value = 0;
   try {
@@ -446,7 +502,9 @@ $("nrf-write").onclick = async () => {
     let info;
     try { info = await (await (await dir.getFileHandle("INFO_UF2.TXT")).getFile()).text(); }
     catch { throw new Error("this is not a UF2 bootloader drive (no INFO_UF2.TXT)"); }
-    log(info.trim().split(/\r?\n/).slice(0, 3).join(" | "));
+    log(info.trim().split(/\r?\n/).join(" | "));
+    const why = driveRefusal(image.bytes, info);
+    if (why) throw new Error(why);
     $("bar").value = 0.1;
     const fh = await dir.getFileHandle(board.file, { create: true });
     const w = await fh.createWritable();

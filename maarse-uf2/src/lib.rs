@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use maarse_nrfboot::map;
+
 const MAGIC_START0: u32 = 0x0A32_4655;
 const MAGIC_START1: u32 = 0x9E5D_5157;
 const MAGIC_END: u32 = 0x0AB1_6F30;
@@ -56,6 +58,39 @@ pub fn pages(segs: &[(u32, Vec<u8>)]) -> Pages {
             let page = a & !(PAYLOAD as u32 - 1);
             pages.entry(page).or_insert([0xFF; PAYLOAD])[(a - page) as usize] = *b;
         }
+    }
+    pages
+}
+
+/// A whole nRF52840 cable image: the boot guard, an erased swap state page and
+/// the app, in one piece from the guard up (see `maarse_nrfboot::map`). The same
+/// file serves the UF2 drive and the bootloader's serial DFU.
+pub fn join_guard(guard: &[(u32, Vec<u8>)], app: &[(u32, Vec<u8>)]) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    let (g_start, g) = flatten(&pages(guard)).ok_or("empty boot guard")?;
+    if g_start != map::GUARD || g.len() > map::GUARD_SIZE as usize {
+        return Err(format!("the boot guard must fit one page at 0x{:X}, got 0x{g_start:X}", map::GUARD));
+    }
+    let (a_start, a) = flatten(&pages(app)).ok_or("empty app")?;
+    if a_start != map::APP || a.len() > map::APP_SIZE as usize {
+        return Err(format!(
+            "the app must start at 0x{:X} and be at most {} bytes, got 0x{a_start:X} and {}",
+            map::APP,
+            map::APP_SIZE,
+            a.len()
+        ));
+    }
+    // 0xFF up to the app: the unused part of the guard's page and the state page.
+    let mut out = vec![0xFF; (map::APP - map::GUARD) as usize];
+    out[..g.len()].copy_from_slice(&g);
+    out.extend_from_slice(&a);
+    Ok(vec![(map::GUARD, out)])
+}
+
+/// The app's part of an nRF52840 cable image (what an update sends); `pages`
+/// as they are if the image has no boot guard in front.
+pub fn without_guard(mut pages: Pages) -> Pages {
+    if pages.keys().next() == Some(&map::GUARD) {
+        pages = pages.split_off(&map::APP);
     }
     pages
 }
@@ -145,5 +180,26 @@ mod tests {
         assert_eq!(img[299], 1);
         assert_eq!(img[300], 0xFF);
         assert_eq!(img[0x200], 2);
+    }
+
+    #[test]
+    fn cable_image_and_the_app_in_it() {
+        let guard = vec![(map::GUARD, vec![7u8; 700])];
+        let app = vec![(map::APP, vec![9u8; 1000])];
+        let whole = join_guard(&guard, &app).unwrap();
+        let p = uf2_pages(&to_uf2(&whole, 0xADA52840)).unwrap();
+        let (start, bytes) = flatten(&p).unwrap();
+        assert_eq!(start, map::GUARD);
+        assert_eq!(bytes[0], 7);
+        // The state page is in the file, erased.
+        let st = (map::STATE - map::GUARD) as usize;
+        assert!(bytes[700..st + 4096].iter().all(|&b| b == 0xFF));
+        assert_eq!(bytes[(map::APP - map::GUARD) as usize], 9);
+        let (start, only_app) = flatten(&without_guard(p)).unwrap();
+        assert_eq!((start, only_app.len()), (map::APP, 1024));
+        // An app linked for another address, or too large, is refused.
+        assert!(join_guard(&guard, &[(0x26000, vec![9u8; 100])]).is_err());
+        assert!(join_guard(&guard, &[(map::APP, vec![9u8; map::APP_SIZE as usize + 1])]).is_err());
+        assert!(join_guard(&app, &app).is_err());
     }
 }

@@ -5418,7 +5418,8 @@ function parseManifest(b) {
 }
 
 // Same rule as maarse_uf2::flatten: all 256-byte pages from lowest to
-// highest, holes filled with 0xFF.
+// highest, holes filled with 0xFF. An nRF52840 cable image starts with the boot
+// guard (0x1000) and the swap state; an update is the app alone (from 0x3000).
 function uf2ToImage(u) {
   if (u.length % 512) throw new Error("not a UF2 file");
   const pages = new Map();
@@ -5431,7 +5432,8 @@ function uf2ToImage(u) {
       pages.get(pg)[a - pg] = u[o + 32 + i];
     }
   }
-  const keys = [...pages.keys()].sort((a, b) => a - b);
+  let keys = [...pages.keys()].sort((a, b) => a - b);
+  if (keys[0] === 0x1000) keys = keys.filter(k => k >= 0x3000);
   const start = keys[0], img = new Uint8Array(keys[keys.length - 1] + 256 - start).fill(0xff);
   for (const k of keys) img.set(pages.get(k), k - start);
   return img;

@@ -4,11 +4,16 @@ Usage: python scripts/flash-nrf.py <COM port> <file.uf2>
 
 Opens the port at 1200 baud and closes it again ("1200 baud touch"), so
 the firmware restarts into the UF2 bootloader. Then the USB drive (the one
-with INFO_UF2.TXT) is found, and the file is copied over. Only works if the board
+with INFO_UF2.TXT) is found, and the file is copied over.
+
+Firmware with slots A and B starts at 0x1000 (boot guard in front) and replaces
+the SoftDevice; it needs UF2 bootloader 0.4.1 or newer. This is also how a board
+switches to it the first time. An older Må:rse image (0x26000/0x27000) cannot run
+on a board that has switched, and is refused there. Only works if the board
 already runs Må:rse firmware with 1200 baud touch; otherwise press reset twice
 and run the script again (it waits for the drive).
 """
-import os, shutil, string, sys, time
+import os, re, shutil, string, sys, time
 
 import serial
 
@@ -20,6 +25,18 @@ def uf2_drives():
         roots = [os.path.join(b, n) for b in ("/media/" + os.environ.get("USER", ""), "/run/media/" + os.environ.get("USER", ""), "/Volumes")
                  if os.path.isdir(b) for n in os.listdir(b)]
     return [r for r in roots if os.path.isfile(os.path.join(r, "INFO_UF2.TXT"))]
+
+
+def refusal(uf2_bytes, info):
+    """Why this file must not go onto the board that says `info`, or None."""
+    start = min(int.from_bytes(uf2_bytes[o + 12:o + 16], "little") for o in range(0, len(uf2_bytes), 512))
+    boot = re.search(r"UF2 Bootloader\s+v?(\d+)\.(\d+)\.(\d+)", info)
+    if start == 0x1000:
+        if boot and tuple(map(int, boot.groups())) < (0, 4, 1):
+            return "this firmware needs UF2 bootloader 0.4.1 or newer; the board has " + ".".join(boot.groups())
+    elif start in (0x26000, 0x27000) and re.search(r"SoftDevice:\s*not found", info, re.I):
+        return "this is a firmware from before slots A and B; the board has no SoftDevice any more, so it would not start"
+    return None
 
 
 def main():
@@ -46,8 +63,14 @@ def main():
         print("Found no UF2 drive after 30 s.")
         return 1
     drive = drives[0]
-    info = open(os.path.join(drive, "INFO_UF2.TXT"), errors="replace").read().strip().splitlines()
-    print(f"Drive {drive}: " + " | ".join(info[:3]))
+    text = open(os.path.join(drive, "INFO_UF2.TXT"), errors="replace").read()
+    info = text.strip().splitlines()
+    print(f"Drive {drive}: " + " | ".join(info))
+    with open(uf2, "rb") as f:
+        why = refusal(f.read(), text)
+    if why:
+        print(f"Not copied: {why}. The board stays in the bootloader; press reset once to leave it.")
+        return 1
     print(f"Copying {uf2} ...")
     try:
         shutil.copyfile(uf2, os.path.join(drive, os.path.basename(uf2)))

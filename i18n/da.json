@@ -4,6 +4,10 @@
     "name": "Dansk"
   },
   "texts": {
+    "Flash.": "Flash.",
+    "The first time on a board, use": "Første gang på et printkort bruger du",
+    "and pick the drive. After that": "og vælger drevet. Derefter virker",
+    "also works: pick the port again (the bootloader's port; it may have a new name). It needs Start bootloader to have been pressed on this page, so the page can check the board.": "også: vælg porten igen (bootloaderens port; den kan have fået et nyt navn). Det kræver, at Start bootloader er trykket på denne side, så siden kan tjekke printkortet.",
     "Power use since start": "Strømforbrug siden start",
     "Charge (estimate)": "Ladning (skøn)",
     "Average (estimate)": "Gennemsnit (skøn)",
@@ -2973,7 +2977,6 @@
     "Other ways: the USB drive": "Andre måder: USB-drevet",
     "Plug in the board and press": "Sæt printkortet i og tryk på",
     "Press the button and pick the board's port. The board restarts as a USB drive (e.g.": "Tryk på knappen og vælg printkortets port. Printkortet genstarter som et USB-drev (fx",
-    "Press the button and pick the port again (the bootloader's port; it may have a new name). The firmware is sent over serial DFU, the same way the MeshCore and RNode flashers do it, and the board restarts by itself.": "Tryk på knappen og vælg porten igen (bootloaderens port; den kan have fået et nyt navn). Firmwaren sendes over seriel DFU, på samme måde som MeshCore- og RNode-flasherne gør, og printkortet genstarter af sig selv.",
     "Save the file instead": "Gem filen i stedet",
     "Start bootloader": "Start bootloader",
     "Start the bootloader.": "Start bootloaderen.",

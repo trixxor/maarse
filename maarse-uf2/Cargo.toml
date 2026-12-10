@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 maarse-crypto = { version = "0.1.0", path = "../maarse-crypto" }
+maarse-nrfboot = { path = "../maarse-nrfboot" }
 rand_core = { version = "0.6", features = ["getrandom"] }

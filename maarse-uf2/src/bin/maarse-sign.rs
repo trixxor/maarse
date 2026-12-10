@@ -42,11 +42,10 @@ fn usage() -> ! {
     exit(2)
 }
 
-/// The app's start address on nRF52840 boards (see firmware/nrf/build.rs).
+/// The app's start address on nRF52840 boards: firmware slot A.
 fn nrf_origin(b: u16) -> Option<u32> {
     match b {
-        board::XIAO_NRF52840 => Some(0x27000),
-        board::WISMESH_TAG => Some(0x26000),
+        board::XIAO_NRF52840 | board::WISMESH_TAG => Some(maarse_nrfboot::map::APP),
         _ => None,
     }
 }
@@ -64,7 +63,8 @@ fn load_image(path: &str, b: u16) -> Vec<u8> {
         let segs = maarse_uf2::load_segments(&data).unwrap_or_else(|e| die(e));
         Some(maarse_uf2::flatten(&maarse_uf2::pages(&segs)).unwrap_or_else(|| die("empty ELF")))
     } else if path.to_ascii_lowercase().ends_with(".uf2") {
-        let pages = maarse_uf2::uf2_pages(&data).unwrap_or_else(|e| die(e));
+        // An update carries the app only, not the boot guard of the cable image.
+        let pages = maarse_uf2::without_guard(maarse_uf2::uf2_pages(&data).unwrap_or_else(|e| die(e)));
         Some(maarse_uf2::flatten(&pages).unwrap_or_else(|| die("empty UF2")))
     } else {
         None
@@ -76,6 +76,9 @@ fn load_image(path: &str, b: u16) -> Vec<u8> {
                     "the image starts at 0x{start:X}, but {} expects 0x{origin:X} (wrong board?)",
                     board::name(b)
                 ));
+            }
+            if img.len() > maarse_nrfboot::map::APP_SIZE as usize {
+                die(format!("the image is {} bytes; a firmware slot holds {}", img.len(), maarse_nrfboot::map::APP_SIZE));
             }
             img
         }

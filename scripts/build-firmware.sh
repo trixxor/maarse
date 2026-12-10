@@ -39,11 +39,15 @@ case "$BOARD" in
     rustup target add thumbv7em-none-eabihf
     # The Bluetooth part (nrf-sdc) uses bindgen, which needs libclang
     # (the package libclang-dev / clang). Set LIBCLANG_PATH if it is not found.
+    # The boot guard (firmware slots A and B) and the app go into one UF2 file;
+    # an over-the-air update carries the app alone.
+    (cd firmware/nrf-boot && cargo build --release)
     (cd firmware/nrf && cargo build --release --features "board-$BOARD")
-    cargo run --release -q -p maarse-uf2 -- \
-      firmware/nrf/target/thumbv7em-none-eabihf/release/maarse-fw-nrf "dist/maarse-$BOARD.uf2"
+    APP="${CARGO_TARGET_DIR:-firmware/nrf/target}/thumbv7em-none-eabihf/release/maarse-fw-nrf"
+    GUARD="${CARGO_TARGET_DIR:-firmware/nrf-boot/target}/thumbv7em-none-eabihf/release/maarse-nrf-boot"
+    cargo run --release -q -p maarse-uf2 -- "$APP" "dist/maarse-$BOARD.uf2" --guard "$GUARD"
     echo "Done: dist/maarse-$BOARD.uf2"
-    sign "dist/maarse-$BOARD.uf2"
+    sign "$APP"
     if [ "$ACTION" = "flash" ]; then
       [ -n "$PORT" ] || { echo "Give the port, e.g.: $0 $BOARD flash /dev/ttyACM0"; exit 1; }
       python3 scripts/flash-nrf.py "$PORT" "dist/maarse-$BOARD.uf2"

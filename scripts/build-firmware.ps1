@@ -35,13 +35,26 @@ if ($Board -in @("wismesh-tag", "xiao-nrf52840")) {
         }
         $env:LIBCLANG_PATH = $llvm
     }
+    # The boot guard (firmware slots A and B) and the app go into one UF2 file;
+    # an over-the-air update carries the app alone.
+    Push-Location firmware\nrf-boot
+    cargo build --release
+    if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
+    Pop-Location
     Push-Location firmware\nrf
     cargo build --release --features "board-$Board"
     if ($LASTEXITCODE -ne 0) { Pop-Location; exit 1 }
     Pop-Location
-    cargo run --release -q -p maarse-uf2 -- firmware\nrf\target\thumbv7em-none-eabihf\release\maarse-fw-nrf "dist\maarse-$Board.uf2"
+    $app = "firmware\nrf\target\thumbv7em-none-eabihf\release\maarse-fw-nrf"
+    $guard = "firmware\nrf-boot\target\thumbv7em-none-eabihf\release\maarse-nrf-boot"
+    if ($env:CARGO_TARGET_DIR) {
+        $app = Join-Path $env:CARGO_TARGET_DIR "thumbv7em-none-eabihf\release\maarse-fw-nrf"
+        $guard = Join-Path $env:CARGO_TARGET_DIR "thumbv7em-none-eabihf\release\maarse-nrf-boot"
+    }
+    cargo run --release -q -p maarse-uf2 -- $app "dist\maarse-$Board.uf2" --guard $guard
+    if ($LASTEXITCODE -ne 0) { exit 1 }
     Write-Host "Done: dist\maarse-$Board.uf2"
-    Sign-Image "dist\maarse-$Board.uf2"
+    Sign-Image $app
     if ($Flash) {
         if (-not $Port) { Write-Host "Give the port with -Port, e.g. -Port COM7"; exit 1 }
         python scripts\flash-nrf.py $Port "dist\maarse-$Board.uf2"

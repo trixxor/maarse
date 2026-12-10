@@ -23,6 +23,8 @@ mod debugview;
 mod announce_freshness;
 mod reach;
 mod quiet;
+mod radio_hello;
+mod handover;
 mod traffic;
 #[cfg(test)]
 mod satellite_aprs_tests;
@@ -345,9 +347,22 @@ struct OutMsg {
     /// hold it for days, and a forward-secrecy message that late may fall
     /// outside the recipient's skipped-key window and never open.
     mail_sealed: Vec<u8>,
-    sent: Instant,
+    sent: SystemTime,
+    /// A copy is in our own post office.
+    held: bool,
+    /// A post office that stays on has it.
     deposited: bool,
+    /// The app has been told that it is not delivered yet.
+    told: bool,
+    /// Attempts to hand a copy to other post offices.
+    tries: u8,
     next_deposit: Option<Instant>,
+}
+
+impl OutMsg {
+    fn new(dest: Address, mail_proof: Option<Proof>, mail_sealed: Vec<u8>) -> Self {
+        Self { dest, mail_proof, mail_sealed, sent: SystemTime::now(), held: false, deposited: false, told: false, tries: 0, next_deposit: None }
+    }
 }
 
 struct Mail {
@@ -385,6 +400,7 @@ pub struct Node {
     lost_session_announce: Option<Instant>,
     postboxes: HashMap<Address, Address>,
     my_postbox: Option<Address>,
+    asking: handover::Asking,
     /// Channel address -> (name, key)
     channels: HashMap<Address, (String, [u8; 32])>,
     links: HashMap<LinkId, (String, LinkSender)>,
@@ -557,6 +573,7 @@ pub struct Node {
     call_test: calltest::CallTest,
     /// When each link came up (backbone menu).
     link_up: HashMap<LinkId, Instant>,
+    radio_hello: radio_hello::RadioHello,
     /// Sequence numbers per conversation (node/seq.rs).
     seqs: seq::Seqs,
     /// Messages already received (against replays).
@@ -850,6 +867,8 @@ impl Node {
             file_pull: true,
             call_test: calltest::CallTest::load(&cfg.data_dir),
             link_up: HashMap::new(),
+            radio_hello: Default::default(),
+            asking: Default::default(),
             seqs: seq::Seqs::load(&cfg.data_dir),
             seen: seen::Seen::load(&cfg.data_dir),
             bulletin_keys: cfg.bulletin_keys.clone(),
@@ -902,6 +921,7 @@ impl Node {
             }
         }
         node.load_mailbox();
+        node.load_outbox();
         // Regions: the command line wins over the saved ones (regions.txt: one name
         // per line, and optionally the line "!strict").
         if cfg.regions.is_empty() && !cfg.strict_region {
@@ -1026,6 +1046,7 @@ impl Node {
                 self.log(format!("link up: {name}"));
                 self.link_up.insert(id, Instant::now());
                 if crate::extra_links::is_backbone(&name) {
+                    self.internet_link_up();
                     let _ = tx.send(self.region_hello());
                     // A backbone link came up (perhaps a split healed):
                     // republish everything we can reach at the next maintenance.
@@ -1035,9 +1056,11 @@ impl Node {
                 }
                 let backbone = crate::extra_links::is_backbone(&name);
                 self.links.insert(id, (name, tx));
-                self.announce_on(if backbone { Only::Backbone } else { Only::All });
                 if backbone {
+                    self.announce_on(Only::Backbone);
                     self.hello_to_internet();
+                } else {
+                    self.radio_link_up(id);
                 }
                 self.broadcast_log(format!("Link up ({} in total)", self.links.len()));
             }
@@ -1048,6 +1071,7 @@ impl Node {
                 self.link_regions.insert(id, (strict, regions));
             }
             In::LinkDown { id } => {
+                self.radio_link_down(id);
                 self.pid_link.retain(|_, (l, _)| *l != id);
                 self.modem_radios.remove(&id);
                 self.link_regions.remove(&id);
@@ -1071,6 +1095,7 @@ impl Node {
                 {
                     return;
                 }
+                self.radio_answered(link);
                 self.counters.packets_in += 1;
                 self.counters.bytes_in += data.len() as u64;
                 // A scan is for radios in direct reach: one from the internet is not answered, listed or passed on.
@@ -1157,6 +1182,9 @@ impl Node {
                 self.apply(actions.into_iter().collect());
                 self.rx_link = None;
                 self.public_rx_announce = None;
+                if self.router.take_mail_hint() {
+                    self.mail_hint(link);
+                }
             }
             In::ClientUp { id, tx } => {
                 self.clients.insert(id, tx);
@@ -1194,6 +1222,7 @@ impl Node {
                 }
             }
             In::ModemFrame { link, frame } => {
+                self.radio_answered(link);
                 let name = self.links.get(&link).map(|(n, _)| n.clone()).unwrap_or_default();
                 match Event::decode(&frame) {
                     Ok(Event::Stats { items }) => {
@@ -1224,6 +1253,7 @@ impl Node {
             }
             In::MailReplicated { msg_id } => self.mark_mail_deposited(msg_id),
             In::MailFetched { recipient, items } if self.person_mail_fetched(recipient, &items) => {}
+            In::MailFetched { recipient, items } if recipient == self.addr => self.open_own_mail(items),
             In::MailFetched { recipient, items } => {
                 let n = items.len();
                 for sealed in items {
@@ -1859,17 +1889,7 @@ impl Node {
             // To the contact's weekly key when it has told us one (forward secrecy).
             let mail_sealed = self.mail_seal_to_key(&dest, plain).unwrap_or(mail_sealed);
             let mail_proof = self.proof_from(&dest, &mail_sealed);
-            self.outbox.insert(
-                msg_id,
-                OutMsg {
-                    dest,
-                    mail_proof,
-                    mail_sealed,
-                    sent: Instant::now(),
-                    deposited: false,
-                    next_deposit: None,
-                },
-            );
+            self.outbox.insert(msg_id, OutMsg::new(dest, mail_proof, mail_sealed));
         }
         let is_message = matches!(kind, Pending::Message);
         self.awaiting.insert(msg_id, kind);
@@ -1998,7 +2018,7 @@ impl Node {
     /// post office: that copy would only show it a second time. Not for a
     /// recipient that cannot prove it (anyone could then delete the mail).
     fn drop_own_copy(&mut self, msg_id: u64) {
-        let Some(m) = self.outbox.get(&msg_id).filter(|m| m.deposited && m.mail_proof.is_some()) else { return };
+        let Some(m) = self.outbox.get(&msg_id).filter(|m| (m.held || m.deposited) && m.mail_proof.is_some()) else { return };
         let (dest, id) = (m.dest, maarse_core::dedup::packet_id(PacketType::Data, &m.dest, &m.mail_sealed));
         let Some(mails) = self.mailbox.get_mut(&dest) else { return };
         if mails.remove(&id).is_none() {
@@ -2059,7 +2079,7 @@ impl Node {
         match self.awaiting.get(&msg_id) {
             Some(Pending::Message) | None => {
                 self.awaiting.remove(&msg_id);
-                self.outbox.remove(&msg_id);
+                self.forget_outgoing(msg_id);
                 self.broadcast(&Event::CarryAcked { msg_id });
             }
             Some(_) => self.on_acked(msg_id),
@@ -2076,7 +2096,7 @@ impl Node {
                 }
             }
             Some(Pending::Message) | None => {
-                self.outbox.remove(&msg_id);
+                self.forget_outgoing(msg_id);
                 self.broadcast(&Event::Acked { msg_id });
             }
             Some(Pending::FileOffer(file_id)) => {
@@ -3720,12 +3740,14 @@ impl Node {
     }
 
     fn mail_replicas(&self, recipient: &Address) -> Vec<Contact> {
-        // Only hosts that keep mail (unknown counts as yes, as before).
+        // Only hosts that keep mail (unknown counts as yes, as before). The
+        // recipient itself is not a post office for its own mail.
         let mut contacts: Vec<Contact> = self
             .dht
             .table
             .all()
             .into_iter()
+            .filter(|c| c.id != *recipient)
             .filter(|c| self.mail_replica_ids.is_empty() || self.mail_replica_ids.contains(&c.id))
             .filter(|c| self.caps_of.get(&c.id).is_none_or(|(k, _)| k.post_office))
             .collect();
@@ -3856,38 +3878,6 @@ impl Node {
                     .insert(msg_id, Pending::MailDelivery(recipient));
                 self.apply(actions.into_iter().collect());
             }
-        }
-    }
-
-    /// A message from one of our users has not been acknowledged within
-    /// `DEPOSIT_AFTER`: we are a post office, so we keep it (and copies go to
-    /// the recipient's replicas) and deliver when the recipient turns up.
-    fn try_deposit(&mut self, msg_id: u64) {
-        let Some(m) = self.outbox.get_mut(&msg_id) else {
-            return;
-        };
-        if m.deposited || !Self::fits_deposit(m.mail_sealed.len()) || !Self::valid_mail_size(&m.mail_sealed) {
-            return;
-        }
-        m.next_deposit = Some(Instant::now() + Duration::from_secs(60));
-        let (dest, sealed) = (m.dest, m.mail_sealed.clone());
-        let stored = self.store_mail_local(dest, sealed.clone(), true, false);
-        if stored {
-            self.mark_mail_deposited(msg_id);
-        }
-        self.replicate_mail(dest, sealed, (!stored).then_some(msg_id));
-    }
-
-    fn mark_mail_deposited(&mut self, msg_id: u64) {
-        if let Some(message) = self.outbox.get_mut(&msg_id)
-            && !message.deposited
-        {
-            message.deposited = true;
-            // The post office delivers it from here.
-            let now = self.now_ms();
-            self.router.stop_resending(msg_id, now);
-            self.counters.deposits += 1;
-            self.broadcast(&Event::Deposited { msg_id });
         }
     }
 
@@ -4022,16 +4012,19 @@ impl Node {
         let late: Vec<u64> = self
             .outbox
             .iter()
-            .filter(|(_, m)| !m.deposited && now.duration_since(m.sent) > after
+            .filter(|(_, m)| !m.deposited && m.sent.elapsed().unwrap_or_default() > after
                 && m.next_deposit.is_none_or(|retry| now >= retry))
             .map(|(id, _)| *id)
             .collect();
         for id in late {
             self.try_deposit(id);
         }
-        // A copy left at a post office is remembered as long as it may wait
-        // there, so that its receipt can still be matched.
-        self.outbox.retain(|_, m| now.duration_since(m.sent) < if m.deposited { MAILBOX_TTL } else { Duration::from_secs(3600) });
+        let before = self.outbox.len();
+        self.outbox.retain(|_, m| handover::still_ours(m));
+        if self.outbox.len() < before {
+            self.save_outbox();
+        }
+        self.ask_for_mail();
 
         // Files: resend chunks without an acknowledgement. If the recipient does not answer,
         // the file is put in the file mailbox (if enabled), otherwise it is abandoned.
@@ -4248,7 +4241,7 @@ impl Node {
     fn my_caps(&self) -> dht::Caps {
         let free = if self.mail_quota == 0 { u32::MAX } else { (self.mail_quota.saturating_sub(self.mail_bytes()) / (1024 * 1024)) as u32 };
         dht::Caps {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: crate::VERSION.to_string(),
             server: self.backbone,
             radio: self.links.values().any(|(n, _)| link_kind(n) != "backbone"),
             regions: self.router.regions.iter().copied().collect(),
@@ -5822,7 +5815,7 @@ mod filebox_node_tests {
         let recipient = Address([8; 16]);
         let sealed = b"sealed for the post office".to_vec();
         let msg_id = 0x1234_5678_9abc_def0u64;
-        n.outbox.insert(msg_id, OutMsg { mail_proof: None, dest: recipient, mail_sealed: sealed.clone(), sent: Instant::now(), deposited: true, next_deposit: None });
+        n.outbox.insert(msg_id, OutMsg { deposited: true, ..OutMsg::new(recipient, None, sealed.clone()) });
         n.awaiting.insert(msg_id, Pending::Message);
         events(&rx);
 
@@ -5844,7 +5837,7 @@ mod filebox_node_tests {
         assert!(events(&rx).iter().any(|e| matches!(e, Event::Acked { msg_id: m } if *m == msg_id)));
 
         // A receipt addressed to someone else is not ours to act on.
-        n.outbox.insert(msg_id, OutMsg { mail_proof: None, dest: recipient, mail_sealed: sealed.clone(), sent: Instant::now(), deposited: true, next_deposit: None });
+        n.outbox.insert(msg_id, OutMsg { deposited: true, ..OutMsg::new(recipient, None, sealed.clone()) });
         let mut p: Vec<u8> = Address([1; 16]).0.to_vec();
         p.push(mail::OP_RECEIPT);
         p.extend_from_slice(&mail::receipt_id(&recipient, &sealed).to_le_bytes());
@@ -5863,7 +5856,7 @@ mod filebox_node_tests {
         let sealed = b"sealed for the post office".to_vec();
         let proof = [3u8; 8];
         let msg_id = 7u64;
-        n.outbox.insert(msg_id, OutMsg { mail_proof: Some(proof), dest: recipient, mail_sealed: sealed.clone(), sent: Instant::now(), deposited: true, next_deposit: None });
+        n.outbox.insert(msg_id, OutMsg { deposited: true, ..OutMsg::new(recipient, Some(proof), sealed.clone()) });
         n.awaiting.insert(msg_id, Pending::Message);
         events(&rx);
         let receipt = |extra: &[u8]| {
@@ -6460,6 +6453,7 @@ mod radio_file_e2e_tests {
         n.clients.insert(1, etx);
         let (ltx, out) = channel();
         n.handle(In::LinkUp { id: 1, name: "modem 127.0.0.1:47081".into(), tx: ltx.into() });
+        n.radio_answered(1);
         // Resends and file timeouts run in housekeeping (Node::run schedules it).
         n.schedule(HOUSEKEEPING_EVERY, Timer::Housekeeping);
         Side { n, out, ev, _dir: dir }
@@ -7311,7 +7305,7 @@ mod radio_file_e2e_tests {
         a.ev.try_iter().count();
         b.ev.try_iter().count();
         assert!(Node::fits_deposit(sealed.len()), "does not fit a deposit");
-        a.n.outbox.insert(42, OutMsg { dest, mail_proof, mail_sealed: sealed.clone(), sent: Instant::now(), deposited: true, next_deposit: None });
+        a.n.outbox.insert(42, OutMsg { deposited: true, ..OutMsg::new(dest, mail_proof, sealed.clone()) });
         assert!(a.n.store_mail_local(dest, sealed, false, false));
         let is_shown = |eb: &[Event]| eb.iter().any(|e| matches!(e, Event::DirectReceived { .. }));
         let is_acked = |ea: &[Event]| ea.iter().any(|e| matches!(e, Event::Acked { msg_id: 42 }));
@@ -7451,7 +7445,7 @@ mod radio_file_e2e_tests {
         let mut out = [0u8; 255];
         let n = maarse_crypto::person::seal_inbox(&a.n.identity, &person, &key, &mut OsRng, &plain, &mut out).unwrap();
         let sealed = out[..n].to_vec();
-        let m = OutMsg { dest: person, mail_proof: None, mail_sealed: sealed.clone(), sent: Instant::now(), deposited: true, next_deposit: None };
+        let m = OutMsg { deposited: true, ..OutMsg::new(person, None, sealed.clone()) };
         assert!(!a.n.receipt_proves(&m, None), "a receipt anyone can make");
         assert!(!a.n.receipt_proves(&m, Some(7)));
         let got = from_the_post_office(&mut a, &mut b, person, sealed, None);

@@ -119,6 +119,8 @@ object ModemBridge {
             sock.tcpNoDelay = true
             val input = sock.getInputStream()
             if (readLine(input).trim() != "KEY $key") return
+            // A radio that did not pair is left alone until the person says "Try again".
+            while (Node.unpaired.value?.radio == radio) { if (sock.isClosed) return; Thread.sleep(500) }
             val out = sock.getOutputStream()
             val done = java.util.concurrent.CountDownLatch(1)
             // Radio data arrives on the main thread, where Android forbids socket writes.

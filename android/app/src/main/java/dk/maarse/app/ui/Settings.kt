@@ -436,6 +436,19 @@ internal fun OwnCodeDialog() {
         dismissButton = { TextButton(onClick = { Node.codeNeeded.value = null }) { Text("Later") } })
 }
 
+/** The phone and the radio did not pair (wrong code, too late or dismissed). Shown over whatever screen is open. */
+@Composable
+internal fun PairingFailedDialog() {
+    val failed by Node.unpaired.collectAsState()
+    val f = failed?.takeIf { it.ask } ?: return
+    val later = { Node.unpaired.value = f.copy(ask = false) }
+    androidx.compose.material3.AlertDialog(onDismissRequest = later,
+        title = { Text("The radio did not pair") },
+        text = { Text("The code may be wrong, or it was typed too late. A new radio has the code 123456. If you chose your own code, type that.") },
+        confirmButton = { TextButton(onClick = { Node.pairAgain() }) { Text("Try again") } },
+        dismissButton = { TextButton(onClick = later) { Text("Not now") } })
+}
+
 /** Who may manage the connected node from a distance. */
 @Composable
 private fun AdminSection() {

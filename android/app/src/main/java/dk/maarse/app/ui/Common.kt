@@ -111,6 +111,7 @@ fun statusText(s: String, channel: Boolean = false): Pair<String, Color?> = when
     s == "mailbox" -> "✉ Waiting in a post office" to Amber
     s == "filebox" -> "✉ Kept by your node until they are reachable" to Amber
     s == "sent" -> "Sent, waiting for receipt" to null
+    s == "held" -> "◷ Not delivered yet · keep Må:rse running" to Amber
     s == "queued" -> "Waiting — no connection. Sent when you are back online" to Amber
     s.startsWith("error") -> s.replaceFirstChar { it.uppercase() } to Red
     s.startsWith("cancelled") -> "✕ " + s.replaceFirstChar { it.uppercase() } to Red

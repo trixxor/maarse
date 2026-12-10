@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -17,6 +18,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+
+/**
+ * Is a radio still on its way? Its link to the host is up but it has not answered yet, or (`expected`: this phone
+ * has a radio of its own) it has not reached the host. A radio that can send an update ends the question.
+ */
+fun radioConnecting(d: JSONObject?, expected: Boolean): Boolean {
+    val a = d?.optJSONArray("devices") ?: return false
+    val radios = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("kind") != "wifi-modem" }
+    if (radios.any { it.optInt("board") != 0 }) return false
+    return radios.any { it.optInt("state") == 255 } || (expected && radios.isEmpty())
+}
 
 /**
  * Firmware updates of the radios attached to the host (the phone's own node, or your home
@@ -75,6 +87,14 @@ object Firmware {
     }
 
     fun refresh() = call("GET", "/api/firmware") { take(it) }
+
+    fun connecting(d: JSONObject?) = radioConnecting(d, (Node.prefs.mode == Mode.PHONE || Node.prefs.mode == Mode.SERVER) && Node.prefs.bleAddress != null && Node.hasRadio())
+
+    /** A check begun while the radio is still connecting gives it a little while before saying anything about it. */
+    private suspend fun waitForRadio() {
+        var left = 10
+        while (connecting(data.value) && left-- > 0) { delay(2_000); api("GET", "/api/firmware") }
+    }
 
     private fun download(name: String): ByteArray =
         http.newCall(Request.Builder().url(LATEST + name).header("User-Agent", "maarse-app").build()).execute().use { r ->
@@ -243,6 +263,7 @@ object Firmware {
     private suspend fun checkSteps() {
         fun problem(p: String) = set { it.copy(step = Step.CHECKED, outcome = p) }
         api("GET", "/api/firmware")
+        waitForRadio()
         val f = flow.value ?: return
         val board: String
         val current: Long
@@ -257,8 +278,8 @@ object Firmware {
             set { it.copy(at = 2, name = PRODUCTS[board] ?: "Radio") }
             fetchNew()
         } else {
-            val sender = senders(data.value).firstOrNull()
-                ?: return problem(if (devices(data.value).any { it.optString("kind") != "wifi-modem" }) "old_radio" else "no_radio")
+            val sender = senders(data.value).firstOrNull() ?: return problem(devices(data.value).filter { it.optString("kind") != "wifi-modem" }
+                .let { l -> if (l.isEmpty()) "no_radio" else if (l.all { it.optInt("state") == 255 }) "silent" else "old_radio" })
             set { it.copy(at = 1, id = sender.optInt("id")) }
             val q = Question(f.node)
             question = q

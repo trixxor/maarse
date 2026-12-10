@@ -14,10 +14,7 @@ use maarse_service::update::{self, Release};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
-const VERSION: &str = match option_env!("MAARSE_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
+const VERSION: &str = env!("MAARSE_RELEASE_VERSION");
 /// Only release builds (built with `MAARSE_VERSION`) look for updates; a development build would always find one.
 const UPDATES_ENABLED: bool = option_env!("MAARSE_VERSION").is_some();
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);

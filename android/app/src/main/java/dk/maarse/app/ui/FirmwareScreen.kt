@@ -93,7 +93,7 @@ fun FirmwareSection() {
     LaunchedEffect(running) {
         while (true) {
             Firmware.refresh()
-            delay(if (running) 1_500 else 8_000)
+            delay(if (running) 1_500 else if (Firmware.connecting(Firmware.data.value)) 2_000 else 8_000)
         }
     }
     LaunchedEffect(data) { data?.let { Firmware.follow(it) } }
@@ -130,9 +130,11 @@ private fun Choice(title: String, status: String, chosen: Boolean? = null, onCli
 private fun Home(d: JSONObject) {
     val own by Firmware.own.collectAsState()
     val devices = list(d, "devices")
+    val connecting = Firmware.connecting(d)
     if (devices.isNotEmpty()) {
         val newer = if (own) "local_newer" else "github_newer"
         val status = when {
+            connecting -> "Connecting to your radio…"
             devices.any { it.optBoolean("trial") } -> "A new version is being tried out"
             devices.any { !it.isNull(newer) && it.optString(newer).isNotBlank() } -> "A new version is ready"
             devices.all { it.optInt("board") != 0 && it.optInt("state") != 255 } && (d.optJSONObject("github")?.optLong("checked_at") ?: 0) > 0 -> "Up to date"
@@ -140,7 +142,7 @@ private fun Home(d: JSONObject) {
         }
         Choice("Update my radio", status) { Firmware.begin(false) }
     }
-    Choice("Update a repeater", if (Firmware.senders(d).isNotEmpty()) "A repeater near you" else "Connect your own radio first") { Firmware.begin(true) }
+    Choice("Update a repeater", if (Firmware.senders(d).isNotEmpty()) "A repeater near you" else if (connecting) "Connecting to your radio…" else "Connect your own radio first") { Firmware.begin(true) }
 }
 
 @Composable

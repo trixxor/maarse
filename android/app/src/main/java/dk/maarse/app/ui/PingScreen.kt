@@ -25,7 +25,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,10 +75,10 @@ fun PingPage() {
             val known = nodes.values.sortedBy { Node.label(it.addr).lowercase() }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { menu = true }, enabled = !busy) {
-                    Text(if (dest.isEmpty()) tr("Choose a node") else Node.label(dest))
+                    androidx.compose.material3.Text(if (dest.isEmpty()) tr("Choose a node") else Node.label(dest))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    for (n in known) DropdownMenuItem(text = { Text(Node.label(n.addr)) }, onClick = { dest = n.addr; menu = false })
+                    for (n in known) DropdownMenuItem(text = { androidx.compose.material3.Text(Node.label(n.addr)) }, onClick = { dest = n.addr; menu = false })
                 }
             }
             OutlinedTextField(
@@ -167,7 +166,7 @@ fun PingPage() {
                         PingTest.State.ERROR -> "error: ${p.text}"
                         PingTest.State.LOST -> "no answer"
                     }
-                    Text("#${p.seq}  ${if (r.via != 0) "[" + PingTest.VIA_NAMES[p.via].substringBefore(" only") + "] " else ""}$what", style = MaterialTheme.typography.bodyMedium)
+                    Text("#${p.seq}  ${if (r.via != 0) "[" + PingTest.VIA_NAMES[p.via].substringBefore(" only") + "] " else ""}${tr(what)}", style = MaterialTheme.typography.bodyMedium)
                     if (p.lat != null && p.lon != null) {
                         Text("%.5f, %.5f (±%d m)".format(p.lat, p.lon, p.accM ?: 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

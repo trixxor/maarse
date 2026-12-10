@@ -641,7 +641,7 @@ fn not_modified(header_value: Option<&str>, etag: &str) -> bool {
 
 /// Serves a fixed in-memory file with a cache validator.
 fn serve_bytes(stream: &mut TcpStream, method: &str, if_none_match: Option<&str>, ctype: &str, body: &[u8]) {
-    let etag = format!("\"{}-{}\"", env!("CARGO_PKG_VERSION"), body.len());
+    let etag = format!("\"{}-{}\"", crate::VERSION, body.len());
     let extra = format!("ETag: {etag}\r\nCache-Control: public, max-age=3600\r\n");
     if not_modified(if_none_match, &etag) {
         let _ = stream.write_all(head_line("304 Not Modified", ctype, 0, &extra).replace("Content-Length: 0\r\n", "").as_bytes());

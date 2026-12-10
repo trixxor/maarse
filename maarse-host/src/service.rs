@@ -118,7 +118,7 @@ pub fn status_json(data_dir: &Path) -> String {
         data = s.to_string();
     }
     serde_json::json!({
-        "version": option_env!("MAARSE_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")),
+        "version": crate::VERSION,
         "launcher": crate::settings::launcher(),
         "update_exit_code": crate::settings::UPDATE_EXIT_CODE,
         "pid": std::process::id(),

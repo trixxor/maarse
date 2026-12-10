@@ -1683,6 +1683,7 @@ function decodeEvent(f) {
     case 0x8c: return { type: "fileDone", fileId: readU64(f, 1), ok: !!f[9], outgoing: !!f[10], text: txt(11) };
     case 0x8d: return { type: "fileStarted", req: f[1] | f[2] << 8, fileId: readU64(f, 3), chunks: f[11] | f[12] << 8 };
     case 0x90: return { type: "deposited", msgId: readU64(f, 1) };
+    case 0x97: return { type: "held", msgId: readU64(f, 1) };
     // One spectrum sweep: number, first frequency (kHz), step (kHz) and one byte per step, -dBm x 2 (255 = not measured).
     case 0xbf: return { type: "sweep", seq: f[1] | f[2] << 8, startKhz: rd32(f, 3), stepKhz: f[7] | f[8] << 8, rssi: f.slice(9) };
     // How a spectrum recording on a radio goes: 0 idle, 1 recording, 2 ready, 3 sending, 4 failed.
@@ -1880,7 +1881,9 @@ class BleTransport {
     this.device = await navigator.bluetooth.requestDevice({
       filters: [{ services: [NUS_SERVICE] }], optionalServices: [NUS_SERVICE],
     });
-    this.device.addEventListener("gattserverdisconnected", onClose);
+    // Only the connection that was set up reports its loss: a failed attempt is reported where it fails.
+    const gone = () => { if (this.name) onClose(); };
+    this.device.addEventListener("gattserverdisconnected", gone);
     const server = await this.device.gatt.connect();
     const svc = await server.getPrimaryService(NUS_SERVICE);
     this.rx = await svc.getCharacteristic(NUS_RX);
@@ -1891,7 +1894,10 @@ class BleTransport {
       try { await tx.startNotifications(); break; }
       catch (e) {
         if (tries >= 30 || !this.device.gatt.connected) {
-          throw new Error("Bluetooth pairing is needed: type the node's Bluetooth code when asked (123456 on a new node), or pair it in the computer's Bluetooth settings, then connect again. If its code was changed, remove it from the computer's Bluetooth settings first. " + e.message);
+          // Let go of the radio: a connection left open without pairing keeps it from being found again.
+          this.device.removeEventListener("gattserverdisconnected", gone);
+          try { this.device.gatt.disconnect(); } catch {}
+          throw Object.assign(new Error("The radio did not pair with this computer. " + e.message), { pairing: true });
         }
         await new Promise(r => setTimeout(r, 2000));
       }
@@ -2809,6 +2815,11 @@ function onEvent(ev) {
     case "carryAcked": {
       const m = state.byMsgId.get(ev.msgId);
       if (m) { m.status = "✓ delivered (carried)"; log("Delivered (carried by others): " + (m.text || "message").slice(0, 60)); renderChat(); }
+      break;
+    }
+    case "held": {
+      const m = state.byMsgId.get(ev.msgId);
+      if (m) { m.status = "held"; log("Not delivered yet, keep Må:rse running: " + (m.text || "message").slice(0, 60)); renderChat(); }
       break;
     }
     case "deposited": {
@@ -3958,7 +3969,23 @@ async function connect(kind, quiet = false, port = null) {
   } catch (e) {
     transport = null; setConnected(false);
     if (!quiet) log("Could not connect: " + e.message);
+    if (e.pairing && !quiet) openPairingFailed();
   }
+}
+
+// The computer and the radio did not pair: a wrong code, a code typed too late or a dismissed window.
+function openPairingFailed() {
+  document.getElementById("pair-failed")?.remove();
+  const sc = el("div", { className: "scrim", id: "pair-failed", style: "z-index:94", role: "presentation" }), d = el("div", { className: "dlg", role: "dialog", "aria-modal": "true" });
+  const later = el("button", { type: "button", textContent: "Not now" });
+  later.onclick = () => sc.remove();
+  const again = el("button", { type: "button", className: "primary", textContent: "Try again" });
+  again.onclick = () => { sc.remove(); connect("ble"); };
+  d.append(el("h3", { textContent: "The radio did not pair" }),
+    el("p", { style: "margin:0", textContent: "The code may be wrong, or it was typed too late. A new radio has the code 123456. If you chose your own code, type that." }),
+    el("p", { className: "hint", textContent: "If its code was changed, first remove the radio in the computer's Bluetooth settings." }),
+    el("div", { className: "foot", style: "gap:8px" }, later, again));
+  sc.append(d); document.body.append(sc); again.focus();
 }
 
 async function send() {
@@ -5530,7 +5557,7 @@ async function fwLoad(path = "/api/firmware", method = "GET", body, raw) {
 function fwSchedule() {
   clearTimeout(fw.timer);
   if (state.view !== "firmware") return;
-  fw.timer = setTimeout(() => fwLoad(), fw.data?.job?.state === "running" ? 1500 : 8000);
+  fw.timer = setTimeout(() => fwLoad(), fw.data?.job?.state === "running" ? 1500 : fwConnecting(fw.data) ? 2000 : 8000);
 }
 function fwPaint() {
   const b = document.getElementById("fw-host");
@@ -5581,6 +5608,8 @@ const ff = { flow: null, own: false, ask: null, advOpen: false };
 // Failures that another speed cannot help with.
 const FW_NOT_SPEED = ["not_admin", "budget", "board", "sender_old", "up_to_date", "went_back", "stopped", "download"];
 const fwSenders = d => d.devices.filter(x => x.kind !== "wifi-modem" && x.board);
+// A radio whose link to the host is up but which has not answered yet (Android: radioConnecting).
+const fwConnecting = d => !!d && !fwSenders(d).length && d.devices.some(x => x.kind !== "wifi-modem" && x.state === 255);
 // A repeater that has not announced itself since this program started is found by asking who is in radio reach.
 function fwOnScan(ev) {
   if (ff.flow?.kind !== "repeater" || !ff.flow.hits || ev.role < 1 || ev.role > 3) return;
@@ -5646,6 +5675,11 @@ async function fwCheck() {
   const problem = p => { if (live()) fwGo("checked", { outcome: "problem", problem: p }); };
   fwGo("check", { at: 0 });
   await fwLoad();
+  // A check begun while the radio is still connecting gives it a little while before saying anything about it.
+  for (let left = 10; live() && fwConnecting(fw.data) && left > 0; left--) {
+    await new Promise(r => setTimeout(r, 2000));
+    await fwLoad();
+  }
   if (!live()) return;
   let d = fw.data, board, current;
   if (!d) return problem("no_radio");
@@ -5668,7 +5702,10 @@ async function fwCheck() {
     f.name = FW_PRODUCTS[board] || "Radio";
   } else {
     const senders = fwSenders(d);
-    if (!senders.length) return problem(d.devices.some(x => x.kind !== "wifi-modem") ? "old_radio" : "no_radio");
+    if (!senders.length) {
+      const radios = d.devices.filter(x => x.kind !== "wifi-modem");
+      return problem(!radios.length ? "no_radio" : radios.every(x => x.state === 255) ? "silent" : "old_radio");
+    }
     f.id = senders[0].id;
     fwGo("check", { at: 1 });
     const a = await fwAskRepeater(f.node);
@@ -5825,11 +5862,11 @@ function fwHomeBuild(w, d) {
   } else {
     const dev = d.devices;
     if (dev.length) {
-      const status = dev.some(x => x.trial) ? "A new version is being tried out" : dev.some(x => ff.own ? x.local_newer : x.github_newer) ? "A new version is ready"
+      const status = fwConnecting(d) ? "Connecting to your radio…" : dev.some(x => x.trial) ? "A new version is being tried out" : dev.some(x => ff.own ? x.local_newer : x.github_newer) ? "A new version is ready"
         : dev.every(x => x.board && x.state !== 255) && d.github.checked_at ? "Up to date" : "Check for a new version";
       box.append(fwChoice("Update my radio", status, () => fwBegin("radio")));
     }
-    box.append(fwChoice("Update a repeater", fwSenders(d).length ? "A repeater near you" : "Connect your own radio first", () => fwBegin("repeater")));
+    box.append(fwChoice("Update a repeater", fwSenders(d).length ? "A repeater near you" : fwConnecting(d) ? "Connecting to your radio…" : "Connect your own radio first", () => fwBegin("repeater")));
   }
   w.append(box);
 }
@@ -11986,7 +12023,7 @@ function histDecode(f, t) {
   return null;
 }
 
-const HIST_STATUS = ["", "sent", "✓ delivered", "📫 in mailbox", "✓ delivered (carried)"];
+const HIST_STATUS = ["", "sent", "✓ delivered", "📫 in mailbox", "✓ delivered (carried)", "held"];
 function histTime(ts) {
   const d = new Date(ts * 1000), t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t;
@@ -12373,6 +12410,7 @@ function statusWords(s, channel = false) {
   if (s.includes("mailbox")) return { cls: "mbx", text: "✉ Waiting in a post office" };
   if (s.includes("delivered")) return { cls: "ok", text: "✓ Delivered" };
   if (s === "sent") return { cls: "", text: "Sent · waiting for acknowledgement" };
+  if (s === "held") return { cls: "mbx", text: "◷ Not delivered yet · keep Må:rse running" };
   if (s.startsWith("sending") || s.startsWith("preparing")) return { cls: "", text: "◷ Sending" };
   return { cls: "", text: s };
 }

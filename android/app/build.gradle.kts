@@ -11,6 +11,12 @@ plugins {
 // does not give, so this build is not for release.
 val carNavigation = System.getenv("MAARSE_CAR_NAVIGATION") == "1"
 
+// The release number: MAARSE_VERSION (set by a release build), else version.txt at the repository root.
+val releaseVersion: String = System.getenv("MAARSE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
+    ?: File(rootProject.projectDir.parentFile, "version.txt").readText().trim()
+// Android installs an update only if this does not go down: 0.9.22 is 9022 (the builds before had 1 to 5).
+val releaseCode: Int = releaseVersion.split('.', '-', '+').let { (major, minor, patch) -> major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() }
+
 android {
     namespace = "dk.maarse.app"
     compileSdk = 35
@@ -20,8 +26,8 @@ android {
         applicationId = "dk.maarse.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = releaseCode
+        versionName = releaseVersion
         buildConfigField("boolean", "CAR_NAVIGATION", "$carNavigation")
         manifestPlaceholders["carCategory"] = "androidx.car.app.category." + if (carNavigation) "NAVIGATION" else "POI"
         manifestPlaceholders["carTemplates"] = "androidx.car.app." + if (carNavigation) "NAVIGATION_TEMPLATES" else "MAP_TEMPLATES"

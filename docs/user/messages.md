@@ -22,9 +22,10 @@ pictures and voice go as files (see [Files, pictures and voice](files.md)).
 | You see | What it means | Do you need to do anything? |
 |---|---|---|
 | Sent, waiting for receipt | It is on its way. | No. |
+| <span style="color:#c47f12">◷ Not delivered yet · keep Må:rse running</span> | Only your own phone or computer has the message so far. It keeps trying. (Source after 0.9.22, not released.) | Leave Må:rse on. |
 | <span style="color:#2e8b57">✓ Delivered</span> | It reached the other person's device. | No. |
 | <span style="color:#2e8b57">✓ Delivered (carried by others)</span> | There was no direct way, so other people's devices carried it there (see [Carrying](carry.md)). | No. |
-| <span style="color:#c47f12">✉ Waiting in a post office</span> | The other person is not reachable right now. The message is kept and handed over as soon as they are back. | No. It arrives by itself. |
+| <span style="color:#c47f12">✉ Waiting in a post office</span> | The other person is not reachable right now. A post office has the message and hands it over as soon as they are back. | No. It arrives by itself. |
 | <span style="color:#c47f12">Waiting — no connection</span> | *Your* phone has no connection (no radio, no internet). It is sent as soon as you are back. | Check your radio or internet. |
 | <span style="color:#c0392b">Error: …</span> | It could not be sent, and the text says why. | Read the text; usually try again later. |
 
@@ -58,9 +59,9 @@ link is down. Må:rse does not give up:
 <p align="center"><img src="../img/user-post-office.svg" alt="Timeline: Anna sends, after 45 seconds without a receipt the message goes to a post office, where it waits up to 7 days until Bo is back and it is delivered" width="860"></p>
 
 **Example.** Anna in Skagen writes to Bo, who is on a boat without
-coverage. After 45 seconds without a receipt, her message goes to a post
-office. Anna's phone shows *✉ Waiting in a post office*, and she can turn it
-off. Two days later Bo comes back into range, his phone asks "is there mail
+coverage. After 45 seconds without a receipt, her phone sends the message to a
+post office. When the post office confirms it, her phone shows *✉ Waiting in a
+post office*, and she can turn it off. Until then it says *Not delivered yet*. Two days later Bo comes back into range, his phone asks "is there mail
 for me?", and the message arrives. Anna's phone then shows *✓ Delivered*.
 
 Good to know:
@@ -101,8 +102,8 @@ all of this on a map of Denmark, running Må:rse's real routing code:
 ## Limits
 
 - Over radio a message is short (about 150 characters).
-- If nobody has a post office within reach (no host, no repeater with one)
-  and nobody carries it, the message waits on Anna's phone instead.
+- If no other post office can be reached and nobody carries it, the message
+  waits on Anna's phone or computer instead, and that must stay on.
 - *Delivered* means it reached Bo's device. Whether Bo has read it is not
   shown.
 

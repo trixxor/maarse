@@ -148,6 +148,7 @@ fun AppShell(nav: Nav) {
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.Companion.isImeVisible
     OwnCodeDialog()
+    PairingFailedDialog()
     Surface(Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.background) {
         val s = nav.top
         if (s == Screen.Welcome) Welcome(nav)

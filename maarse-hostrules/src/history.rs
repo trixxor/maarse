@@ -27,6 +27,8 @@ pub const ST_ACKED: u8 = 2;
 pub const ST_DEPOSITED: u8 = 3;
 /// Delivered by carrying (store-carry-forward).
 pub const ST_CARRIED: u8 = 4;
+/// Not delivered yet and in no post office but this host's own.
+pub const ST_HELD: u8 = 5;
 
 pub const FLAG_OUTGOING: u8 = 1;
 pub const FLAG_LIVE: u8 = 2;

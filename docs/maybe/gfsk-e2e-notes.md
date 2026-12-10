@@ -40,13 +40,25 @@ Result screen after 1125 s: "We could not confirm the update / Wait a few minute
    needs two questions to set up encryption again before the third is answered, so a person had to press "Try again"
    twice (seen in run H2). Both clients now repeat the question every 11 s for 45 s.
 
-## Seen, not fixed: a flapping Bluetooth link eats everybody's airtime
+## A flapping Bluetooth link eats everybody's airtime (seen here; fixed after 0.9.22)
 
 The test phone's app reconnected to an out-of-reach Bluetooth radio every 8 s (status 133) and its node announced on
 each link-up. Those announces (address ed212624) were relayed over LoRa: about 217 distinct ones within a few runs,
 about 1.2 s of airtime each at SF9. The dev host's radio (a host is always a repeater) reached 98.5 % of its hourly
 duty-cycle budget and the update was refused ("Your radio has sent as much as it may this hour"). The app was
 force-stopped for the tests (about 09:30) and started again afterwards.
+
+Fixed afterwards in the host (`maarse-host/src/node/radio_hello.rs`): unit tests, and a fake bridge that drops the
+connection every 4 s (0.9.22: 12 announces in 12 connections; fixed: 2, the start-up announce and one when the radio
+first answered). Not yet repeated with a phone and a radio.
+
+**Relaying during an update, looked into and left as it is.** While a radio sends over GFSK it sends no LoRa at all,
+so a sending host holding back its relaying during its own transfer would only move those packets from the queue.
+What can hurt is airtime spent before the update (the same 10 % band and budget) and other nodes on 869.525 MHz that
+cannot know an update is running. Options, none built: reserve part of the budget for updates (changes relaying in
+normal operation); have the sending host stop relaying from the moment the update page is opened (helps little);
+or an on-air "update running, hold back" message that neighbours obey (a protocol addition, and anyone could use it
+to silence repeaters unless it is signed by an administrator).
 
 ## Remote XIAO radio setting
 

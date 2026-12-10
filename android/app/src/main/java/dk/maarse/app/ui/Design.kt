@@ -139,6 +139,7 @@ fun DeliveryIcon(status: String, channel: Boolean) {
         status == "mailbox" -> Triple(Icons.Filled.MailOutline, Amber, "Waiting in a post office")
         status == "filebox" -> Triple(Icons.Filled.MailOutline, Amber, "Kept by your node until they are reachable")
         status == "sent" -> Triple(Icons.Filled.Done, MaterialTheme.colorScheme.onSurfaceVariant, if (channel) "Sent" else "Sent, waiting for receipt")
+        status == "held" -> Triple(Icons.Filled.Schedule, Amber, "Not delivered yet · keep Må:rse running")
         status == "queued" -> Triple(Icons.Filled.Schedule, Amber, "Waiting for a connection")
         status.startsWith("error") || status.startsWith("cancelled") -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, status)
         else -> Triple(Icons.Filled.Schedule, MaterialTheme.colorScheme.onSurfaceVariant, "Sending")

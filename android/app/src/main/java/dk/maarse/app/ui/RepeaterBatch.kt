@@ -11,7 +11,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,7 +53,7 @@ fun RepeaterBatchPage() {
                     if (on) picked.remove(n.addr) else if (picked.size < RemoteBatch.MAX) picked.add(n.addr)
                 }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(on, null)
-                    Text(n.name ?: n.addr, Modifier.padding(start = 8.dp))
+                    androidx.compose.material3.Text(n.name ?: n.addr, Modifier.padding(start = 8.dp))
                 }
             }
         }

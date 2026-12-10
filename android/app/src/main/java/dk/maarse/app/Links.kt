@@ -8,10 +8,15 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -45,6 +50,15 @@ fun bleLostText(name: String, status: Int, paired: Boolean): String =
         "Forget $name in the phone's Bluetooth settings, then connect again"
     else "Bluetooth connection lost (status $status)"
 
+/** Said when the phone and the radio did not pair: a wrong code, a code typed too late or a dismissed request. */
+const val PAIRING_FAILED = "The radio did not pair with this phone"
+
+/** How long the person has to type the code in Android's own window. */
+private const val PAIR_WAIT_MS = 60_000L
+
+/** Did a change of the phone's bond with the radio end a pairing without success? */
+fun pairingBroke(before: Int, now: Int): Boolean = before == BluetoothDevice.BOND_BONDING && now == BluetoothDevice.BOND_NONE
+
 /** Is a connection attempt that began `sinceMs` ago still worth waiting for, rather than starting another? */
 fun attemptStillFresh(connecting: Boolean, sinceMs: Long): Boolean = connecting && sinceMs < 10_000
 
@@ -54,6 +68,7 @@ fun isRandomStatic(address: String): Boolean = (address.substringBefore(':').toI
 /** A radio node over Bluetooth LE (Nordic UART Service). */
 @SuppressLint("MissingPermission")
 class BleLink(ctx: Context, private val address: String, private val l: LinkListener, private val raw: Boolean = false) : Link {
+    private val app = ctx.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val decoder = FrameDecoder()
     private val out = ArrayDeque<ByteArray>()
@@ -62,7 +77,10 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
     private var closed = false
-    private var pairTries = 0
+    private var opened = false
+    private var pairing = false
+    private var pairStep: Runnable? = null
+    private var bondWatch: BroadcastReceiver? = null
     override var name = "Bluetooth"; private set
     // Android sometimes reports nothing at all about an attempt; without this it would be waited for forever.
     private val noAnswer = Runnable { gatt?.let { it.disconnect(); it.close() }; finish("The radio did not answer") }
@@ -80,8 +98,10 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
                 if (state == BluetoothProfile.STATE_CONNECTED) g.requestMtu(247)
                 else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     val why = bleLostText(g.device.name ?: address, status, g.device.bondState == BluetoothDevice.BOND_BONDED)
+                    val device = g.device
+                    val bond = device.bondState
                     g.close()
-                    main.post { finish(why) }
+                    main.post { lost(why, device, bond) }
                 }
             }
 
@@ -104,7 +124,7 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
 
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
                 // 5, 15 and 137: the radio has a Bluetooth code and wants this phone paired first.
-                if (status != 5 && status != 15 && status != 137) main.post { l.onOpen(this@BleLink) }
+                if (status != 5 && status != 15 && status != 137) main.post { open() }
                 else main.post { pairThenRetry(g, d) }
             }
 
@@ -123,6 +143,24 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
             }
         }, BluetoothDevice.TRANSPORT_LE)
         main.postDelayed(noAnswer, 20_000)
+        watchBond(dev.address)
+    }
+
+    /** Watched from the start: Android may open its window for the code before this link hears of a refusal. */
+    private fun watchBond(device: String) {
+        val watch = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, i: Intent) {
+                @Suppress("DEPRECATION") val d: BluetoothDevice? = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                if (closed || opened || d?.address != device) return
+                val before = i.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, BluetoothDevice.ERROR)
+                val now = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
+                if (now == BluetoothDevice.BOND_BONDING) pairing = true
+                else if (pairingBroke(before, now)) pairingFailed()
+            }
+        }
+        bondWatch = watch
+        // Exported: the Bluetooth process is not this app. Only the system may send this broadcast.
+        ContextCompat.registerReceiver(app, watch, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
     }
 
     private fun subscribe(g: BluetoothGatt, cccd: BluetoothGattDescriptor) {
@@ -130,12 +168,68 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
         else @Suppress("DEPRECATION") run { cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE; g.writeDescriptor(cccd) }
     }
 
-    /** Android shows its own window for the code; try again while the person types it. */
+    private fun open() {
+        if (closed || opened) return
+        opened = true
+        endPairing()
+        l.onOpen(this)
+    }
+
+    /**
+     * Android shows its own window for the code; try again while the person types it. The tries do not wait for
+     * Android to answer the one before: after a dismissed window it may say nothing, and the radio would stay
+     * connected (and not findable) without being paired.
+     */
     private fun pairThenRetry(g: BluetoothGatt, cccd: BluetoothGattDescriptor) {
+        if (closed || opened || pairStep != null) return
+        pairing = true
+        if (g.device.bondState == BluetoothDevice.BOND_NONE) g.device.createBond()
+        awaitBond(g.device) { subscribe(g, cccd) }
+    }
+
+    /** Waits for the pairing to end, at most [PAIR_WAIT_MS]. [retry] runs while the radio is still connected. */
+    private fun awaitBond(device: BluetoothDevice, retry: () -> Unit) {
+        if (pairStep != null) return
+        val until = SystemClock.elapsedRealtime() + PAIR_WAIT_MS
+        val step = object : Runnable {
+            override fun run() {
+                if (closed || opened) return
+                if (SystemClock.elapsedRealtime() >= until) { pairingFailed(); return }
+                // No gatt: the radio hung up while the person was typing; once paired, a new connection is made.
+                if (gatt != null) retry()
+                else if (device.bondState == BluetoothDevice.BOND_BONDED) { finish("Bluetooth connection lost"); return }
+                main.postDelayed(this, 2000)
+            }
+        }
+        pairStep = step
+        main.postDelayed(step, 2000)
+    }
+
+    /** The connection ended. While pairing, an unpaired radio that hung up has refused the code. */
+    private fun lost(why: String, device: BluetoothDevice, bond: Int) {
         if (closed) return
-        if (pairTries == 0 && g.device.bondState == BluetoothDevice.BOND_NONE) g.device.createBond()
-        if (pairTries++ < 30) main.postDelayed({ if (!closed) subscribe(g, cccd) }, 2000)
-        else { g.disconnect(); g.close(); finish("Pair with the radio using its Bluetooth code, then connect again") }
+        if (opened || bond == BluetoothDevice.BOND_BONDED || (!pairing && bond != BluetoothDevice.BOND_BONDING)) finish(why)
+        else if (bond == BluetoothDevice.BOND_BONDING) {
+            // The window for the code is still open: its outcome decides (or the time runs out).
+            gatt = null; rx = null
+            pairing = true
+            awaitBond(device) {}
+        } else pairingFailed()
+    }
+
+    /** Lets go of the radio, so that it can be found again, and has the person asked whether to try once more. */
+    private fun pairingFailed() {
+        if (closed) return
+        gatt?.let { it.disconnect(); it.close() }
+        Node.pairingFailed(address)
+        finish(PAIRING_FAILED)
+    }
+
+    private fun endPairing() {
+        pairStep?.let(main::removeCallbacks)
+        pairStep = null
+        bondWatch?.let { runCatching { app.unregisterReceiver(it) } }
+        bondWatch = null
     }
 
     /** Raw (a modem bridge): the bytes as they come; otherwise whole frames. */
@@ -172,6 +266,7 @@ class BleLink(ctx: Context, private val address: String, private val l: LinkList
         if (closed) return
         closed = true
         main.removeCallbacks(noAnswer)
+        endPairing()
         gatt = null; rx = null; out.clear()
         l.onClosed(this, why)
     }

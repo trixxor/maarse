@@ -229,10 +229,10 @@ try {
   await wait(b, "backgammon", "won");
   ok("Backgammon given up");
   const openWords = async (p) => { await p.until(`gm.games.some(g => g.game === "words")`, "the word game"); await p.ev(`gmOpen(gm.games.find(g => g.game === "words"))`); };
-  // Word tiles: a word with tiles from our own rack, a pass, a swap, and giving up.
+  // Tilewords: a word with tiles from our own rack, a pass, a swap, and giving up.
   await a.closeDialogs(); await b.closeDialogs();
   await chat(a, B); await chat(b, A);
-  await challenge(a, "Word tiles");
+  await challenge(a, "Tilewords");
   await wait(b, "words", "invited");
   await b.closeDialogs(); await openWords(b);
   await b.shot("21-words-invited");
@@ -267,12 +267,12 @@ try {
   await a.ev(`document.querySelector(".gm-rack button").click()`);
   await a.click("Swap 1 tiles");
   await turnOf(b, "words");
-  ok("Word tiles: a word made of our own tiles, seen by the other side, a pass and a swap");
+  ok("Tilewords: a word made of our own tiles, seen by the other side, a pass and a swap");
   await a.closeDialogs(); await a.ev(`fsClose()`);
   await openWords(a); await a.click("Give up"); await a.click("Give up");
   await wait(a, "words", "lost");
   await wait(b, "words", "won");
-  ok("Word tiles given up");
+  ok("Tilewords given up");
   for (const p of [a, b]) if (p.errors.length) throw new Error("script errors: " + p.errors.join(" | "));
 } catch (e) {
   console.log("  FAIL " + e.message);

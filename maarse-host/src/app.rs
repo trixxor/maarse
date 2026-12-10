@@ -24,6 +24,7 @@ mod extra_links;
 mod filebox;
 mod games;
 pub use games::call as games_call;
+pub use games::set_word_list;
 mod aprs;
 mod satellite;
 mod clients;

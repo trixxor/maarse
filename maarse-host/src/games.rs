@@ -18,6 +18,12 @@ fn error(status: &'static str, text: &str) -> (&'static str, String) {
     (status, serde_json::json!({ "ok": false, "error": text, "send": [] }).to_string())
 }
 
+/// Loads a word list for the word game (the Android app reads its files and calls this).
+/// Returns the number of words used.
+pub fn set_word_list(lang: &str, text: &str) -> Result<usize, &'static str> {
+    games::set_word_list(lang, text)
+}
+
 /// Word lists for the word game: `<data>/words/<language>.txt` (`da.txt`,
 /// `en.txt`), one word per line. Read again when a file changes.
 fn load_word_lists(data_dir: &Path) {

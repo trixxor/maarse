@@ -90,6 +90,20 @@ pub extern "system" fn Java_dk_maarse_app_Games_nativeCall<'a>(
     env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+/// `Games.nativeWordList(String lang, String text)`: loads the word list of a language
+/// (one word per line) for the word game. Returns the number of words, or -1.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeWordList<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    lang: JString<'a>,
+    text: JString<'a>,
+) -> jni::sys::jint {
+    let Ok(lang) = env.get_string(&lang).map(String::from) else { return -1 };
+    let Ok(text) = env.get_string(&text).map(String::from) else { return -1 };
+    maarse_host::set_word_list(&lang, &text).map(|n| n as i32).unwrap_or(-1)
+}
+
 #[cfg(target_os = "android")]
 mod log {
     use std::ffi::CString;

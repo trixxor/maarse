@@ -127,7 +127,13 @@ fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted
                     ) {
                         Text(kind.name, fontWeight = FontWeight.SemiBold)
                         Text(kind.rules, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (kind.firstChoice) {
+                        if (kind.choices != null) {
+                            Text(
+                                if (kind.choices.isEmpty()) "No word list is installed yet. Put a list for a language in the words folder of the app's files (for example da.txt, one word per line)."
+                                else "Choose the language of the words.",
+                            )
+                            kind.choices.forEach { (key, name) -> OutlinedButton(onClick = { start(kind, key) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { RawText(name) } }
+                        } else if (kind.firstChoice) {
                             Text("Choose your first one. It stays hidden until they have chosen.", style = MaterialTheme.typography.bodySmall)
                             RpsChoices { start(kind, it) }
                         } else Button(onClick = { start(kind, "") }) { Text("Challenge") }
@@ -425,6 +431,185 @@ private fun BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (Str
     Text("Your checkers are white. Move them round to the bottom right, then take them off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+// The word tile game: what is picked but not yet sent (the shared rules answer "preview").
+private class WordsUi {
+    var sel by mutableStateOf<Int?>(null)
+    var letter by mutableStateOf<String?>(null)
+    var parts by mutableStateOf<List<String>>(emptyList())
+    var pre by mutableStateOf<JSONObject?>(null)
+    var swapping by mutableStateOf(false)
+    var swap by mutableStateOf<List<Int>>(emptyList())
+
+    fun preview(g: Game, next: List<String>, onError: (String?) -> Unit) {
+        val error = if (next.isEmpty()) null else Games.call("preview", g.peer, id = g.id, choice = GameBoards.join(next))
+        val board = Games.preview
+        if (next.isNotEmpty() && board == null) { onError(error); return }
+        onError(null)
+        parts = next; pre = if (next.isEmpty()) null else board; sel = null; letter = null
+    }
+}
+
+private val WORD_TILE = Color(0xFFF6D98A)
+private val WORD_TILE_EDGE = Color(0xFFC49A3C)
+private val WORD_INK = Color(0xFF2B2118)
+
+@Composable
+private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
+    val ui = remember(g.peer, g.id, board.toString()) { WordsUi() }
+    val b = ui.pre ?: board
+    val who = Node.label(g.peer)
+    val mine = g.yourTurn && !board.optBoolean("ending") && !board.optBoolean("accept")
+    val size = board.getInt("size")
+    val cells = b.getJSONArray("cells").let { a -> (0 until a.length()).map { a.getString(it) } }
+    val premium = board.getString("premium")
+    val values = board.getJSONObject("values")
+    fun value(letter: String) = if (values.has(letter)) values.get(letter).toString() else ""
+    val rack = board.getJSONArray("rack").let { a -> (0 until a.length()).map { a.getString(it) } }
+    val left = GameBoards.wordsLeft(rack, ui.parts)
+    val placed = GameBoards.wordsPlaced(b, ui.parts.isNotEmpty())
+    val lastCells = if (ui.parts.isEmpty()) board.optJSONObject("last")?.optJSONArray("cells")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet() else emptySet()
+    val sel = ui.sel
+
+    fun tap(pos: Int) {
+        if (pos in placed) { ui.preview(g, GameBoards.wordsWithout(ui.parts, pos, size), error); return }
+        val tile = left.getOrNull(sel ?: return) ?: return
+        val part = GameBoards.wordsPart(pos, size, tile, ui.letter) ?: return
+        ui.letter = null
+        ui.preview(g, ui.parts + part, error)
+    }
+
+    val score = board.getJSONArray("score")
+    val bag = board.getJSONArray("bag")
+    RawText(tr("You {0} : {1} {2}", score.getInt(0), score.getInt(1), who), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    RawText(tr("Your bag: {0} tiles. {1}'s bag: {2}.", bag.getInt(0), who, bag.getInt(1)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().background(Color(0xFF5D4B3A)).padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (r in 0 until size) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+            for (c in 0 until size) {
+                val pos = r * size + c
+                val v = cells[pos]
+                val prem = premium[pos]
+                val label = GameBoards.wordsPremium(prem)
+                val blank = GameBoards.wordsIsBlank(v)
+                val bg = when {
+                    v.isNotEmpty() -> if (pos in placed) Color(0xFFFFF0B8) else WORD_TILE
+                    label == "2W" -> Color(0xFFE9A898)
+                    label == "3W" -> Color(0xFFCC5A43)
+                    label == "2L" -> Color(0xFFB7D6E6)
+                    label == "3L" -> Color(0xFF4B86ad)
+                    else -> Color(0xFFEFE6D2)
+                }
+                val ink = if (v.isEmpty() && (label == "3W" || label == "3L")) Color.White else WORD_INK
+                val ring = if (pos in placed) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else if (pos in lastCells) Modifier.border(2.dp, Color(0xFF8A3A2A)) else Modifier
+                Box(
+                    Modifier.weight(1f).aspectRatio(1f).background(bg).then(ring)
+                        .clickable(enabled = mine && (v.isEmpty() || pos in placed)) { tap(pos) }
+                        .semantics { contentDescription = if (v.isNotEmpty()) v else label ?: "" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (v.isNotEmpty()) {
+                        RawText(v.uppercase(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (blank) Color(0xFF8A5A00) else ink)
+                        if (!blank) RawText(value(v.uppercase()), fontSize = 7.sp, color = ink, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp))
+                    } else if (pos == size * size / 2) RawText("\u2605", fontSize = 13.sp, color = Color(0xFF8A3A2A))
+                    else if (label != null) RawText(label, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ink)
+                }
+            }
+        }
+    }
+    val lp = board.optJSONObject("last")
+    if (lp != null && ui.parts.isEmpty()) {
+        val name = if (lp.getBoolean("mine")) tr("You") else who
+        val text = when (lp.getString("kind")) {
+            "play" -> tr("{0} played {1} for {2} points.", name, lp.getJSONArray("words").let { a -> (0 until a.length()).joinToString(", ") { a.getJSONArray(it).getString(0) } }, lp.getInt("points"))
+            "swap" -> tr("{0} swapped {1} tiles.", name, lp.getInt("count"))
+            else -> tr("{0} passed.", name)
+        }
+        RawText(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (board.optBoolean("mismatch")) Text("Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list.", color = MaterialTheme.colorScheme.error)
+    if (board.optBoolean("waiting_tiles")) Text("Your tiles come after the first move.", style = MaterialTheme.typography.bodySmall)
+    if (board.optBoolean("ending") && !g.finished) Text("The game is over. The tiles are being counted.")
+    if (g.finished && board.has("left")) board.getJSONArray("left").let { RawText(tr("Tiles left over: you {0} points, {1} {2} points.", it.getInt(0), who, it.getInt(1))) }
+    if (board.optBoolean("accept")) Button(onClick = { move("accept") }) { Text("Accept") }
+    if (!mine) return
+
+    var confirmPass by remember { mutableStateOf(false) }
+    val swapping = ui.swapping
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
+        left.forEachIndexed { i, tile ->
+            val on = if (swapping) i in ui.swap else sel == i
+            Box(
+                Modifier.weight(1f, fill = false).widthIn(max = 44.dp).size(width = 40.dp, height = 46.dp)
+                    .padding(top = if (on && !swapping) 0.dp else 4.dp)
+                    .clip(RoundedCornerShape(6.dp)).background(WORD_TILE)
+                    .border(if (on) 3.dp else 2.dp, if (on) MaterialTheme.colorScheme.primary else WORD_TILE_EDGE, RoundedCornerShape(6.dp))
+                    .clickable {
+                        if (swapping) ui.swap = if (i in ui.swap) ui.swap - i else ui.swap + i
+                        else { ui.sel = if (sel == i) null else i; ui.letter = null }
+                    }
+                    .semantics { contentDescription = if (tile == "?") tr("Blank tile") else tile },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (tile != "?") {
+                    RawText(tile, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WORD_INK)
+                    RawText(value(tile), fontSize = 9.sp, color = WORD_INK, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp))
+                }
+            }
+        }
+    }
+    val blankPicked = !swapping && sel != null && left.getOrNull(sel) == "?"
+    if (blankPicked) {
+        val letters = values.keys().asSequence().toList()
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            letters.chunked(9).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { l ->
+                        val on = ui.letter == l
+                        Box(
+                            Modifier.size(34.dp).clip(RoundedCornerShape(6.dp))
+                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable { ui.letter = l },
+                            contentAlignment = Alignment.Center,
+                        ) { RawText(l, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
+                    }
+                }
+            }
+        }
+    }
+    if (swapping) {
+        Text("Tap the tiles to swap. They go back into your bag and you draw new ones.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { move(GameBoards.wordsSwap(left, ui.swap)) }, enabled = ui.swap.isNotEmpty()) { RawText(tr("Swap {0} tiles", ui.swap.size)) }
+            OutlinedButton(onClick = { ui.swapping = false; ui.swap = emptyList() }) { Text("Cancel") }
+        }
+    } else if (ui.parts.isNotEmpty()) {
+        val ok = b.optBoolean("valid")
+        val words = b.optJSONArray("words")
+        RawText(
+            if (ok) tr("{0} = {1} points", (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points"))
+            else b.optString("problem", ""),
+            color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { move(GameBoards.join(ui.parts)) }, enabled = ok) { Text("Send move") }
+            OutlinedButton(onClick = { ui.preview(g, ui.parts.dropLast(1), error) }) { Text("Undo") }
+            OutlinedButton(onClick = { ui.preview(g, emptyList(), error) }) { Text("Clear") }
+        }
+    } else {
+        Text(GameBoards.wordsHint(blankPicked, ui.letter, sel != null), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { ui.swapping = true; ui.sel = null }, enabled = board.optBoolean("can_swap")) { Text("Swap tiles") }
+            OutlinedButton(onClick = { confirmPass = true }) { Text("Pass") }
+        }
+        if (!board.optBoolean("can_swap")) Text("Too few tiles are left in your bag to swap", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (confirmPass) AlertDialog(
+        onDismissRequest = { confirmPass = false },
+        title = { Text("Pass this turn?") },
+        confirmButton = { TextButton(onClick = { confirmPass = false; move("pass") }) { Text("Pass") } },
+        dismissButton = { TextButton(onClick = { confirmPass = false }) { Text("Cancel") } },
+    )
+}
+
 /** One game: its board, whose turn it is and what can be done. */
 @Composable
 fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -> Unit) {
@@ -434,7 +619,7 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
     var sure by remember(id) { mutableStateOf(false) }
     val act = { op: String, choice: String -> error = Games.call(op, peer, id = id, choice = choice) }
     val can = g.mine
-    val wide = g.game == "chess" || g.game == "backgammon"
+    val wide = g.game == "chess" || g.game == "backgammon" || g.game == "words"
     AlertDialog(
         onDismissRequest = onDone,
         modifier = if (wide) Modifier.fillMaxWidth().padding(horizontal = 12.dp) else Modifier,
@@ -449,6 +634,7 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
                     "rps" -> RpsBoard(g, g.board, can) { act("move", it) }
                     "chess" -> ChessBoard(g, g.board, can, { act("move", it) }) { error = it }
                     "backgammon" -> BackgammonBoard(g, g.board, can, { act("move", it) }) { error = it }
+                    "words" -> WordsBoard(g, g.board, can, { act("move", it) }) { error = it }
                 }
                 if (g.status == "invited" && g.game == "four") Text("Tap a column to accept and make the first move.")
                 if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.")

@@ -22,9 +22,30 @@ object Games {
 
     init { System.loadLibrary("maarse_android") }
 
+    @JvmStatic private external fun nativeWordList(lang: String, text: String): Int
+
     @JvmStatic private external fun nativeCall(store: String, request: String): String?
 
-    fun init(context: Context) { dir = File(context.filesDir, "games") }
+    fun init(context: Context) {
+        dir = File(context.filesDir, "games")
+        words = File(context.filesDir, "words")
+    }
+
+    private var words: File? = null
+    private val loaded = HashMap<String, Long>()
+
+    /**
+     * Word lists for the word game: files/words/<language>.txt (da.txt, en.txt), one word per line.
+     * Read again when a file changes. No list is bundled; they are installed separately.
+     */
+    private fun loadWordLists() {
+        val files = words?.listFiles { f -> f.extension == "txt" } ?: return
+        for (f in files) {
+            if (loaded[f.name] == f.lastModified()) continue
+            runCatching { nativeWordList(f.nameWithoutExtension, f.readText()) }
+            loaded[f.name] = f.lastModified()
+        }
+    }
 
     /** The node has told us its address. */
     fun connected(addr: String) {
@@ -40,6 +61,7 @@ object Games {
     /** One request; the error in words, or null when it worked. */
     fun call(op: String, peer: String = "", game: String = "", id: String = "", choice: String = "", text: String = "", outgoing: Boolean = false, ts: Long = 0): String? {
         preview = null
+        loadWordLists()
         val node = me ?: return "Connect to your node first"
         val folder = dir ?: return "Connect to your node first"
         return runCatching {

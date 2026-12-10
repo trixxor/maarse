@@ -53,7 +53,8 @@ data class Game(
     )
 }
 
-data class GameKind(val game: String, val name: String, val rules: String, val firstChoice: Boolean)
+/** `choices`: the languages of a word game as (key, name) pairs, null for games without a choice of that kind. */
+data class GameKind(val game: String, val name: String, val rules: String, val firstChoice: Boolean, val choices: List<Pair<String, String>>? = null)
 
 /** The answer to one request: whether it worked, what to send and every game. */
 class GameReply(
@@ -78,7 +79,10 @@ class GameReply(
                         it.getBoolean("send_again"), if (it.isNull("warning")) null else it.getString("warning"), it.getJSONObject("board"),
                     )
                 },
-                o.optJSONArray("catalog").objects().map { GameKind(it.getString("game"), it.getString("name"), it.getString("rules"), it.getBoolean("first_choice")) },
+                o.optJSONArray("catalog").objects().map { k ->
+                    GameKind(k.getString("game"), k.getString("name"), k.getString("rules"), k.getBoolean("first_choice"),
+                        k.optJSONArray("choices").objects().map { it.getString("key") to it.getString("name") }.takeIf { k.has("choices") })
+                },
                 o.optJSONObject("preview"),
             )
         }
@@ -164,4 +168,46 @@ object GameBoards {
         if (mine) (if (moved == 0) tr("You rolled {0} and {1} and could not move.", arrayOf(a, b)) else null)
         else if (moved > 0) tr("{0} rolled {1} and {2}.", arrayOf(who, a, b))
         else tr("{0} rolled {1} and {2} and could not move.", arrayOf(who, a, b))
+
+    // ---- the word tile game (the web client's GM_BOARDS.words) ----
+
+    /** The rack without the tiles already put on the board: a blank part ("r.c.L*") uses the "?" tile. */
+    fun wordsLeft(rack: List<String>, parts: List<String>): List<String> {
+        val left = rack.toMutableList()
+        for (p in parts) {
+            val i = left.indexOf(if (p.endsWith("*")) "?" else p.split(".")[2])
+            if (i >= 0) left.removeAt(i)
+        }
+        return left
+    }
+
+    /** The part a tile on a square makes: "row.col.L", with a trailing "*" for a blank. Null: a blank without a letter. */
+    fun wordsPart(pos: Int, size: Int, tile: String, letter: String?): String? {
+        val l = if (tile == "?") letter ?: return null else tile
+        return "${pos / size}.${pos % size}.$l" + if (tile == "?") "*" else ""
+    }
+
+    /** The parts without the tile put on `pos`. */
+    fun wordsWithout(parts: List<String>, pos: Int, size: Int) =
+        parts.filter { p -> p.split(".").let { it[0].toInt() * size + it[1].toInt() } != pos }
+
+    /** The text sent to swap the rack tiles at these places (a blank is "?"). */
+    fun wordsSwap(left: List<String>, picked: List<Int>) = "swap:" + picked.joinToString("") { left[it] }
+
+    /** The squares of the board that are new in the move being made. */
+    fun wordsPlaced(b: JSONObject, hasParts: Boolean): Set<Int> {
+        val a = if (hasParts) b.optJSONArray("placed") else null
+        return if (a == null) emptySet() else (0 until a.length()).map { a.getInt(it) }.toSet()
+    }
+
+    /** A lower case letter on the board is a blank. */
+    fun wordsIsBlank(cell: String) = cell.isNotEmpty() && cell == cell.lowercase() && cell != cell.uppercase()
+
+    /** The premium square: 2W, 3W, 2L or 3L (null: none). */
+    fun wordsPremium(p: Char): String? = when (p) { 'D' -> "2W"; 'T' -> "3W"; 'd' -> "2L"; 't' -> "3L"; else -> null }
+
+    /** What to tell the person about the next step; same texts as the web client. */
+    fun wordsHint(blankPicked: Boolean, letter: String?, selected: Boolean) =
+        if (blankPicked && letter == null) "Choose the letter the blank stands for, then tap a square."
+        else if (!selected) "Tap one of your tiles, then a square." else "Now tap a square."
 }

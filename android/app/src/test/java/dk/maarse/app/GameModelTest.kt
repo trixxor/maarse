@@ -101,4 +101,45 @@ class GameModelTest {
         assertEquals(".", reply.preview!!.getString("cells"))
         assertNull(GameReply.parse("""{"ok":false,"error":"That move is not allowed","send":[]}""").preview)
     }
+
+    @Test
+    fun wordTilesLeftInTheRack() {
+        val rack = listOf("A", "B", "?", "A")
+        assertEquals(listOf("A", "B", "?", "A"), GameBoards.wordsLeft(rack, emptyList()))
+        assertEquals(listOf("B", "?"), GameBoards.wordsLeft(rack, listOf("6.6.A", "6.7.A")))
+        assertEquals(listOf("A", "B", "A"), GameBoards.wordsLeft(rack, listOf("6.6.C*")))
+    }
+
+    @Test
+    fun wordParts() {
+        assertEquals("6.7.A", GameBoards.wordsPart(6 * 13 + 7, 13, "A", null))
+        assertEquals("0.12.Z*", GameBoards.wordsPart(12, 13, "?", "Z"))
+        assertNull(GameBoards.wordsPart(12, 13, "?", null))
+        assertEquals(listOf("6.6.A"), GameBoards.wordsWithout(listOf("6.6.A", "6.7.B*"), 6 * 13 + 7, 13))
+        assertEquals("swap:A?", GameBoards.wordsSwap(listOf("A", "B", "?"), listOf(0, 2)))
+    }
+
+    @Test
+    fun wordBoardReading() {
+        val b = org.json.JSONObject("""{"placed":[84,85]}""")
+        assertEquals(setOf(84, 85), GameBoards.wordsPlaced(b, true))
+        assertTrue(GameBoards.wordsPlaced(b, false).isEmpty())
+        assertTrue(GameBoards.wordsIsBlank("a"))
+        assertFalse(GameBoards.wordsIsBlank("A"))
+        assertFalse(GameBoards.wordsIsBlank(""))
+        assertEquals("3W", GameBoards.wordsPremium('T'))
+        assertEquals("2L", GameBoards.wordsPremium('d'))
+        assertNull(GameBoards.wordsPremium('.'))
+        assertEquals("Choose the letter the blank stands for, then tap a square.", GameBoards.wordsHint(true, null, true))
+        assertEquals("Now tap a square.", GameBoards.wordsHint(true, "Z", true))
+        assertEquals("Tap one of your tiles, then a square.", GameBoards.wordsHint(false, null, false))
+    }
+
+    @Test
+    fun wordLanguagesInTheCatalog() {
+        val r = GameReply.parse("""{"ok":true,"send":[],"catalog":[{"game":"words","name":"W","rules":"r","first_choice":false,"choices":[{"key":"test","name":"Test"}]},
+            {"game":"four","name":"F","rules":"r","first_choice":false}]}""")
+        assertEquals(listOf("test" to "Test"), r.catalog[0].choices)
+        assertNull(r.catalog[1].choices)
+    }
 }

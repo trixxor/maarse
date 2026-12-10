@@ -104,7 +104,7 @@ const KINDS: [Kind; 5] = [
     Kind { code: 2, key: "rps", name: "Rock, paper, scissors", rules: "Choose in secret. Best of five: first to three rounds wins.", first_choice: true },
     Kind { code: 3, key: "chess", name: "Chess", rules: "Checkmate the other king. Tap a piece to see where it can go.", first_choice: false },
     Kind { code: 4, key: "backgammon", name: "Backgammon", rules: "Bring your checkers home and off the board first. Tap one to see where it can go.", first_choice: false },
-    Kind { code: 5, key: "words", name: "Word tiles", rules: "Build words with your tiles on the board. Each of you has your own bag. Score with premium squares.", first_choice: true },
+    Kind { code: 5, key: "words", name: "Tilewords", rules: "Build words with your tiles on the board. Each of you has your own bag. Score with premium squares.", first_choice: true },
 ];
 
 #[derive(Clone, Serialize, Deserialize)]

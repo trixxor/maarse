@@ -72,3 +72,6 @@ lora-phy = { path = "../vendor/lora-phy" }
 # trouble-host with its packet pool starting as all zeros: otherwise the whole 4 KB pool
 # is stored in flash (see src/packet_pool.rs there, "Må:rse patch").
 trouble-host = { path = "../vendor/trouble-host" }
+# embassy-nrf without the second release of a USB OUT buffer, which lost packets from the computer
+# (see src/usb/mod.rs there, "Må:rse patch").
+embassy-nrf = { path = "../vendor/embassy-nrf" }

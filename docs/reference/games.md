@@ -2,11 +2,12 @@
 
 > **Type:** reference (with the design of what is not built yet) · **Status:**
 > source after 0.9.22, **not released**. Tested with unit tests, two hosts on one
-> computer and a headless browser. **Not tried on a phone, a radio or over
-> radio air.** · Source of truth: `maarse-hostrules/src/games/`.
+> computer and a headless browser. Chess and Backgammon were also played a few
+> moves on one real phone (Android app) against a host-made opponent.
+> **Not tried over radio air.** · Source of truth: `maarse-hostrules/src/games/`.
 
-Four in a row and Rock, paper, scissors (best of five), in the Android app and
-the web client. How to play: [user page](../user/games.md).
+Four in a row, Rock, paper, scissors (best of five), Chess and Backgammon, in the
+Android app and the web client. How to play: [user page](../user/games.md).
 
 ## Where the parts are
 
@@ -40,7 +41,7 @@ bytes.
 | Bytes | Field |
 | --- | --- |
 | 1 | Kind: 0 challenge, 1 move, 2 no thanks, 3 give up (or take back). Bit 7: "send your answer again" |
-| 1 | Game: 1 Four in a row, 2 Rock, paper, scissors |
+| 1 | Game: 1 Four in a row, 2 Rock, paper, scissors, 3 Chess, 4 Backgammon |
 | 4 | Game ID (random, chosen by the challenger) |
 | 2 | Moves only: number of the message in the game (the challenge is 0) |
 | 6 | Moves only: first bytes of the hash of the state before this move |
@@ -49,11 +50,36 @@ bytes.
 | Game | Challenge | Move |
 | --- | --- | --- |
 | Four in a row | nothing | column 0-6 (1 byte). The challenged player moves first; that move accepts |
+| Chess | nothing | two bytes: from, to, promotion piece, and a bit "I offer a draw"; or the single byte `D` to accept a draw. The challenged player has white and moves first; that move accepts |
+| Backgammon | the challenger's anchor (16 bytes) | the mover's 16-byte chain value and one byte per checker step (point x 8 + die); a turn with no legal step is the value alone. The challenger moves first. The challenged player's first message is the acceptance |
 | Rock, paper, scissors | 16-byte commitment to the first choice | challenged player: choice (1 byte). Challenger: choice, 8-byte salt, 16-byte commitment to the next choice (no commitment when the match is over; this message is sent by itself) |
 
 The state hash starts as SHA-256 over the game, its ID and the challenge, and
 each move is hashed onto it with its number. The commitment is SHA-256 over the
 game ID, the round, the choice and a random salt, cut to 16 bytes.
+
+## Chess and Backgammon
+
+Source: `maarse-hostrules/src/games/chess.rs` and `backgammon.rs`. The rules,
+the draw rules (50 moves, threefold repetition, too few pieces, agreement),
+the dice from both hash chains and the bar and bearing-off rules are all in
+that code, not in the clients.
+
+A move is built from several taps. The clients ask the shared rules about the
+move so far with the request `preview` (`peer`, `id`, `choice` = the parts so
+far, joined by commas). The answer carries `preview`, the board with those
+parts made, and changes nothing in the saved game. Only "Send move" sends a
+real `move`.
+
+| | Chess | Backgammon |
+| --- | --- | --- |
+| Board JSON | `cells` (64 characters, our side at the bottom, upper case = white), `moves` (`[from, to, "e2e4"]`), `last`, `check`, `white`, `offer`, `offered`, `end` | `points` (24 numbers, positive = ours), `bar`, `off`, `accept`, `dice`, `left`, `steps` (`[from, die, to]`), `done`, `last`, `gammon` |
+| Parts of a move | one move text; a trailing `=` offers a draw | `from.die`, one per checker step; `pass` when nothing can move |
+| Other `move` choices | `draw` accepts a draw offer | `accept` accepts the challenge |
+
+Both clients keep only what is picked and not yet sent, and drop it whenever
+the board changes. The tap logic of the Android app is in `GameModel.kt`
+(`GameBoards`, with unit tests); the drawing is in `GamesUi.kt`.
 
 ## What counts
 
@@ -85,8 +111,8 @@ Prevented, also against a modified app:
 
 **Not** prevented:
 
-- **help from a computer.** Four in a row is a solved game: a program can play
-  it perfectly;
+- **help from a computer.** Four in a row is a solved game, and a chess
+  program plays better than any person: a program can play for a player;
 - **not answering.** A player who is about to lose, including a challenger who
   will not reveal, can leave the game unfinished. There is no clock;
 - what a person does to their own saved games on their own device. It changes
@@ -122,9 +148,10 @@ with it.
 
 A move must fit one direct message with the readable line (about 140 bytes).
 
-## Dice and hidden letters (design, not built into a game)
+## Dice and hidden letters
 
-`fair.rs` is implemented and tested; no game uses it yet.
+`fair.rs` is implemented and tested. Backgammon uses it for the dice (below);
+the hidden letters are a design only.
 
 **Values.** At the start each player makes a secret seed and a chain of
 16-byte values in which each value is the hash of the next. The first value
@@ -137,7 +164,7 @@ else. A chain has 512 values, one per message of that player.
 value from each player, with rejection sampling so that all outcomes are
 equally likely.
 
-### Dice (Backgammon)
+### Dice (Backgammon, built)
 
 The dice of your turn mix the value in the other player's last message with
 your own next, still unsent value. You see your dice when the message arrives;
@@ -163,7 +190,7 @@ anchor, draws all letters again and checks every word played.
 
 ### Limits of this design
 
-- **No doubling cube** in Backgammon: a player knows the dice of the turn
+- **No doubling cube** in Backgammon (the gammon is only shown, it does not score): a player knows the dice of the turn
   before deciding to double. It would need an extra message each way.
 - **Hidden letters are checked only at the end.** A modified app can play a
   letter it does not have; it is found when the seeds are revealed. A player

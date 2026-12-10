@@ -21,20 +21,24 @@
 - docs/reference/games.md and docs/user/games.md do not yet describe chess/backgammon.
 - i18n/da.json has no entries for the new strings (translation job).
 
-## Android to-do (next agent)
-Files: android/app/src/main/java/dk/maarse/app/Games.kt, GameModel.kt, ui/GamesUi.kt (see FourBoard/RpsBoard,
-the `when (g.game)` near line 205). Copy the web client logic exactly:
-1. Catalog already comes from the host; add "chess" and "backgammon" branches that draw boards.
-2. New request op "preview" (peer, id, choice) -> response.preview is the board JSON; keep unsent parts
-   (ui state: sel, parts, pre, promo, draw) reset whenever the game board changes.
-3. Chess view JSON: cells (64 chars, our side at bottom, uppercase white), moves [[from,to,"e2e4"]], last,
-   check, white, offer, offered, end. Tap piece -> tap marked square; several moves to one square = promotion
-   choice (q r b n); preview with the move text, "Send move" sends it (suffix "=" offers a draw), "Undo",
-   "Accept draw" sends "draw". Piece shapes: same paths as GM_PIECES (already in GamesUi.kt as per web comment).
-   End texts: GM_CHESS_END. Invited chess: moving accepts.
-4. Backgammon view JSON: points[24] (+ours, -theirs, point 1 = our home), bar[mine,theirs], off[mine,theirs],
-   accept, dice, left, steps [[from,die,to]], done, last, gammon. Tap checker (point with a step from it, 25 = bar),
-   tap target (to 0 = take off; keep the larger die when two reach the same place), preview with "from.die,..."
-   joined by commas; "Send move" sends the joined steps, or "pass" when nothing can move; "Accept" sends "accept".
-   Layout: top 13-24, bottom 12-1, bar between halves.
-5. Test on the phone (adb 192.168.20.124:5555) against a host, and keep wording identical to the web client.
+## Android (done)
+- GameModel.kt: `GameBoards` (tap logic, step joining, dice, last-turn text, chess end texts), `ChessTap`,
+  `GameReply.preview`. Games.kt: `Games.preview` (set by the last `call`, only for op "preview").
+- ui/GamesUi.kt: `ChessBoard`, `BackgammonBoard`, `PickUi` (sel/parts/pre/promo/draw, reset when the board
+  changes), pieces drawn from the same paths as the web client. Wide dialog for these two games.
+- Tests: GameModelTest (4 new tests); all 162 Android unit tests pass.
+- Phone test (Galaxy A71, adb 192.168.20.124:5555): a host-made opponent (scratchpad seed.py / shuttle.py:
+  host `/api/games` as a fake peer, store copied into files/games/<node>.json with run-as). Chess: select,
+  marked squares, preview, Send move, accept-by-moving. Backgammon: Accept, opponent's roll text, dice, yellow
+  rings, green targets, two steps, used dice grey, Send move. Screenshots in the scratchpad (chess1-5, bg1-7).
+- Docs: docs/reference/games.md, docs/user/games.md.
+
+## Android left
+- Not exercised on the phone: promotion choice, draw offer/accept, bar entry, bearing off, "pass", end texts,
+  gammon (covered only by the unit tests of the logic). Not tried with a real second device over the mesh.
+- i18n: new strings (same as the web client) have no da entries yet (translation job).
+- Test leftovers on the phone: two "my move" messages to the fake peer b9aa7e4b... in that chat (unsent, errored).
+
+## Rerun (Android)
+    cd android; ./gradlew --offline :app:testDebugUnitTest :app:assembleDebug   (needs android/local.properties)
+    adb install -r app/build/outputs/apk/debug/app-debug.apk

@@ -1,10 +1,10 @@
 # Games: play with a friend
 
-Play **Four in a row** or **Rock, paper, scissors** with one of your contacts.
+Play **Four in a row**, **Rock, paper, scissors**, **Chess** or **Backgammon** with one of your contacts.
 Nobody has to be there at the same time: answer today or next week.
 
-*Not released yet: this is in the source after 0.9.22, and has not been tried
-on phones or radios.*
+*Not released yet: this is in the source after 0.9.22. Chess and Backgammon
+have been tried on one phone, not yet over radio.*
 
 ## How to do it
 
@@ -22,6 +22,27 @@ on phones or radios.*
 - **Four in a row:** take turns dropping a disc. Four in a line wins.
 - **Rock, paper, scissors:** choose in secret. The first to win three rounds
   wins. Your friend cannot see your choice before choosing.
+
+### Chess
+
+You tap a piece, the squares it can go to are marked, and you tap one. The
+move is shown on the board but **not sent** until you press **Send move**;
+**Undo** takes it back. When a pawn reaches the far side you choose what it
+becomes. Tick **Offer a draw with this move** to offer a draw; when your
+friend offers one you see **Accept draw**, or you simply move. The game ends
+at checkmate, stalemate, the same position three times, 50 moves without a
+capture or a pawn move, too few pieces to win, or a draw you both agree to.
+The person who is asked to play has white and moves first, and moving a piece
+accepts the game.
+
+### Backgammon
+
+Bring all your checkers (white) round to the bottom right and take them off
+first. The dice are rolled for you, fairly, and neither of you can steer them.
+Tap a checker with a yellow ring, then a green point, once for each die. Press
+**Send move** when the dice are used, or when no move is possible. **Undo**
+takes back your last step. Your friend starts and you press **Accept** to
+begin. There is no doubling cube; a gammon is only shown.
 
 ## Good to know
 

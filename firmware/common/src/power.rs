@@ -54,9 +54,9 @@ pub fn noise_floor() -> Option<i32> {
     NOISE_SEEN.load(Relaxed).then(|| NOISE_X16.load(Relaxed) / 16)
 }
 
-// ----- current profile for power estimates (range test) -----
+// ----- current profile for the power report -----
 //
-// The boards cannot measure current, so the range test estimates charge from
+// The boards cannot measure current, so the power report estimates charge from
 // time and TX on-time with these typical currents, in 0.1 mA. The board code
 // sets them at boot (see `set_profile`); they are estimates, not measurements,
 // and the web client lets the user replace them with measured values.
@@ -82,5 +82,5 @@ pub static CAPACITY_MAH: AtomicU32 = AtomicU32::new(0);
 
 /// Estimated transmit current at `dbm` (radio setting), in 0.1 mA.
 pub fn tx_ma_x10(dbm: i8) -> u32 {
-    maarse_core::rangetest::sx1262_tx_ma_x10(dbm) + TX_EXTRA_MA_X10.load(Relaxed)
+    maarse_core::battery::sx1262_tx_ma_x10(dbm) + TX_EXTRA_MA_X10.load(Relaxed)
 }

@@ -30,7 +30,7 @@
     ["backbone-and-trunks.html", "Backbone and trunks", "Features", "tcp udp dht trunk kiss wifi internet link"],
     ["meshcore.html", "MeshCore", "Features", "gateway bridge access identity"],
     ["apps.html", "Apps and clients", "Features", "android web client pwa windows tray service languages"],
-    ["operations.html", "Operations and diagnostics", "Features", "firmware update ping crawl dht check range test status mqtt home assistant"],
+    ["operations.html", "Operations and diagnostics", "Features", "firmware update ping crawl dht check status mqtt home assistant"],
     ["simulation.html", "Simulation results", "Evidence", "sim denmark numbers airtime delivered carry mail trunks"],
     ["status.html", "What works today", "Evidence", "status released working copy simulated bench field verification"],
     ["decisions.html", "Decisions", "Evidence", "adr rejected shelved measured ota load control"],

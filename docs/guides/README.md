@@ -13,7 +13,6 @@
 | Use Må:rse with ATAK on Android (map and direct messages) | [How to use Må:rse with ATAK](atak.md) | working copy; translation unit-tested, not tried against a real ATAK |
 | Build and run the tests | [How to build and test](build-and-test.md) | released |
 | See which way packets go, and why (Traffic and debugging) | [How to see the traffic](see-the-traffic.md) | working copy; unit-tested, not tried with real radios |
-| Measure range, loss and power outdoors | [Field test](../FIELD-TEST.md) | procedure only; no results yet |
 | Add a sensor to a node | [Sensors](../sensors.md) | released; sensor firmware not run on boards |
 | Publish a release | [Releases (signed)](../GUIDE.md#releases-signed) | released |
 | Use the app as an ordinary person | [User guide](../user/README.md) | partly written |

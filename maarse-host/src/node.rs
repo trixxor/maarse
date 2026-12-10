@@ -4537,12 +4537,12 @@ impl Node {
                 id,
                 &err_ev(0, error_code::BAD_FRAME, "maarse-host has no Bluetooth code or name. Set them on the radio node over USB or Bluetooth, or remotely as its administrator."),
             ),
-            Command::SetRangeTest(_) | Command::GetRangeTest => self.send_client(
+            Command::GetPower => self.send_client(
                 id,
                 &err_ev(
                     0,
                     error_code::BAD_FRAME,
-                    "The range test runs on the radio node itself. Connect to it via USB or Bluetooth.",
+                    "The power report comes from the radio node itself. Connect to it via USB or Bluetooth.",
                 ),
             ),
             Command::GetRadio | Command::SetRadio(_) | Command::SetRadioTrial { .. } | Command::ConfirmRadio => self.send_client(

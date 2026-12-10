@@ -282,7 +282,7 @@ Files and pictures (pictures are made small enough for LoRa), voice messages (Co
 
 **Radio on this computer (2026-12-05):** the PC client page "How this computer connects" has a card "Radio on this computer": choose the radio and the host uses it as its antenna (`--serial <port>` in settings.txt, the host restarts); no role is asked, the computer stays the node. The list comes from `GET /api/radios` (maarse-host): USB serial ports only, each with the name its owner gave the radio. A port the host uses shows the name read over the live link (the modem answers `GetName`); a free port is opened for about a second (DTR on, RTS off) and asked the same, cached for 15 s. A port that does not answer is shown by its port name.
 
-**Not in the app yet** (use the web client): the range test and the alert issuing form. Remote administration of another Må:rse node (status, neighbours, radio settings) is on the contact page under **Manage this node**. Firmware updates for the radios attached to the phone's node or a home computer are in **Settings > Firmware**; updating a radio that is only connected over Bluetooth (no host) is still done in the web client or over USB.
+**Not in the app yet** (use the web client): the alert issuing form. Remote administration of another Må:rse node (status, neighbours, radio settings) is on the contact page under **Manage this node**. Firmware updates for the radios attached to the phone's node or a home computer are in **Settings > Firmware**; updating a radio that is only connected over Bluetooth (no host) is still done in the web client or over USB.
 
 ### ATAK on Android (2026-12-05, working copy, not released)
 
@@ -365,7 +365,6 @@ A maarse-host at home can work as one shared inbox that the phone, the laptop an
 | `scripts/` | starting the host and building firmware (Windows and Linux). |
 | `tools/e2e_test.py` | end-to-end test of three maarse-host nodes. |
 | `tools/dht_test.py` | test of the backbone DHT with five hosts. |
-| `tools/range_test.py` | range test with two radios over USB (bench test or a laptop as receiver), see [FIELD-TEST.md](FIELD-TEST.md). |
 
 ## Routing
 
@@ -775,10 +774,6 @@ Recording where a radio hears the network, and sharing it as open data (CC0). Th
 - The page is static (GitHub Pages): it can only read `https` servers, and a server must answer with the war driving requests' CORS headers.
 
 **Status (2026-11-30).** Checked with `node tools/war_driving_test.mjs` and `node tools/war_driving_map_test.mjs`, and in headless Edge with a simulated radio (real companion frames) and a fake server; the layer and its lines also in headless Edge against a local war driving server with made-up points. **Not tried:** a real radio over USB or Bluetooth, a real drive, a phone browser, and a real war driving server.
-
-## Range test (field measurement)
-
-The firmware has a range test mode for measuring real range, loss and power use (all earlier comparisons come from the simulator). One node is a beacon that sends numbered packets, optionally stepping through SF7–SF12. The other is a receiver that follows the beacon's SF schedule and reports every beacon with RSSI and SNR. The web client's **Range test** page (connect to the node directly over USB or Bluetooth) adds the phone's GPS position and distance, draws RSSI/SNR/loss and exports CSV. `tools/range_test.py` does the same from a PC. Both nodes estimate the charge used per mode from TX on-time and typical board currents. The step-by-step procedure for a test drive, how to read the results and a results template are in **[FIELD-TEST.md](FIELD-TEST.md)**. Protocol: commands `0x2a`/`0x2b`, events `0xA8`–`0xAB` (`maarse-core/src/rangetest.rs`, `companion.rs`).
 
 ## Position and telemetry
 

@@ -14,14 +14,14 @@ Input: a CSV with one row per received beacon. Columns (names as below; extra
 columns are ignored):
 
     distance_m            or  tx_lat, tx_lon, rx_lat, rx_lon
-    rssi                  received power, dBm (tools/range_test.py writes it)
+    rssi                  received power, dBm
     tx_dbm                optional, default 22 (the firmware's default)
     tx_h, rx_h            optional antenna heights in metres, default 1.5
     tx_ant_db, rx_ant_db  optional antenna gains, default 0 (handhelds)
     freq_mhz              optional, default 869.525
 
-tools/range_test.py --csv gives rssi; add the distance (or the positions from
-the web client's Range test page) and the heights for each place you stood.
+Note the RSSI together with the distance (or both positions)
+and the heights for each place you stood.
 Use several distances (at least three, ideally 0.5-20 km) and note the
 terrain; fit open land, town and forest separately.
 

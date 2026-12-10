@@ -3,7 +3,7 @@
 //!
 //! The radio layer only sees encoded packets, so the priority is read from
 //! the first header byte (packet type and the path flag). Lower numbers go
-//! first. A packet that is not a Må:rse packet (e.g. a range test beacon)
+//! first. A packet that is not a Må:rse packet (e.g. a foreign frame)
 //! gets [`PRIO_DIRECT`].
 
 use crate::Address;

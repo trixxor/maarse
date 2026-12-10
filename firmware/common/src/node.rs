@@ -9,7 +9,7 @@ mod guard;
 mod identity;
 mod mailkey;
 pub use mailkey::STORED_LEN as MAIL_KEYS_LEN;
-mod range;
+mod power_report;
 mod rec;
 mod sensor;
 #[cfg(test)]
@@ -201,14 +201,6 @@ pub trait Settings {
     fn load_wifi(&mut self) -> maarse_core::companion::WifiSettings {
         Default::default()
     }
-    /// Stores a range test setting that should survive a restart (mode off =
-    /// none). Default: not stored.
-    fn save_range(&mut self, _cfg: &maarse_core::rangetest::Config) {}
-    /// Stored range test setting; the default is off.
-    fn load_range(&mut self) -> maarse_core::rangetest::Config {
-        Default::default()
-    }
-
     /// Stores the sensor recipe (empty = none). Returns `false` if it could
     /// not be stored. Default: cannot.
     fn save_sensor_recipe(&mut self, _recipe: &[u8]) -> bool {
@@ -375,8 +367,8 @@ pub struct FwNode<R: RngCore + CryptoRng, S: Settings> {
     ota: crate::ota::OtaManager,
     /// Last counter in an outgoing control command (must increase strictly).
     last_control: u32,
-    /// Range test and power accounting (see node/range.rs).
-    range: range::Range,
+    /// Power use since boot (see node/power_report.rs).
+    usage: power_report::Usage,
     /// A spectrum recording on this radio (see node/rec.rs).
     rec: rec::Rec,
     /// Direct messages from senders we do not know yet (no announce heard,
@@ -612,7 +604,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             sensor: sensor::Sensor::new(),
             ota: crate::ota::OtaManager::new(),
             last_control: 0,
-            range: range::Range::new(),
+            usage: power_report::Usage::new(),
             rec: rec::Rec::new(),
             pending_rx: heapless::Vec::new(),
             open_pending_due: false,
@@ -681,7 +673,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         n.apply_role_value(role);
         n.apply_radio_timing();
         n.join("public");
-        n.range_init();
         n
     }
 
@@ -697,6 +688,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// Puts radio settings into use now. With `save` they are also written to flash; without it flash keeps
     /// the old ones (a remote change on trial).
     fn use_radio(&mut self, cfg: RadioConfig, save: bool) {
+        self.power_account();
         self.radio = cfg;
         if self.announce_settled && self.announced {
             self.reschedule_announce();
@@ -706,7 +698,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             self.settings.save_radio(&cfg);
         }
         RADIO_CFG.signal(cfg);
-        self.range_radio_changed();
     }
 
     /// A remote administrator changes the radio settings: they apply now but are not saved until
@@ -914,9 +905,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if let Some(t) = self.ota.deadline() {
             d = d.min(t);
         }
-        if let Some(t) = self.range.deadline() {
-            d = d.min(t);
-        }
         if let Some(t) = self.rec.deadline() {
             d = d.min(t);
         }
@@ -1054,7 +1042,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         self.apply(actions);
         self.file_tick();
         self.power_tick();
-        self.range_tick();
         self.sensor_tick();
         self.check_settled();
         if Instant::now() >= self.next_mobile_check {
@@ -1130,7 +1117,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             packet,
             delay_ms,
             id,
-            sf: 0,
         };
         if RADIO_TX.try_send(job).is_err() {
             RSTATS.dropped.fetch_add(1, Relaxed);
@@ -1225,7 +1211,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     fn on_net(&mut self, pkt: Pkt) {
         if self.wifi_modem() {
             // From the host: send it over LoRa as it is.
-            let _ = RADIO_TX.try_send(TxReq { packet: pkt, delay_ms: 0, id: 0, sf: 0 });
+            let _ = RADIO_TX.try_send(TxReq { packet: pkt, delay_ms: 0, id: 0 });
             return;
         }
         if self.modem || maarse_core::scan::is_scan(&pkt) {
@@ -1292,9 +1278,6 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 let _ = crate::bus::BLE_OUT.try_send(f.clone());
             }
             let _ = USB_OUT.try_send(f);
-            return;
-        }
-        if self.range_on_radio(&pkt, snr) {
             return;
         }
         self.router.rx_rssi = RSTATS.last_rssi.load(Relaxed) as i16;
@@ -1546,7 +1529,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
             _ => {}
         }
-        let Some(cmd) = self.ext_command(cmd).and_then(|c| self.range_command(c)).and_then(|c| self.sensor_command(c)) else {
+        let Some(cmd) = self.ext_command(cmd).and_then(|c| self.power_command(c)).and_then(|c| self.sensor_command(c)) else {
             self.set_modem(false, &[]);
             return;
         };
@@ -1836,8 +1819,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             | Command::GetName
             | Command::SetSite(_)
             | Command::GetSite
-            | Command::SetRangeTest(_)
-            | Command::GetRangeTest
+            | Command::GetPower
             | Command::GetGps
             | Command::Sweep { .. }
             | Command::SweepRecStart { .. }

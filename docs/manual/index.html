@@ -172,7 +172,7 @@ The station is available on the local mesh.
 .\scripts\build-firmware.ps1 xiao-nrf52840 -Flash</code></pre>
 <h3>Radio settings, regulatory limits and power</h3>
 <p>Nodes must share frequency, bandwidth, spreading factor and coding rate to hear each other on a given LoRa network. Transmit power and duty budget determine when and how strongly a node transmits. Choose them for your region, board, antenna and permitted operating conditions. The radio's configured output and effective radiated power can differ because of an amplifier, cable and antenna. Verify the applicable rules for the band before transmitting. The firmware uses its duty scheduler to defer transmissions when airtime runs out, so a working link can still take time to deliver.</p>
-<p>Lower spreading factors use shorter airtime. Higher spreading factors can help weak links at a substantial airtime cost. Start with two nearby nodes and known-good settings. Change one parameter at a time and record it in range tests. Firmware with a voltage reading also adapts routing effort as battery energy falls. A voltage reading is useful as a trend and requires calibration for precise state-of-charge or power measurements.</p>
+<p>Lower spreading factors use shorter airtime. Higher spreading factors can help weak links at a substantial airtime cost. Start with two nearby nodes and known-good settings. Change one parameter at a time and note it in your measurements. Firmware with a voltage reading also adapts routing effort as battery energy falls. A voltage reading is useful as a trend and requires calibration for precise state-of-charge or power measurements.</p>
 </section>
 
 <section id="operations" data-source="docs/GUIDE.md:5,79,91,140,196,218,494,531,629,770,839; maarse-host/src/app.rs:335; scripts/install-server.sh">
@@ -319,7 +319,7 @@ maarse-server --data /var/lib/maarse-server \
 <p>OTA packages include board identity, version, image size, hash and signature. Staging limits and local/remote apply policy differ by board and firmware configuration. Transport and authorization must be validated separately from the image’s signature. Use a version-matched image for every board in a rollout and check the device after restart.</p>
 </section>
 
-<section id="diagnostics" data-source="docs/GUIDE.md:419,441,449,453,494,531,629,663,738; docs/FIELD-TEST.md; maarse-host/src/telemetry.rs; maarse-host/src/extra_links.rs; maarse-host/src/mqtt.rs">
+<section id="diagnostics" data-source="docs/GUIDE.md:419,441,449,453,494,531,629,663,738; maarse-host/src/telemetry.rs; maarse-host/src/extra_links.rs; maarse-host/src/mqtt.rs">
 <h2>Diagnostics, telemetry and integrations</h2>
 <p>Start with the link closest to the user. The host's Devices list describes active packet and modem links, last activity, counters and supported modem readings. The node Status view describes its identity, role, battery, radio configuration and routing counters. The server dashboard adds network-wide observations from the vantage point of that host.</p>
 <table>
@@ -341,7 +341,7 @@ maarse-server --data /var/lib/maarse-server \
 <p>For the Heltec V4, see the <a href="https://github.com/trixxor/maarse/tree/main/firmware/meshcore-gateway">MeshCore gateway firmware build and Wi-Fi setup</a>.</p>
 </section>
 
-<section id="simulation" data-source="docs/denmark/README.md:27,101,158,880,943; docs/GUIDE.md:709,738; docs/FIELD-TEST.md; maarse-sim/src/trace.rs; tools/dht_test.py">
+<section id="simulation" data-source="docs/denmark/README.md:27,101,158,880,943; docs/GUIDE.md:709,738; maarse-sim/src/trace.rs; tools/dht_test.py">
 <h2>Simulate, test and measure</h2>
 <p>The Denmark simulator is an interactive way to explore routing, coverage, mobility, backbones, offline delivery and outages. Start with the same scenario for each comparison. Inspect routes, traffic, airtime and delivery events before changing one variable, such as repeater placement, an outage, spreading factor or node movement. Keep the scenario parameters and random seed when comparing outcomes.</p>
 <p>In the browser simulator, open <strong>Traffic</strong> to filter recent packets, pin a recorded path, or scrub the simulated timeline. The retained range is shown beside the slider. Select an outage from <strong>Scenario events</strong> and choose <strong>Live</strong> to return to the current run. The <strong>Great Belt traffic demo</strong> ships with a fixed seed and is designed for terrain disabled. <a href="../denmark/README.md#traffic-on-the-map">Traffic controls and limits</a></p>
@@ -354,7 +354,7 @@ maarse-server --data /var/lib/maarse-server \
 <li><strong>Component tests</strong> verify packet codecs, protocol handling, cryptography and routing logic.</li>
 <li><strong>Local integration tests</strong> exercise clients, packet links and host interactions. The DHT integration scenario uses five local hosts and explicit permissions for private gateways to verify delivery and a return acknowledgement.</li>
 <li><strong>Board builds</strong> establish whether a specific firmware target compiles with the selected options.</li>
-<li><strong>Field measurements</strong> validate antenna, radio, battery, congestion and regional configuration. Use the field-test guide to record both successes and failures, including packets seen, ACKs, SNR, elapsed time and power.</li>
+<li><strong>Field measurements</strong> validate antenna, radio, battery, congestion and regional configuration. Record both successes and failures, including packets seen, ACKs, SNR, elapsed time and power.</li>
 <li><strong>Release validation</strong> confirms an exact version, distribution artifact, update workflow and compatibility with deployed peers.</li>
 </ol>
 <p>The CLI simulator can produce an event trace for later analysis. The test lab adds repeatable experiment tooling. Record which environment produced every result so an operator can distinguish a build result from a physical or production observation.</p>

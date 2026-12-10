@@ -231,6 +231,23 @@ impl Average {
     }
 }
 
+/// Estimated SX1262 supply current while transmitting, in 0.1 mA, at
+/// `dbm` with the high-power PA set up for +22 dBm (as lora-phy does).
+/// From the datasheet's typical values (118 mA at +22 dBm, 3.3 V, DC-DC),
+/// interpolated linearly down to about 60 mA at +14 dBm. An estimate only.
+pub fn sx1262_tx_ma_x10(dbm: i8) -> u32 {
+    let d = dbm.clamp(-9, 22) as i32;
+    let ma_x10 = if d >= 14 { 600 + (d - 14) * 580 / 8 } else { 600 - (14 - d) * 30 };
+    ma_x10.max(250) as u32
+}
+
+/// Estimated charge (mA·ms = µC) for `dt_ms` of running, of which `tx_ms`
+/// transmitting: the rest of the time the radio is receiving. Currents in 0.1 mA.
+pub fn charge_ma_ms(base_ma_x10: u32, rx_ma_x10: u32, tx_ma_x10: u32, dt_ms: u64, tx_ms: u64) -> u64 {
+    let tx_ms = tx_ms.min(dt_ms);
+    (base_ma_x10 as u64 * dt_ms + rx_ma_x10 as u64 * (dt_ms - tx_ms) + tx_ma_x10 as u64 * tx_ms) / 10
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,5 +372,19 @@ mod tests {
         a.add(3900);
         assert_eq!(a.take(), 3800);
         assert_eq!(a.take(), 0);
+    }
+
+    #[test]
+    fn power_estimates() {
+        assert_eq!(sx1262_tx_ma_x10(22), 1180);
+        assert_eq!(sx1262_tx_ma_x10(14), 600);
+        assert!(sx1262_tx_ma_x10(18) > 800 && sx1262_tx_ma_x10(18) < 950);
+        assert_eq!(sx1262_tx_ma_x10(-9), 250);
+        // One hour at 5 mA base + 5 mA receive, 36 s of it at 118 mA.
+        let c = charge_ma_ms(50, 50, 1180, 3_600_000, 36_000);
+        // mA·ms -> mAh
+        let mah = c as f64 / 3_600_000.0;
+        assert!((mah - (5.0 + 5.0 * 0.99 + 118.0 * 0.01)).abs() < 0.01, "{mah}");
+        assert_eq!(charge_ma_ms(10, 10, 10, 100, 500), 200);
     }
 }

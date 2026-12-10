@@ -5,7 +5,7 @@
 ## The short version
 
 - **Nothing is `field-tested`.** No range, loss or power measurement has been made
-  outdoors yet. The procedure exists: [FIELD-TEST.md](../FIELD-TEST.md).
+  outdoors yet. The range test mode was removed after 0.9.19 and will be rebuilt later.
 - Behavior is checked by **automated tests**, **fuzzing**, **simulators**, and
   **bench tests** on a few boards on a desk (Heltec V4, WisMesh Tag, XIAO nRF52840).
 - Simulator results use a log-distance path-loss model (exponent 3); real radio is

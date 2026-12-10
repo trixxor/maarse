@@ -54,7 +54,6 @@ Each page says which type it is.
 | Everything in one long page | [GUIDE.md](GUIDE.md) | Mixed (all four types) | released, being split |
 | Plain-language pages for users | [user/](user/README.md) | How-to | released |
 | Sensors | [sensors.md](sensors.md) | Reference + how-to | released |
-| Range, loss and power measurement | [FIELD-TEST.md](FIELD-TEST.md) | How-to | procedure written; no field results yet |
 | Threat model | [security/threat-model.md](security/threat-model.md) | Explanation | released |
 | Security review | [security-audit-2026-11-20.txt](security-audit-2026-11-20.txt) | Report | internal, 2026-11-20 |
 | Decision log (including rejected ideas) | [decisions/](decisions/README.md) | Explanation | maintained |

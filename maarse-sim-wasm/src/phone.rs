@@ -54,10 +54,6 @@ pub struct Phone {
     wifi: Option<maarse_core::companion::WifiSettings>,
     /// Trace routes waiting for their answer: (destination, request).
     traces: Vec<(Address, u16)>,
-    /// Range test (model): settings, beacon count, received per SF.
-    range: Option<maarse_core::rangetest::Config>,
-    range_seq: u32,
-    range_rx: Vec<(u8, u16, i32, i32)>,
 }
 
 /// A person made on a phone (linked devices, maarse-host `node/person.rs`).
@@ -621,27 +617,6 @@ impl Engine {
                     None => self.phone_err(node, req, error_code::BAD_FRAME, "Could not sign the alert"),
                 }
             }
-            Command::GetRangeTest => {
-                let st = self.range_state(node);
-                self.phone_emit(node, &Event::RangeState(st));
-            }
-            Command::SetRangeTest(cfg) => {
-                let cfg = match cfg.sanitized() {
-                    Ok(c) => c,
-                    Err(e) => return self.phone_err(node, 0, error_code::BAD_FRAME, e),
-                };
-                if let Some(p) = self.phones.attached.get_mut(&node) {
-                    p.range = (cfg.mode != maarse_core::rangetest::mode::OFF).then_some(cfg);
-                    p.range_seq = 0;
-                    p.range_rx.clear();
-                }
-                if cfg.mode == maarse_core::rangetest::mode::BEACON {
-                    self.schedule_range_beacon(node, self.now + 1000);
-                }
-                let st = self.range_state(node);
-                self.phone_emit(node, &Event::RangeState(st));
-                self.phone_emit(node, &Event::Log { text: txt("Simulator: the range test is a model: beacons are not put on the air; receivers get the radio model's RSSI and SNR") });
-            }
             Command::GetNeighbors => {
                 for ev in neighbor_events(&self.nodes[node].router.neighbors, self.now) {
                     self.phone_emit(node, &ev);
@@ -1018,62 +993,6 @@ impl Engine {
             let r = self.send_payload(node, from, [b"RREP".as_slice(), &self.phones.counter.to_be_bytes(), &body].concat());
             self.phones.remote_back.insert(r, body);
         }
-    }
-
-    /// Range test (model) state for a phone.
-    fn range_state(&self, node: usize) -> maarse_core::companion::RangeState {
-        use maarse_core::companion::{RangeSfStat, RangeState};
-        let Some(p) = self.phones.attached.get(&node) else { return RangeState::default() };
-        let mut st = RangeState { config: p.range.unwrap_or_default(), sf: self.nodes[node].sf, synced: !p.range_rx.is_empty(), count: p.range_rx.len() as u32, missed: 0, seq: p.range_seq, per_sf: heapless::Vec::new() };
-        for sf in 7..=12u8 {
-            let v: Vec<&(u8, u16, i32, i32)> = p.range_rx.iter().filter(|r| r.0 == sf).collect();
-            if v.is_empty() {
-                continue;
-            }
-            let n = v.len() as i32;
-            let _ = st.per_sf.push(RangeSfStat {
-                sf,
-                rx: n as u16,
-                lost: 0,
-                rssi_avg: (v.iter().map(|r| r.2).sum::<i32>() / n) as i16,
-                rssi_min: v.iter().map(|r| r.2).min().unwrap_or(0) as i16,
-                snr_avg_x4: (v.iter().map(|r| r.3 * 4).sum::<i32>() / n) as i16,
-                snr_min: v.iter().map(|r| r.3).min().unwrap_or(0) as i8,
-            });
-        }
-        st
-    }
-
-    /// A beacon from `node`: every phone in receiver mode that the radio
-    /// model says hears it gets RangeRx (SF steps as the firmware: the SF
-    /// mask, `per_step` beacons each).
-    pub(crate) fn range_beacon(&mut self, node: usize) {
-        use maarse_core::companion::{RangeRx, RangeTx};
-        let Some(cfg) = self.phones.attached.get(&node).and_then(|p| p.range) else { return };
-        if cfg.mode != maarse_core::rangetest::mode::BEACON || !self.nodes[node].alive() {
-            return;
-        }
-        let seq = self.phones.attached.get(&node).map_or(0, |p| p.range_seq);
-        let sfs = cfg.sfs(self.nodes[node].sf);
-        let step = (seq / cfg.per_step.max(1) as u32) as usize % sfs.len().max(1);
-        let sf = sfs.get(step).copied().unwrap_or(self.nodes[node].sf);
-        if let Some(p) = self.phones.attached.get_mut(&node) {
-            p.range_seq += 1;
-        }
-        let air = maarse_core::airtime::LoraParams::new(sf).airtime_us(maarse_core::rangetest::FIXED_LEN + cfg.pad as usize) / 1000;
-        self.phone_emit(node, &Event::RangeTx(RangeTx { uptime_ms: self.now as u32, seq, sf, slot: step as u8, interval_s: cfg.interval_s, airtime_ms: air as u16, charge_ma_ms: 0, skipped: 0 }));
-        let short: [u8; 4] = self.nodes[node].router.addr.0[..4].try_into().unwrap_or([0; 4]);
-        let receivers: Vec<usize> = self.phones.attached.iter().filter(|(k, p)| **k != node && p.range.is_some_and(|c| c.mode == maarse_core::rangetest::mode::RECEIVER)).map(|(k, _)| *k).collect();
-        for r in receivers {
-            let Some((rssi, snr)) = self.range_rx(node, r, sf) else { continue };
-            if let Some(p) = self.phones.attached.get_mut(&r) {
-                p.range_rx.push((sf, seq as u16, rssi as i32, snr as i32));
-            }
-            let (la, lo) = crate::engine::to_ll(self.nodes[node].x, self.nodes[node].y);
-            self.phone_emit(r, &Event::RangeRx(RangeRx { uptime_ms: self.now as u32, sender: short, seq, sf, rssi: rssi as i16, snr: snr as i8, len: (maarse_core::rangetest::FIXED_LEN + cfg.pad as usize) as u8, lost: 0, skipped: 0, tx_power_dbm: self.sc.tx_dbm as i8, battery_mv: 4000, position: Some(((la * 1e7) as i32, (lo * 1e7) as i32)) }));
-        }
-        let next = self.now + cfg.interval_s.max(1) as u64 * 1000;
-        self.schedule_range_beacon(node, next);
     }
 
     /// A phone asks for a page on its own node: no network, the file events
@@ -1581,9 +1500,9 @@ mod tests {
     }
 
     /// Remote admin of a repeater, an alert from a phone at a host, an
-    /// account backup restored on another phone, and a range test.
+    /// account backup restored on another phone.
     #[test]
-    fn phone_remote_admin_alert_backup_range() {
+    fn phone_remote_admin_alert_backup() {
         use maarse_core::companion::person_op;
         let sc = json!({"seed": 4, "duration_s": 900, "mail": "post", "nodes": [
             {"kind": "handheld", "lat": 56.0, "lon": 9.0},
@@ -1624,13 +1543,6 @@ mod tests {
         e.phone_cmd(2, &Command::PersonSetup { req: 7, op: person_op::RESTORE_BACKUP, text: code }.encode());
         let b = frames(&e.phone_events(2));
         assert!(b.iter().any(|ev| matches!(ev, Event::Person(p) if p.master)), "{b:?}");
-        // Range test: 0 sends beacons, 2 listens.
-        let cfg = |mode| maarse_core::rangetest::Config { mode, interval_s: 10, per_step: 1, ..Default::default() };
-        e.phone_cmd(2, &Command::SetRangeTest(cfg(maarse_core::rangetest::mode::RECEIVER)).encode());
-        e.phone_cmd(0, &Command::SetRangeTest(cfg(maarse_core::rangetest::mode::BEACON)).encode());
-        e.run_until(400_000, usize::MAX);
-        let b = frames(&e.phone_events(2));
-        assert!(b.iter().filter(|ev| matches!(ev, Event::RangeRx(_))).count() >= 5, "{b:?}");
     }
 
     /// A phone sends a small file through the companion commands; the other

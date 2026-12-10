@@ -1838,8 +1838,7 @@ client) have type >= 0x80. `req` is a client-chosen u16 echoed in replies.
 | 0x27 | SendCall | dest (16) \| data (text) | TCP only, else `Error` code 9 |
 | 0x28 | SetWifi | flags (1: bit 0 enabled, bit 1 modem; other bits 0, ignored) \| ssid (str8) \| password (str8) \| peer (text) | local only |
 | 0x29 | GetWifi | – | reply `Wifi` |
-| 0x2a | SetRangeTest | range test config (15) | local only; reply `RangeState` |
-| 0x2b | GetRangeTest | – | reply `RangeState` then `Power` |
+| 0x2b | GetPower | – | reply `Power`; radio firmware only (0x2a is unused) |
 | 0x2d | SetModemKey | passphrase (UTF-8, empty = remove) | Wi-Fi modem key, local only; the node stores SHA-256("maarse/modem-key" \| passphrase) |
 | 0x2c | SendAlert | req (u16) \| AlertMeta \| text | issue a signed alert (host with `--issuer-key`); reply `Sent` with msg_id = serial, firmware replies an error |
 | 0x30 | GetHistory | req (2) \| conv (16) \| before id (u64) \| count (1) | host only |
@@ -1905,10 +1904,7 @@ client queue is full, as before.
 | 0xa5 | Call | from (16) \| data |
 | 0xa6 | Wifi | flags (1: bit 0 enabled, bit 1 modem) \| state (1: 0 off, 1 joining, 2 online, 3 linked, 10 skipped after crash, 11 bad settings, 12 driver failed) \| ip (4) \| ssid (str8) \| peer (text) |
 | 0xa7 | CarryAcked | msg_id (u64) |
-| 0xa8 | RangeState | config (15) \| sf (1) \| synced (1) \| count (u32) \| missed (u32) \| seq (u32) \| n × per-SF (12) |
-| 0xa9 | RangeRx | see `RangeRx` in `companion.rs` |
-| 0xaa | RangeTx | see `RangeTx` in `companion.rs` |
-| 0xab | Power | see `PowerReport` in `companion.rs` |
+| 0xab | Power | uptime (u32, s) \| battery (u16, mV) \| external power (i8) \| tx power (i8) \| base, receive, transmit current (u16, 0.1 mA) \| TX packets (u32) \| counted time (u32, s) \| TX on-time (u32, ms) \| estimated charge (u32, mA·s) |
 | 0xac | Alert | issuer (16) \| serial (u32) \| issued (u32) \| AlertMeta \| hops (1) \| trust (1) \| name length (1) \| name \| text | a verified alert, shown once (section 6.6.1); trust 0 key, 1 certificate, 2 old v1 bulletin |
 
 `AlertMeta` (little-endian like the rest of the companion protocol):
@@ -2129,7 +2125,7 @@ stored counters cannot be read (for example because another firmware ran on the
 board before) refuses state-changing remote commands until the administrators
 are set again locally (`SetAdmins`), which starts the counters afresh.
 
-`SetAdmins`, `SetWifi`, `SetIdentity` and `SetRangeTest` are refused when they
+`SetAdmins`, `SetWifi` and `SetIdentity` are refused when they
 arrive through `Remote`. Through `Remote`, firmware accepts `GetStats` (with or without a key list),
 `GetRadio`, `SetRadio`, `ConfirmRadio`, `GetNeighbors` (the first 8 neighbours in one frame), `SetRole`, the OTA commands (downgrade flag
 ignored) and the three spectrum recording commands (`SweepRecStart`, `SweepRecStop`, `SweepRecStatus`),
@@ -2204,7 +2200,7 @@ continues from there.
 
 | Mechanism | What an older node does |
 | --- | --- |
-| Packet version (flags bits 7–6) | Rejects any version ≠ 0. Version `11` is used on purpose for non-Må:rse frames (region hello `0xFF`, range-test beacons `0xD7 'R' 'T'`) so that nodes never forward them. |
+| Packet version (flags bits 7–6) | Rejects any version ≠ 0. Version `11` is used on purpose for non-Må:rse frames (region hello `0xFF`) so that nodes never forward them. |
 | New packet types | Rejected as unknown (type 15 is free; 14 is `MailSync`). Types 11 (`Carry`), 12 (`Hello`) and 13 (`KeyRequest`) are rejected by nodes from before they existed: older nodes simply do not learn from hellos and do not answer key requests. |
 | Region flag (bit 0) | Nodes from before regions reject the packet, so region floods are not forwarded through them; floods without a region are bit-for-bit unchanged. |
 | Delivered notice (`Carry` without path) | Nodes without the notice drop `Carry` packets without a path. |

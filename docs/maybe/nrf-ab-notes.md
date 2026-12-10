@@ -97,3 +97,14 @@ Nobody at the desk: no plug pulling, no reset button. Forced resets replace powe
 - Bootloader on this XIAO: UF2 0.6.1, S140 7.3.0. Way into the drive (1200 baud touch) and out (copy 0.9.19) proven: back after 63 s. CURRENT.UF2 backup covers 0x1000-0xEA000 (SoftDevice and app, not settings).
 - Bootloader 0.6.1 source read: without SoftDevice it starts at 0x1000; an invalid app leaves the drive up; UF2 DFU waits while USB is connected.
 - Next: bench-only guard (always watchdog, fall back to the UF2 drive after 12 boots without 45 s uptime, forced resets inside the swap) and bench app, both uncommitted.
+- SWITCH done with flash-nrf.py (bench build 0.9.20, test key): USB back after 63 s, status key 126 = 2, address, name, radio settings, administrators, regions, BLE code and name, sharing and site identical.
+- USB update 0.9.20 -> 0.9.21 with 30 forced resets inside the swap: back 57 s after the command, on trial (898 s left), all 30 cuts happened. (Transfer by script, 240-byte chunks, 394 s.)
+- Go back: back after 58 s on 0.9.20, state rolled back (30 cuts inside the swap back). Data identical.
+- Restart during the trial (through the bootloader): rolled back to 0.9.20, 30 cuts.
+- Keep: stays on 0.9.21 after a restart, data identical.
+- Update that hangs before USB (0.9.22): watchdog restart, rolled back to 0.9.21, no help needed.
+- Update that panics at start (0.9.23): rolled back to 0.9.21.
+- No answer for 15 minutes: rolled back to 0.9.21 by itself.
+- Serial DFU (adafruit-nrfutil, same package as the web flasher, bootloader port 2886:0045) of the release-guard test-key build 0.9.20: boots.
+- Update d (0.9.21) after the serial DFU, release guard: back in 34 s on trial, then kept. So serial DFU stores no app checksum that the swap could break.
+- Update that stalls 90 s before starting its own watchdog, release guard: the guard watchdog restarted it and it was rolled back to 0.9.21.

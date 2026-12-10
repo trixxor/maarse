@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -425,7 +424,7 @@ internal fun MuText(text: String, c: MuCtx, style: TextStyle, modifier: Modifier
     val tilt = Regex("""^\{tilt (-?[\d.]+):(.*)\}$""").find(text.trim())
     val widgets = mutableListOf<MuWidget>()
     val s = buildAnnotatedString { mu(text, c, widgets) }
-    Text(s, modifier.then(if (tilt != null) Modifier.padding(vertical = 6.dp).rotate(tilt.groupValues[1].toFloatOrNull()?.coerceIn(-20f, 20f) ?: 0f) else Modifier),
+    androidx.compose.material3.Text(s, modifier.then(if (tilt != null) Modifier.padding(vertical = 6.dp).rotate(tilt.groupValues[1].toFloatOrNull()?.coerceIn(-20f, 20f) ?: 0f) else Modifier),
         // Line height follows the biggest letters in the line ({big:}, {huge:}), never a fixed one.
         style = style.copy(lineHeight = TextUnit.Unspecified), color = c.ink, fontFamily = c.font, fontWeight = if (bold) FontWeight.SemiBold else null, textAlign = align,
         inlineContent = widgetContent(widgets))
@@ -592,7 +591,7 @@ private fun MuBoard(b: MuBlock.Board, c: MuCtx) {
         for ((at, name, text) in b.notes) {
             val slip = b.style == "slips"
             Column(Modifier.fillMaxWidth().then(if (slip) Modifier.background(Color.White).padding(8.dp) else Modifier.padding(vertical = 2.dp))) {
-                Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name); append("  ") }; append(text) },
+                androidx.compose.material3.Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name); append("  ") }; append(text) },
                     color = if (slip) Color(0xFF111111) else c.ink, fontFamily = if (slip) FontFamily.Monospace else c.font, style = MaterialTheme.typography.bodyMedium)
                 Text(fmt.format(java.util.Date(at * 1000)), style = small, color = (if (slip) Color(0xFF111111) else c.ink).copy(alpha = 0.55f))
             }

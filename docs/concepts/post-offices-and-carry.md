@@ -21,6 +21,20 @@ and announces; every node picks the best post office among its neighbors as its
 "home". Radio nodes keep no mail today: repeaters carry it but 8 KB of flash holds
 only 30-40 messages for everyone in range.
 
+A phone or computer is itself the node. It keeps a copy and delivers it when the
+recipient turns up, but that copy is lost to the recipient as long as the device
+is off. In the source after 0.9.22 (not released) it therefore says *Waiting in a
+post office* only when another host has confirmed a copy (a `maarse-server`, which
+stays on, counts its own); until then it says *Not delivered yet* and keeps
+trying, also after a restart. Copies are handed over by internet only: a phone or
+computer with just a radio keeps the message itself.
+
+Post offices deliver to a recipient they hear. One that does not hear it (no link
+to where it is now) delivers only when asked, so phones and computers also ask for
+their mail: replica hosts over the internet, nearby post offices by radio
+(`MailSync`, rate limited). `tools/offline_delivery_test.py` tests both with two
+or three hosts on one computer; the radio side is only tested with unit tests.
+
 **Carry (store, carry, forward).** When there is no route at all, a relay that
 holds the message may carry it physically: a hiker's relay hands copies to
 people it meets, and a copy that reaches the destination is delivered as an

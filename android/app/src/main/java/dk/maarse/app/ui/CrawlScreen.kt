@@ -15,7 +15,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,9 +56,9 @@ fun CrawlPage() {
         GroupTitle("Start at")
         Card2 {
             val known = nodes.values.sortedBy { Node.label(it.addr).lowercase() }
-            OutlinedButton(onClick = { menu = true }, enabled = !busy) { Text(if (start.isEmpty()) tr("Choose a node") else Node.label(start)) }
+            OutlinedButton(onClick = { menu = true }, enabled = !busy) { androidx.compose.material3.Text(if (start.isEmpty()) tr("Choose a node") else Node.label(start)) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (n in known) DropdownMenuItem(text = { Text(Node.label(n.addr)) }, onClick = { start = n.addr; menu = false })
+                for (n in known) DropdownMenuItem(text = { androidx.compose.material3.Text(Node.label(n.addr)) }, onClick = { start = n.addr; menu = false })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 OutlinedTextField(
@@ -113,7 +112,7 @@ fun CrawlPage() {
                         Crawl.State.STOPPED -> "stopped"
                         Crawl.State.SILENT -> "no answer"
                     }
-                    Text("${Node.label(n.addr)}: $what", style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.Text("${Node.label(n.addr)}: ${tr(what)}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             val links = Crawl.links(r)

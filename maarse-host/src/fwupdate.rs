@@ -872,7 +872,8 @@ pub(crate) mod testkit {
 
         /// One companion command (no length field) in, the node's reply frames (no length field) out.
         pub fn handle(&mut self, frame: &[u8]) -> Vec<Vec<u8>> {
-            let cmd = Command::decode(frame).unwrap();
+            // Other tests in this program may beep "every radio": not for this one.
+            let Ok(cmd) = Command::decode(frame) else { return Vec::new() };
             let is_status = matches!(cmd, Command::OtaStatus);
             if matches!(cmd, Command::OtaChunk { .. }) {
                 self.chunks += 1;

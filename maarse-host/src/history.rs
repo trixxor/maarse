@@ -15,7 +15,8 @@
 //!
 //! * `kind`: 1 = direct message, 2 = channel message, 3 = file (metadata only).
 //! * `flag`: bit 0 = outgoing (sent from one of our screens).
-//! * `state`: 0 = received, 1 = sent, 2 = acknowledged, 3 = in mailbox.
+//! * `state`: 0 = received, 1 = sent, 2 = acknowledged, 3 = in a post office,
+//!   4 = delivered by carrying, 5 = not delivered yet, kept by this host only.
 //! * `conv`: the peer's address (direct/file) or the channel's address.
 //! * `region`: the region ID (decimal) a channel message was sent to, 0 = none.
 //!   The last field is optional when reading (older lines have none).
@@ -236,7 +237,7 @@ impl History {
             return None;
         }
         let it = self.items.iter_mut().rev().find(|i| i.outgoing && i.msg_id == msg_id)?;
-        if it.state == ST_ACKED || it.state == ST_CARRIED {
+        if it.state == ST_ACKED || it.state == ST_CARRIED || (it.state == ST_DEPOSITED && state == ST_HELD) {
             return None; // an acknowledgement beats the mailbox
         }
         it.state = state;

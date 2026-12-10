@@ -189,6 +189,8 @@ sealed class Ev {
     /** What a node says about its firmware (reply to `otaStatus`). */
     data class OtaState(val state: Int, val current: Long, val text: String) : Ev()
     data class Deposited(val msgId: Long) : Ev()
+    /** Not delivered yet and in no post office: the node keeps it and goes on trying. */
+    data class Held(val msgId: Long) : Ev()
     data class CarryAcked(val msgId: Long) : Ev()
     data class Stats(val items: List<Pair<Int, Int>>) : Ev()
     data class Gps(val info: GpsInfo) : Ev()
@@ -293,6 +295,7 @@ fun decodeEvent(f: ByteArray): Ev {
         0x8f -> Ev.Error(r.u16(1), r.u8(3), r.txt(4))
         0x9a -> Ev.OtaState(r.u8(3), r.u32(16).toLong() and 0xffffffffL, r.txt(20))
         0x90 -> Ev.Deposited(r.u64(1))
+        0x97 -> Ev.Held(r.u64(1))
         0xc0 -> Ev.DhtLine(r.u16(1), r.u8(3), r.u8(4) != 0, r.txt(5))
         0xbe -> GpsInfo.parse(f.copyOfRange(1, f.size))?.let { Ev.Gps(it) } ?: Ev.Unknown(t)
         0xbf -> Ev.Sweep(r.u16(1), r.u32(3), r.u16(7), IntArray(maxOf(0, f.size - 9)) { r.u8(9 + it) })

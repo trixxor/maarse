@@ -47,6 +47,7 @@ impl Node {
         let Some((name, _)) = self.links.get(&id) else { return };
         if self.radio_hello.lost.get(key(name)).is_none_or(|t| t.elapsed() >= AWAY) {
             self.announce_on(Only::All);
+            self.mail_sync_for_link();
         }
     }
 

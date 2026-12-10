@@ -14,8 +14,13 @@ You do not have to do anything. It happens by itself, on both sides.
 | You see | Meaning |
 |---|---|
 | Sent, waiting for receipt | Må:rse is still trying to reach them directly. |
-| <span style="color:#c47f12">✉ Waiting in a post office</span> | They were not reachable for 45 seconds, so the message was posted. You can turn your phone off; it no longer needs you. |
+| <span style="color:#c47f12">◷ Not delivered yet · keep Må:rse running</span> | No post office has the message yet: it is only on your own phone or computer, which keeps trying. Leave Må:rse on. |
+| <span style="color:#c47f12">✉ Waiting in a post office</span> | A post office has confirmed that it holds the message. You can turn your phone off; it no longer needs you. |
 | <span style="color:#2e8b57">✓ Delivered</span> | They came back and got it. |
+
+The *Not delivered yet* line is new in the source after 0.9.22 (not released). Up to
+0.9.22 a phone or computer showed *Waiting in a post office* as soon as it had kept
+its own copy, also when no other post office had it.
 
 **As the recipient**, you simply get the message when you are back. It is
 shown at the time it arrives, in the right conversation.
@@ -28,8 +33,11 @@ shown at the time it arrives, in the right conversation.
 
 <p align="center"><img src="../img/user-po-copies.svg" alt="Anna's message goes to her nearest post office, and from there copies go over the internet to three post offices" width="860"></p>
 
-Anna's phone hands the message to the **nearest post office** it can
-reach. That office can send copies to eligible post offices across the backbone.
+Anna's phone (or computer) keeps a copy itself and sends copies over the
+internet to post offices there. A radio on its own instead hands the message to
+the **nearest post office** it can reach, and that office sends the copies on.
+A phone or computer without internet hands nothing over by radio: it delivers
+the message itself when the recipient turns up, so it has to stay on.
 The host ranks up to three replica positions using Bo's address. The number
 of stored copies depends on available hosts, quotas and successful writes.
 
@@ -46,12 +54,18 @@ The message is kept for up to **7 days**. Meanwhile the post office:
 
 <p align="center"><img src="../img/user-po-pickup.svg" alt="Bo's phone asks the nearest post office for mail; that office fetches the copy from a post office far away and hands the message to Bo" width="860"></p>
 
-Bo's phone asks "any mail for me?":
+Post offices that hear Bo hand over by themselves. Bo's device also asks
+"any mail for me?" (a phone or computer does this since the source after 0.9.22;
+radios did it before):
 
 - when it starts,
 - when it is back in coverage or finds a new post office,
 - when a post office says it has mail for him, and
 - every few hours anyway.
+
+A phone or computer asks over the internet at most every 10 minutes and over
+radio only when the radio has been away for a while or a post office says it has
+mail, so a connection that comes and goes costs no extra airtime.
 
 The post office Bo asks does not have to be the one Anna posted at. It
 can fetch a copy for him. Under the current host rules, a copy at another
@@ -131,9 +145,10 @@ In the [Denmark simulator](https://trixxor.github.io/maarse/denmark/):
 ## Limits
 
 - After **7 days** an undelivered message is thrown away.
-- If no post office is within reach of the sender (no host and no repeater
-  with a post office), the message waits on the sender's phone instead and
-  is sent when a way opens.
+- If no other post office can be reached, the message waits on the sender's
+  phone or computer (*Not delivered yet*) and is sent when a way opens.
+- The sender learns *Delivered* only if their device is reachable when the
+  recipient gets the message; otherwise the line stays as it was.
 - *Delivered* means it reached the recipient's device, not that they have
   read it.
 

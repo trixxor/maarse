@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,7 +43,7 @@ fun DhtPage() {
                     )
                 }
                 for (l in r.lines) Text(
-                    "${DhtCheck.LEVELS.getOrElse(l.level) { "" }}: ${l.text}",
+                    "${tr(DhtCheck.LEVELS.getOrElse(l.level) { "" })}: ${l.text}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = when (l.level) { 3 -> Color(0xFFD1453B); 2 -> Color(0xFFB8860B); else -> MaterialTheme.colorScheme.onSurfaceVariant },
                 )

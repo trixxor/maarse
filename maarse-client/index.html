@@ -1683,6 +1683,7 @@ function decodeEvent(f) {
     case 0x8c: return { type: "fileDone", fileId: readU64(f, 1), ok: !!f[9], outgoing: !!f[10], text: txt(11) };
     case 0x8d: return { type: "fileStarted", req: f[1] | f[2] << 8, fileId: readU64(f, 3), chunks: f[11] | f[12] << 8 };
     case 0x90: return { type: "deposited", msgId: readU64(f, 1) };
+    case 0x97: return { type: "held", msgId: readU64(f, 1) };
     // One spectrum sweep: number, first frequency (kHz), step (kHz) and one byte per step, -dBm x 2 (255 = not measured).
     case 0xbf: return { type: "sweep", seq: f[1] | f[2] << 8, startKhz: rd32(f, 3), stepKhz: f[7] | f[8] << 8, rssi: f.slice(9) };
     // How a spectrum recording on a radio goes: 0 idle, 1 recording, 2 ready, 3 sending, 4 failed.
@@ -2814,6 +2815,11 @@ function onEvent(ev) {
     case "carryAcked": {
       const m = state.byMsgId.get(ev.msgId);
       if (m) { m.status = "✓ delivered (carried)"; log("Delivered (carried by others): " + (m.text || "message").slice(0, 60)); renderChat(); }
+      break;
+    }
+    case "held": {
+      const m = state.byMsgId.get(ev.msgId);
+      if (m) { m.status = "held"; log("Not delivered yet, keep Må:rse running: " + (m.text || "message").slice(0, 60)); renderChat(); }
       break;
     }
     case "deposited": {
@@ -12017,7 +12023,7 @@ function histDecode(f, t) {
   return null;
 }
 
-const HIST_STATUS = ["", "sent", "✓ delivered", "📫 in mailbox", "✓ delivered (carried)"];
+const HIST_STATUS = ["", "sent", "✓ delivered", "📫 in mailbox", "✓ delivered (carried)", "held"];
 function histTime(ts) {
   const d = new Date(ts * 1000), t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + t;
@@ -12404,6 +12410,7 @@ function statusWords(s, channel = false) {
   if (s.includes("mailbox")) return { cls: "mbx", text: "✉ Waiting in a post office" };
   if (s.includes("delivered")) return { cls: "ok", text: "✓ Delivered" };
   if (s === "sent") return { cls: "", text: "Sent · waiting for acknowledgement" };
+  if (s === "held") return { cls: "mbx", text: "◷ Not delivered yet · keep Må:rse running" };
   if (s.startsWith("sending") || s.startsWith("preparing")) return { cls: "", text: "◷ Sending" };
   return { cls: "", text: s };
 }

@@ -1268,6 +1268,7 @@ object Node : LinkListener {
             is Ev.Sent -> pending.remove(ev.req)?.let { setStatus(it, "sent", ev.msgId) }
             is Ev.Acked -> db.byMsgId(ev.msgId)?.let { setStatus(it, "delivered") }
             is Ev.Deposited -> db.byMsgId(ev.msgId)?.let { setStatus(it, "mailbox") }
+            is Ev.Held -> db.byMsgId(ev.msgId)?.let { setStatus(it, "held") }
             is Ev.CarryAcked -> db.byMsgId(ev.msgId)?.let { setStatus(it, "carried") }
             is Ev.FileStarted, is Ev.FileIncoming, is Ev.FileChunk, is Ev.FileProgress, is Ev.FileDone -> onFileEvent(ev)
             is Ev.Call -> Calls.onData(ev.from, ev.data)
@@ -1366,7 +1367,7 @@ object Node : LinkListener {
 
     private fun convOf(addr: String) = if (channels.value.containsKey(addr)) "ch:$addr" else "dm:$addr"
 
-    private val HIST_STATUS = listOf("", "sent", "delivered", "mailbox", "carried")
+    private val HIST_STATUS = listOf("", "sent", "delivered", "mailbox", "carried", "held")
 
     /** The host keeps every message: import into the app's database (once, by the host's id). */
     private fun onHistory(ev: Ev.HistoryItem) {

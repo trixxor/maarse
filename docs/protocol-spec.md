@@ -1403,8 +1403,20 @@ Deposit payload = recipient (16) | op (1) | body
 | 4 `BUNDLE` | n × (length (1) \| sealed message) | one or more stored messages, sent to the recipient itself |
 | 5 `RECEIPT` | receipt ID (u64 LE) \| delivery proof (8, section 5.5; absent from older nodes) | recipient to the original sender: the mail arrived |
 
-**When the handover counts.** A host that keeps the copy itself, or hears from
-a replica that stored it, stops sending directly and reports `Deposited`. A radio
+**When the handover counts.** In the source after 0.9.22 (not released): a host
+that keeps the copy itself stops sending directly and delivers from its own post
+office, but reports `Held` ("not delivered yet"). It reports `Deposited` only
+when another host has stored a copy (`Stored(true)` to `MailStore`; the recipient
+itself is never chosen as a replica), or at once if it is a `maarse-server`, which
+stays on. Until then it offers the copy again after 15 s while it knows no other
+post office, else after 1, 2, 4, 8 and then every 15 minutes, and a few seconds
+after an internet link comes up, for seven days or until its own copy has been
+delivered. Messages in this state, and deposited ones, are kept in `outbox.bin`
+(ID | recipient | sent (u64, Unix s) | flags | proof (8) | length (u16) | sealed),
+so a restart does not end the attempts. A host hands copies over TCP only, never
+by radio. Up to 0.9.22 a host reported `Deposited` as soon as it had its own copy.
+A host that hears from a replica without having a copy of its own stops sending
+directly and reports `Deposited`. A radio
 node keeps the message in its outbox and goes on sending it directly until its
 post office acknowledges the `STORE`; only then does it stop and report
 `Deposited`. An unacknowledged `STORE` is sent again after 180 s, until the
@@ -1451,7 +1463,8 @@ sealed to an account, `recipient` is the account's address, and the proof is
 that of the device that opened it (the sender accepts the proof of any checked
 device of the account). The sender recomputes the ID for the copies in its
 outbox and reports the matching message as acknowledged ("delivered") to its
-app. A host remembers a deposited copy for seven days, until it restarts; a
+app. A host remembers a deposited copy for seven days (up to 0.9.22 only until it
+restarts); a
 radio remembers the receipt ID and proof of the latest 16 messages it has
 handed to a post office, until it restarts (since 0.9.14; before, ten
 minutes). A node that does not know
@@ -1483,6 +1496,16 @@ to the previous one, which delivers over whatever route reaches the node now
 **Mail waiting.** A post office's hello carries up to 4 path IDs of recipients
 with mail waiting (`role | flags | bridge | ids...`), like the traffic
 indication map in a Wi-Fi beacon.
+
+**Hosts asking for their own mail** (source after 0.9.22, not released). After an
+internet link comes up a host waits 20 s and asks the replicas for mail to its own
+address with `MailFetch` (TCP only; at most every 10 minutes, and every 6 hours),
+skipping copies it has already read; replicas keep them until they expire. Over
+radio it sends `MailSync` when a radio link comes up after at least 10 minutes
+away (together with the announce), when its home post office changes and every 6
+hours (at most one in 10 minutes), and when a post office's hello names it (at
+most once a minute). A hint heard on the internet is answered there only.
+A linked account's mail is fetched as before.
 
 **Presence.** A host that hears a node's announce over its own radio asks the
 node's replicas for mail (at most every 10 minutes per node), as a mobile
@@ -1888,6 +1911,7 @@ client queue is full, as before.
 | 0x8e | Log | text |
 | 0x8f | Error | req (2) \| code (1) \| text |
 | 0x90 | Deposited | msg_id (u64) |
+| 0x97 | Held | msg_id (u64); host only (source after 0.9.22): not delivered yet and no other post office has it. History state 5 |
 | 0x91 | Stats | n × (key (1) \| value (i32)), at most 59 pairs |
 | 0x92 | Radio | radio config (16) |
 | 0x93 | RemoteReply | from (16) \| event frame (type + content) |

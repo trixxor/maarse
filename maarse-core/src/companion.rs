@@ -613,8 +613,11 @@ pub enum Event {
     FileStarted { req: u16, file_id: u64, chunks: u16 },
     /// 0x8e: free text for debugging.
     Log { text: Text },
-    /// 0x90: the recipient could not be reached; the message is now in its mailbox.
+    /// 0x90: the recipient could not be reached; the message now waits in a post office.
     Deposited { msg_id: u64 },
+    /// 0x97: not delivered yet and no other post office has it: this node keeps it and
+    /// goes on trying, so it must stay on (maarse-host; firmware does not send it).
+    Held { msg_id: u64 },
     /// 0x91: status as pairs of (key, value). See [`stat`].
     Stats { items: Stats },
     /// 0x92: the current radio settings.
@@ -1602,6 +1605,7 @@ impl Event {
                 ,
             Event::Log { text } => w.start(0x8e).b(text),
             Event::Deposited { msg_id } => w.start(0x90).b(&msg_id.to_le_bytes()),
+            Event::Held { msg_id } => w.start(0x97).b(&msg_id.to_le_bytes()),
             Event::Radio(c) => w.start(0x92).b(&c.to_bytes()),
             Event::RemoteReply { from, frame } => w.start(0x93).b(&from.0).b(frame),
             Event::Admins { admins } => {
@@ -1844,6 +1848,7 @@ impl Event {
             },
             0x8e => Event::Log { text: r.text()? },
             0x90 => Event::Deposited { msg_id: r.u64()? },
+            0x97 => Event::Held { msg_id: r.u64()? },
             0x93 => Event::RemoteReply { from: r.addr()?, frame: r.text()? },
             0x94 => Event::Admins { admins: r.addrs()? },
             0x95 => Event::Regions { strict: r.u8()? != 0, names: r.text()? },
@@ -2343,6 +2348,7 @@ mod tests {
         });
         roundtrip_ev(Event::Log { text: text(b"log") });
         roundtrip_ev(Event::Deposited { msg_id: 12 });
+        roundtrip_ev(Event::Held { msg_id: 13 });
         let mut items = Stats::new();
         items.push((stat::LAST_RSSI_DBM, -117)).unwrap();
         items.push((stat::UPTIME_S, 3600)).unwrap();

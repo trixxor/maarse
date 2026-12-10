@@ -165,7 +165,7 @@ fn snapshot(page: u8, sel: u8, confirm: Option<u8>, screen: &'static str) -> Vie
         heap_free: HEAP_FREE.load(Relaxed),
         crashes: CRASHES.load(Relaxed),
         screen,
-        version: env!("CARGO_PKG_VERSION"),
+        version: RELEASE_VERSION,
         ..View::default()
     };
     NODE_NAME.lock(|n| v.name = n.borrow().clone());
@@ -177,6 +177,13 @@ fn snapshot(page: u8, sel: u8, confirm: Option<u8>, screen: &'static str) -> Vie
     NEIGHBORS_SHOW.lock(|n| v.neighbours = n.borrow().clone());
     v
 }
+
+/// The release number the screen shows: `MAARSE_FW_VERSION` in a release build (as `ota::fw_version`),
+/// else the one in `version.txt` at the repository root, as for the host.
+const RELEASE_VERSION: &str = match option_env!("MAARSE_FW_VERSION") {
+    Some(v) => v,
+    None => include_str!("../../../version.txt").trim_ascii(),
+};
 
 /// A notice from the node (after a radio switch by a long hold).
 fn node_note() -> Option<&'static str> {

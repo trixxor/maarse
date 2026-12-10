@@ -89,6 +89,9 @@ impl Node {
             Event::Deposited { msg_id } => {
                 h.set_state(*msg_id, history::ST_DEPOSITED);
             }
+            Event::Held { msg_id } => {
+                h.set_state(*msg_id, history::ST_HELD);
+            }
             _ => {}
         }
     }

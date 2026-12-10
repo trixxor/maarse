@@ -91,3 +91,12 @@
 - Phone (Galaxy A71, host as fake peer b9aa7e4b..., test word list): invitation, Accept, opponent swap text, rack, preview (middle-square problem, then HEN 12 points), Send move, last-move text. Screenshots in the scratchpad: words1-7.png.
 - Not exercised on phone: blank letter picker, Swap, Pass confirm, end texts. Left on the phone: 'Tilewords: my move' messages (errored) in the b9aa chat; the seeded game file was removed.
 - Left: real word lists (separate files), i18n entries.
+
+## Tilewords word lists shipped (branch worktree-agent-a04127ffcad9adb06)
+- Data + licences: third-party/wordlists/ (words/da.txt.gz, en.txt.gz, licenses/, LICENSES.md, README.md, expand.py, letters.json). gzip -9 -n, mtime 0.
+- Host: maarse-host/src/games.rs embeds both gz (include_bytes), gunzips with miniz_oxide; `load_word_lists` uses the shipped list when `<data>/words/<lang>.txt` is missing; a user file wins; removing it brings the shipped one back. Same for maarse-server (same code). Installer/Debian script need no change.
+- Android: gradle `copyWordLists` (Sync) puts the gz in assets/words/<lang>.words (renamed so AGP does not unpack it) + assets/licenses. Games.kt loads files/words/<lang>.txt if present else the asset through JNI `Games.nativeWordListGz` -> `maarse_host::set_word_list_gz` (same gunzip as the host). No unpacking to files/ is needed.
+- Fingerprint: `games::word_list_fingerprint(lang)`; host test `host_and_app_paths_give_the_same_fingerprint`; `shipped_lists_are_the_licensed_files` checks SHA-256 and counts.
+- Licence line under the language buttons in the game picker (web client + Android); there is no general licence screen on Android.
+- Docs: docs/reference/games.md, docs/user/games.md updated.
+- First games request on the host parses ~550k words (builds both lists once).

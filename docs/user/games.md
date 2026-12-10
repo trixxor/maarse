@@ -57,9 +57,9 @@ back into your bag and draws new ones; **Pass** skips your turn (you are asked
 first). The game ends when one of you is out of tiles with an empty bag, or after
 six turns in a row without points.
 
-**You need a word list.** Word lists are installed separately: the game is only
-offered in a language that has a list on your device, and you and your friend must
-use the same list. Without a list you see a note instead of the language buttons.
+**Word lists.** Danish and English word lists come with Må:rse. You and your friend must
+use the same list; a list you add yourself replaces the built-in one for that language, so
+only do that if your friend does the same.
 
 ## Good to know
 

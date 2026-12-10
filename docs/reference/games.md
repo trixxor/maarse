@@ -89,10 +89,13 @@ fair scheme below. Moves are `row.col.LETTER` parts (`*` after the letter for a
 blank), `swap:ABC`, `pass` or `accept`; the ending move is answered by an
 automatic reveal of the seeds. Rules and wire format: `maarse-hostrules/src/games/words.rs`.
 
-**Word lists are installed separately.** No list is part of the app or the host
-(only a tiny test list, language `test`, is built in for testing). Put one word per
-line in `<language>.txt` (for example `da.txt`, `en.txt`): in the host's data folder
-under `words/`, or in the Android app's files folder under `words/`. A game can be
+**Word lists ship with the program.** Danish (Stavekontrolden, MPL 1.1, 476,877 words) and
+English (SCOWL size 60, 76,637 words) are embedded in the host (and maarse-server) and
+are in the Android app's assets; sources, licences and the regeneration recipe are in
+`third-party/wordlists/`. A list you put in `<language>.txt` (one word per line, for
+example `da.txt`) under `words/` in the host's data folder, or in the Android app's
+files folder, replaces the shipped list of that language and is read again when it
+changes. A tiny test list (language `test`) is built in for testing. A game can be
 started in each language that has a list. A fingerprint of the list travels in the
 challenge; if the two lists differ, the game cannot be played. Letters and their
 values are data in `maarse-hostrules/data/words/letters.json`.

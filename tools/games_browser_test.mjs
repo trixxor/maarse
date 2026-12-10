@@ -86,11 +86,17 @@ try {
   const wait = (p, game, want) => p.until(`gm.games.find(g => g.game === "${game}")?.status === "${want}"`, `${game} ${want}`);
   const open1 = async (p) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.ev(`gmOpen(gm.games[0])`); };
 
+  const challenge = async (p, name, listOpen) => {
+    if (!listOpen) await p.ev(`document.querySelector(".gm-play").click()`);
+    await p.until(`document.querySelector(".gm-pick .opt")`, "the list of games");
+    await p.ev(`[...document.querySelectorAll(".gm-pick .opt")].find(o => o.querySelector("h4").textContent === ${JSON.stringify(name)}).querySelector("button").click()`);
+  };
+
   // Four in a row.
   await a.ev(`document.querySelector(".gm-play").click()`);
   await a.until(`document.querySelector(".gm-pick .opt")`, "the list of games");
   await a.shot("1-pick");
-  await a.click("Challenge");
+  await challenge(a, "Four in a row", true);
   await wait(a, "four", "offered");
   await a.shot("2-offered");
   await wait(b, "four", "invited");
@@ -154,6 +160,73 @@ try {
   await open1(b);
   await b.shot("13-game-danish");
   ok("the chat shows readable lines, in Danish too");
+  // Chess: fool's mate by tapping squares. Bo (challenged) has white.
+  await b.ev(`I18N.setLanguage("en")`);
+  await a.closeDialogs(); await b.closeDialogs();
+  await chat(a, B); await chat(b, A);
+  const tap = (p, sq) => p.until(`(() => { const x = document.querySelector('.gm-chess [data-sq="${sq}"]'); if (!x || x.disabled) return false; x.click(); return true; })()`, `square ${sq}`);
+  const send = async (p) => { await p.click("Send move"); };
+  const chessMove = async (p, from, to) => { await tap(p, from); await tap(p, to); await send(p); };
+  const turnOf = (p, game) => wait(p, game, "your_turn");
+  await challenge(a, "Chess");
+  await wait(b, "chess", "invited");
+  await a.closeDialogs(); await a.ev(`fsClose()`);
+  await b.closeDialogs(); await open1(b);
+  await b.shot("14-chess-invited");
+  await chessMove(b, "f2", "f3");
+  await b.shot("15-chess-moved");
+  await turnOf(a, "chess");
+  await a.closeDialogs(); await open1(a);
+  await a.shot("16-chess-black");
+  // Black may not move a piece that cannot move: only its own pieces light up.
+  if (await a.ev(`document.querySelectorAll('.gm-chess button:not(:disabled)').length`) !== 10) throw new Error("black should have 10 pieces to tap (8 pawns, 2 knights)");
+  await chessMove(a, "e7", "e5");
+  await turnOf(b, "chess");
+  await b.closeDialogs(); await open1(b);
+  await chessMove(b, "g2", "g4");
+  await turnOf(a, "chess");
+  await a.closeDialogs(); await open1(a);
+  await chessMove(a, "d8", "h4");
+  await wait(a, "chess", "won");
+  await wait(b, "chess", "lost");
+  if (!await b.ev(`gm.box.innerText.includes("Checkmate")`)) throw new Error("no checkmate text for the loser");
+  await b.shot("17-chess-mate");
+  ok("Chess played by tapping squares: checkmate, won and lost");
+
+  // Backgammon: a few turns, always taking the first move the board offers.
+  await a.closeDialogs(); await b.closeDialogs();
+  await chat(a, B); await chat(b, A);
+  await challenge(a, "Backgammon");
+  await wait(b, "backgammon", "invited");
+  await b.closeDialogs(); await open1(b);
+  await b.shot("18-backgammon-invited");
+  await b.click("Accept");
+  await a.closeDialogs(); await a.ev(`fsClose()`);
+  const bgTurn = async (p, last) => {
+    await turnOf(p, "backgammon");
+    await p.closeDialogs(); await open1(p);
+    await p.until(`document.querySelector(".gm-bg")`, "the board");
+    for (let guard = 0; guard < 8; guard++) {
+      const state = await p.until(`(() => { const c = document.querySelector('.gm-bg .gm-pt.can'); if (c) return "step"; return [...document.querySelectorAll("button")].some(x => x.textContent.trim() === "Send move") ? "send" : false; })()`, "a step or Send move");
+      if (state === "send") break;
+      await p.ev(`document.querySelector('.gm-bg .gm-pt.can').click()`);
+      await p.until(`document.querySelector('.gm-bg .gm-pt.to') || document.querySelector('.gm-off button.to')`, "a place to go to");
+      await p.ev(`(document.querySelector('.gm-bg .gm-pt.to') || document.querySelector('.gm-off button.to')).click()`);
+      await sleep(400);
+    }
+    if (last) await p.shot(last);
+    await send(p);
+  };
+  await bgTurn(a, "19-backgammon-turn");
+  await bgTurn(b, "20-backgammon-reply");
+  await bgTurn(a);
+  await bgTurn(b);
+  ok("Backgammon played by tapping checkers and points: four turns with both sides' dice");
+  await a.closeDialogs(); await a.ev(`fsClose()`);
+  await open1(a); await a.click("Give up"); await a.click("Give up");
+  await wait(a, "backgammon", "lost");
+  await wait(b, "backgammon", "won");
+  ok("Backgammon given up");
   for (const p of [a, b]) if (p.errors.length) throw new Error("script errors: " + p.errors.join(" | "));
 } catch (e) {
   console.log("  FAIL " + e.message);

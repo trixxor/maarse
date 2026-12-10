@@ -87,7 +87,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.kind == 'esp'
       - if: matrix.kind == 'esp'
-        run: cargo install espflash espup --locked && espup install --targets esp32s3
+        # Pinned: Xtensa Rust 1.100.0.0 fails to link the firmware (l32r relocation in __pre_init).
+        run: cargo install espflash espup --locked && espup install --targets esp32s3 --toolchain-version 1.97.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Signing key

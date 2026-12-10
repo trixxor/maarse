@@ -55,7 +55,7 @@ case "$BOARD" in
     if ! rustup toolchain list | grep -q '^esp'; then
       echo "Installing Espressif's Rust toolchain (espup) — takes a few minutes the first time."
       command -v espup >/dev/null 2>&1 || cargo install espup --locked
-      espup install --targets esp32s3
+      espup install --targets esp32s3 --toolchain-version 1.97.0.0
     fi
     # espup writes environment variables (Xtensa linker) to ~/export-esp.sh
     [ -f "$HOME/export-esp.sh" ] && . "$HOME/export-esp.sh"

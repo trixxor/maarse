@@ -56,7 +56,7 @@ if ($Board -in @("wismesh-tag", "xiao-nrf52840")) {
 if (-not ((rustup toolchain list) -match '^esp')) {
     Write-Host "Installing Espressif's Rust toolchain (espup) - takes a few minutes the first time."
     if (-not (Get-Command espup -ErrorAction SilentlyContinue)) { cargo install espup --locked }
-    espup install --targets esp32s3
+    espup install --targets esp32s3 --toolchain-version 1.97.0.0
 }
 $exp = Join-Path $HOME "export-esp.ps1"
 if (Test-Path $exp) { . $exp }

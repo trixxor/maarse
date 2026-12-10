@@ -885,6 +885,32 @@
   .dlg .foot { display: flex; justify-content: flex-end; }
 
   #pwa-update { }
+  #gm-strip { display: grid; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); max-height: 132px; overflow-y: auto; flex: none; }
+  #gm-strip[hidden] { display: none; }
+  .gm-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px 4px 10px; background: var(--raised); }
+  .gm-row.mine { border-color: var(--accent); background: var(--accent-soft); }
+  .gm-row .grow { flex: 1; min-width: 0; display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: baseline; }
+  .gm-game, .gm-pick { display: grid; gap: 10px; }
+  .gm-play { display: inline-flex; align-items: center; gap: 6px; }
+  @media (max-width: 760px) { .gm-play span { display: none; } }
+  .gm-game p, .gm-game ol { margin: 0; }
+  .gm-status { font-weight: 700; font-size: 17px; }
+  .gm-status.mine { color: var(--accent); }
+  .gm-four { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; max-width: 420px; justify-self: center; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+  .gm-four button { display: grid; gap: 4px; padding: 2px; border: 0; background: none; border-radius: 8px; min-width: 0; }
+  .gm-four button:disabled { opacity: 1; cursor: default; }
+  .gm-four button:not(:disabled):hover { background: var(--accent-soft); }
+  .gm-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--line); background: var(--raised); box-sizing: border-box; }
+  .gm-cell.m { background: var(--accent); border-color: var(--accent); }
+  .gm-cell.t { background: var(--signal); border-color: var(--signal); }
+  .gm-cell.last { box-shadow: 0 0 0 2px var(--ink); }
+  .gm-cell.win { box-shadow: 0 0 0 4px var(--ink); }
+  .gm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  .gm-legend .gm-cell { width: 14px; flex: none; }
+  .gm-score { font-size: 22px; font-weight: 700; text-align: center; }
+  .gm-rounds { padding-left: 22px; }
+  .gm-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .gm-choices button { min-height: 56px; font-size: 16px; font-weight: 600; }
   #update-box { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
   #update-box .card { background: var(--raised); color: var(--ink); border-radius: 12px; padding: 16px; max-width: 640px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; gap: 10px; }
   #update-box pre { margin: 0; overflow: auto; white-space: pre-wrap; flex: 1; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
@@ -1333,6 +1359,7 @@ ol.words3 li { height: 1.5em; }
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/></symbol>
+  <symbol id="i-game" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="15.5" cy="15.5" r="1"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
@@ -1454,6 +1481,7 @@ ol.words3 li { height: 1.5em; }
       <div id="chat-tools"></div>
       <button id="btn-detail" class="ghost icon" title="Show or hide details (Ctrl+I)" aria-label="Show or hide details"><svg class="i"><use href="#i-panel"/></svg></button>
     </div>
+    <div id="gm-strip" hidden></div>
     <div class="messages" id="messages">
       <div class="empty" id="empty">
         <h2>Connect to your node</h2>
@@ -2429,6 +2457,7 @@ function renderChat() {
   $("chat-tools").replaceChildren();
   $("messages").classList.remove("flush");
   renderChatInner();
+  gmStrip();
   decorateHead();
 }
 function renderChatInner() {
@@ -2525,7 +2554,8 @@ function renderChatInner() {
       const l = document.createElement("a"); l.href = m.url; l.download = m.name || "file"; l.textContent = "⬇ " + (m.name || "file");
       d.appendChild(l);
     }
-    if (m.text) { const t = document.createElement("div"); linkify(m.text, t); t.setAttribute("translate", "no"); d.appendChild(t); }
+    if (kind === "dm" && isGameText(m.text)) d.append(...gmBubble(m.text, addr));
+    else if (m.text) { const t = document.createElement("div"); linkify(m.text, t); t.setAttribute("translate", "no"); d.appendChild(t); }
     if (m.progress !== undefined && m.progress < 1) {
       const p = document.createElement("div"); p.className = "progress";
       const bar = document.createElement("div"); bar.style.width = Math.round(m.progress * 100) + "%";
@@ -2575,7 +2605,7 @@ function renderChatInner() {
     if (words) d.appendChild(words);
     // Hover actions: copy the text, delete from this node's history.
     const mh = el("span", { className: "mh" });
-    if (m.text) { const cp = el("button", { type: "button", title: "Copy text" }); cp.innerHTML = '<svg class="i s"><use href="#i-copy"/></svg>'; cp.onclick = () => copyText(m.text); mh.append(cp); }
+    if (m.text) { const cp = el("button", { type: "button", title: "Copy text" }); cp.innerHTML = '<svg class="i s"><use href="#i-copy"/></svg>'; cp.onclick = () => copyText(gmShown(m.text)); mh.append(cp); }
     if (hist.on && !m.url) {
       const del = el("button", { type: "button", className: "del", title: "Delete from your node's history (not from the other person)" }); del.innerHTML = '<svg class="i s"><use href="#i-trash"/></svg>';
       del.onclick = async () => { if (await askConfirm("Delete this message here and on your other screens?")) histDeleteMsg(state.active, m); };
@@ -2662,6 +2692,7 @@ function onEvent(ev) {
       state.me = ev.addr; state.maxText = ev.maxText; state.maxFile = ev.maxFile;
       $("me").textContent = ev.addr;
       onIdentityInfo(ev); updateMe();
+      gmConnected();
       if (transport) transport.send(Cmd.getName());
       log(`Node ${short(ev.addr)} (protocol v${ev.version}, max. ${ev.maxText} bytes per message)`);
       break;
@@ -2701,8 +2732,9 @@ function onEvent(ev) {
     case "direct":
       state.contacts.set(ev.from, { heard: true });
       addMessage("dm:" + ev.from, { from: ev.from, text: ev.text, hops: ev.hops, time: now() });
-      if (mentionsMe(ev.text, state.myName)) notifyMention("dm:" + ev.from, label(ev.from), ev.text);
-      else { playIncoming("dm", "dm:" + ev.from); pwaIncoming("dm:" + ev.from, label(ev.from), ev.text); }
+      gmReceive(ev.from, ev.text, false, 0);
+      if (mentionsMe(ev.text, state.myName)) notifyMention("dm:" + ev.from, label(ev.from), gmShown(ev.text));
+      else { playIncoming("dm", "dm:" + ev.from); pwaIncoming("dm:" + ev.from, label(ev.from), isGameText(ev.text) ? t(gmShown(ev.text)) : ev.text); }
       break;
     case "alert": alertOn(ev); break;
     case "channel":
@@ -3940,6 +3972,7 @@ async function connect(kind, quiet = false, port = null) {
   // (try: on the very first connect `hist` may not be declared yet; it
   // starts switched off then anyway.)
   try { hist.on = false; hist.loading = false; hist.busy = false; } catch {}
+  if (typeof gm !== "undefined" && gm) { gm.ready = false; gm.games = []; gm.waiting = []; }
   try {
     if (kind === "ws") {
       transport = new WsTransport(onBytes, onClose); await transport.ready;
@@ -9366,6 +9399,11 @@ function renderChatTools() {
       c.onclick = () => callStart(addr);
       box.append(c);
     }
+    // An icon on a phone, so the contact's name keeps its room.
+    const play = el("button", { type: "button", className: "gm-play", title: "Play a small game with them", ariaLabel: "Play a game", onclick: () => gmPick(addr) });
+    play.innerHTML = '<svg class="i"><use href="#i-game"/></svg>';
+    play.append(el("span", { textContent: "Play a game" }));
+    box.append(play);
   } else if (privateChannels[addr]) {
     const b = el("button", { textContent: "Del invitation" });
     b.onclick = () => setView("invite");
@@ -12159,6 +12197,7 @@ function histOnEvent(ev) {
       return true;
     }
     case "historyItem":
+      if (ev.kind === 1) gmReceive(ev.conv, dec.decode(ev.content), ev.outgoing, ev.ts);
       if (ev.live) {
         // Sent from another screen following the same host.
         if (ev.kind !== 2 && !state.contacts.has(ev.conv)) state.contacts.set(ev.conv, { heard: false });
@@ -12198,6 +12237,188 @@ function histKeepScroll(box) {
 }
 $("messages").addEventListener("scroll", () => { if (state.view === "chat" && $("messages").scrollTop < 40) histLoadOlder(); });
 // ---------- </history> ----------
+
+// ---------- <games> small turn-based games between two contacts ----------
+// The rules and the protocol are in Rust (maarse-hostrules/src/games), reached
+// through the host (POST /api/games), which also keeps the games. This page
+// draws them and sends their messages. The Android app does the same (GamesUi.kt).
+var gm = { games: [], catalog: [], ready: false, waiting: [], chain: Promise.resolve(), open: null, box: null, error: "" };
+function isGameText(text) { return / \[mg1:[A-Za-z0-9_-]{8,}\]$/.test(text || ""); }
+// What people read: the line without the game's bytes.
+function gmShown(text) { return isGameText(text) ? text.replace(/ \[mg1:[A-Za-z0-9_-]+\]$/, "").replace(" (Needs Games in Må:rse.)", "") : text; }
+
+// One request at a time, in the order the messages came.
+function gmCall(req) {
+  const run = gm.chain.then(async () => {
+    const me = state.me;
+    let j;
+    try { j = await snApi("POST", "/api/games", { ...req, me, now: Math.floor(Date.now() / 1000) }); }
+    catch (e) { gm.error = "Games need Må:rse running on this computer or on the one you are connected to."; throw e; }
+    if (me !== state.me) return j;
+    const before = JSON.stringify(gm.games);
+    if (j.games) { gm.games = j.games; gm.catalog = j.catalog; }
+    gm.error = j.ok ? "" : j.error;
+    for (const m of j.send || []) await gmSend(m.peer, m.text);
+    gmRedraw(before !== JSON.stringify(gm.games));
+    return j;
+  });
+  gm.chain = run.catch(e => { log("Games: " + e.message); });
+  return run;
+}
+function gmReceive(peer, text, outgoing, ts) {
+  if (!isGameText(text)) return;
+  const req = { op: "receive", peer, text, outgoing, ts: ts || 0 };
+  if (gm.ready) gmCall(req).catch(() => {}); else gm.waiting.push(req);
+}
+// The node has told us its address: read its games, then what came before that.
+function gmConnected() {
+  const waiting = gm.waiting;
+  gm.waiting = []; gm.ready = true;
+  gmCall({ op: "list" }).catch(() => {});
+  for (const r of waiting) gmCall(r).catch(() => {});
+}
+async function gmSend(peer, text) {
+  if (!transport) return;
+  const key = "dm:" + peer, req = state.nextReq++ & 0xffff;
+  const m = { mine: true, text, time: now(), status: "sending…", kind: "dm" };
+  if (!state.contacts.has(peer)) state.contacts.set(peer, { heard: false });
+  state.pending.set(req, m); conv(key).push(m); renderSide();
+  await transport.send(Cmd.sendDirect(req, peer, text));
+}
+
+function gmStatus(g) {
+  const who = label(g.peer);
+  switch (g.status) {
+    case "invited": return t("{0} asks you to play", who);
+    case "your_turn": return t("Your turn");
+    case "offered": case "waiting": return t("Waiting for {0}", who);
+    case "won": return g.gave_up ? t("You won: {0} gave up", who) : t("You won");
+    case "lost": return g.gave_up ? t("You gave up") : t("You lost");
+    case "draw": return t("A draw");
+    case "declined": return t("{0} said no", who);
+    case "refused": return t("You said no");
+    case "cancelled": return t("The game was taken back");
+    default: return t("Played on your other screen");
+  }
+}
+const gmMine = g => g.your_turn || g.status === "invited";
+
+// The games with this contact, above the messages.
+function gmStrip() {
+  const box = $("gm-strip");
+  const [kind, addr] = (state.active || ":").split(":");
+  const games = state.view === "chat" && kind === "dm" ? gm.games.filter(g => g.peer === addr) : [];
+  box.hidden = !games.length; box.replaceChildren();
+  // Running games first, then the finished ones.
+  for (const g of [...games.filter(g => !g.finished), ...games.filter(g => g.finished)]) {
+    const row = el("div", { className: "gm-row" + (gmMine(g) ? " mine" : "") },
+      el("div", { className: "grow" }, el("b", { textContent: g.name }), el("span", { className: "muted", textContent: gmStatus(g), translate: false })),
+      el("button", { type: "button", className: gmMine(g) ? "primary" : "", textContent: "Open", onclick: () => gmOpen(g) }));
+    if (g.finished) row.append(el("button", { type: "button", title: "Remove from the list", ariaLabel: "Remove from the list", textContent: "×", onclick: () => gmCall({ op: "remove", peer: g.peer, id: g.id }).catch(() => {}) }));
+    box.append(row);
+  }
+}
+function gmRedraw(changed) {
+  // The whole chat: its game messages get their "Open game" button too. Not
+  // for a repeat read from the history, which would only move the reader.
+  if (changed && state.view === "chat") renderChat();
+  if (gm.box && gm.box.isConnected) gmDraw();
+}
+
+function gmOpen(g) {
+  gm.open = { peer: g.peer, id: g.id }; gm.error = "";
+  gm.box = el("div", { className: "gm-game" });
+  gm.close = editDialog(g.name, gm.box);
+  gmDraw();
+}
+
+const GM_RPS = [["r", "Rock"], ["p", "Paper"], ["s", "Scissors"]];
+const gmRpsName = c => (GM_RPS.find(x => x[0] === c) || ["", ""])[1];
+function gmChoices(onPick) {
+  return el("div", { className: "gm-choices" }, ...GM_RPS.map(([c, n]) => el("button", { type: "button", textContent: n, onclick: () => onPick(c) })));
+}
+
+// One board per game: (game, its board, may the person move, move).
+const GM_BOARDS = {
+  four(g, b, can, move) {
+    const grid = el("div", { className: "gm-four" });
+    for (let c = 0; c < 7; c++) {
+      const col = el("button", { type: "button", ariaLabel: t("Column {0}", c + 1), disabled: !can || !b.open.includes(c), onclick: () => move(String(c)) });
+      for (let r = 0; r < 6; r++) {
+        const i = r * 7 + c, v = b.cells[i];
+        col.append(el("span", { className: "gm-cell" + (v === "m" ? " m" : v === "t" ? " t" : "") + (b.line?.includes(i) ? " win" : "") + (b.last === i ? " last" : "") }));
+      }
+      grid.append(col);
+    }
+    return [el("div", { className: "gm-legend" }, el("span", { className: "gm-cell m" }), el("span", { textContent: "You" }), el("span", { className: "gm-cell t" }), el("span", { textContent: label(g.peer), translate: false })), grid];
+  },
+  rps(g, b, can, move) {
+    const who = label(g.peer);
+    const out = [el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", b.mine, b.theirs, who), translate: false })];
+    if (b.rounds.length) out.push(el("ol", { className: "gm-rounds" }, ...b.rounds.map(r => el("li", { textContent: t("You: {0}, {1}: {2}", t(gmRpsName(r.mine)), who, t(gmRpsName(r.theirs))) + " · " + (r.won > 0 ? t("your round") : r.won < 0 ? t("their round") : t("a draw")), translate: false }))));
+    if (b.chosen && !g.finished) out.push(el("p", { textContent: t("Your choice: {0}", t(gmRpsName(b.chosen))), translate: false }));
+    if (can) out.push(el("p", { textContent: "Choose. The other side cannot see it before choosing too." }), gmChoices(move));
+    return out;
+  },
+};
+
+function gmDraw() {
+  const g = gm.open && gm.games.find(x => x.peer === gm.open.peer && x.id === gm.open.id);
+  if (!g) { gm.close?.(); gm.box = null; return; }
+  const act = (op, choice) => gmCall({ op, peer: g.peer, id: g.id, choice }).catch(() => gmDraw());
+  const can = gmMine(g);
+  const kids = [
+    el("p", { className: "muted", textContent: g.rules }),
+    el("p", { className: "gm-status" + (can ? " mine" : ""), textContent: gmStatus(g), translate: false }),
+    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
+  ];
+  if (g.status === "invited" && g.game === "four") kids.push(el("p", { textContent: "Tap a column to accept and make the first move." }));
+  if (g.warning) kids.push(el("p", { className: "warn", textContent: g.warning }));
+  if (gm.error) kids.push(el("p", { className: "warn", textContent: gm.error }));
+  const row = el("div", { className: "row" });
+  const btn = (text, fn, cls) => row.append(el("button", { type: "button", className: cls || "", textContent: text, onclick: fn }));
+  if (g.status === "invited") btn("No thanks", () => act("decline"));
+  else if (g.status === "offered") btn("Take it back", () => act("resign"));
+  else if (!g.finished) btn("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); });
+  if (g.send_again && g.status !== "elsewhere") btn("Send again", () => act("again"));
+  if (g.finished) {
+    btn("Play again", () => { gm.close(); gmPick(g.peer, g.game); }, "primary");
+    btn("Remove from the list", () => act("remove"));
+  }
+  kids.push(row);
+  if (g.send_again && !g.finished) kids.push(el("p", { className: "hint", textContent: "No answer for a long time? Send again, in case the message was lost." }));
+  gm.box.replaceChildren(...kids);
+}
+
+// Choose a game for this contact; `only` shows one of them (play again).
+async function gmPick(peer, only) {
+  try { await gmCall({ op: "list" }); } catch {}
+  const box = el("div", { className: "gm-pick" });
+  const close = editDialog(t("Play with {0}", label(peer)), box);
+  const start = async (kind, choice) => {
+    const j = await gmCall({ op: "challenge", peer, game: kind.game, choice }).catch(() => null);
+    if (!j?.ok) { box.append(el("p", { className: "warn", textContent: j?.error || gm.error })); return; }
+    close();
+    const g = j.games.find(x => x.peer === peer && x.game === kind.game);
+    if (g) gmOpen(g);
+  };
+  if (!gm.catalog.length) { box.append(el("p", { textContent: gm.error })); return; }
+  for (const kind of gm.catalog.filter(k => !only || k.game === only)) {
+    const card = el("div", { className: "opt" }, el("h4", { textContent: kind.name }), el("div", { className: "muted", textContent: kind.rules }));
+    if (kind.first_choice) card.append(el("div", { textContent: "Choose your first one. It stays hidden until they have chosen." }), gmChoices(c => start(kind, c)));
+    else card.append(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Challenge", onclick: () => start(kind) })));
+    box.append(card);
+  }
+}
+
+// In the chat, a game message is its readable line and a way into the game.
+function gmBubble(text, peer) {
+  const line = el("div", { textContent: gmShown(text) });
+  const mine = gm.games.filter(g => g.peer === peer && gmShown(text).includes(g.name));
+  const g = mine.find(x => !x.finished) || mine[0];
+  return g ? [line, el("button", { type: "button", className: "sm", textContent: "Open game", onclick: () => gmOpen(g) })] : [line];
+}
+// ---------- </games> ----------
 
 // ---------- <pwa> installable app, offline cache, notifications and unread counter ----------
 // Everything here is progressive: opened as a file (file://) no service worker is used, and
@@ -12389,7 +12610,7 @@ function lastLine(key) {
   const list = state.convs.get(key);
   const m = list && list[list.length - 1];
   if (!m) return "";
-  const what = m.voice ? "Voice message" : m.url ? (m.mime?.startsWith("image/") ? "Picture" : "File") : (m.text || "");
+  const what = m.voice ? "Voice message" : m.url ? (m.mime?.startsWith("image/") ? "Picture" : "File") : (gmShown(m.text) || "");
   return (m.mine ? "You: " : key.startsWith("ch:") && m.from ? label(m.from) + ": " : "") + what;
 }
 function updateUnreadBadge() {

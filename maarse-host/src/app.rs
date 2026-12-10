@@ -22,6 +22,8 @@ mod dht;
 mod guard;
 mod extra_links;
 mod filebox;
+mod games;
+pub use games::call as games_call;
 mod aprs;
 mod satellite;
 mod clients;

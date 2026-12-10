@@ -10,6 +10,7 @@
 | Traffic log: debug events, snapshot and journal of every host | [traffic-log.md](traffic-log.md) | `maarse-host/src/debug.rs`, `maarse-host/src/node/traffic.rs` |
 | Companion commands, events, error codes and stats keys | [spec section 9](../protocol-spec.md#9-companion-protocol) | `maarse-core/src/companion.rs` |
 | Sensor catalog and kinds | [sensors.md](../sensors.md) and `sensors/catalog.json` | `sensors/` |
+| Games between contacts: message format, what cheating is stopped, dice and hidden letters (not released) | [games.md](games.md) | `maarse-hostrules/src/games/` |
 | Translations | [i18n.md](../i18n.md) | `i18n/` |
 | Component list and dependencies | [component-map.md](../architecture/component-map.md) | the `Cargo.toml` files |
 | Test and simulator scenarios | [GUIDE.md, Simulator](../GUIDE.md#simulator) | `maarse-sim`, `tools/sim-experiments` |

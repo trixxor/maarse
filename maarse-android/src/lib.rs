@@ -69,6 +69,27 @@ pub extern "system" fn Java_dk_maarse_app_Voice_decode<'a>(
     arr.into_raw()
 }
 
+/// `Games.nativeCall(String store, String request)`: one request against the
+/// app's saved games (`maarse_hostrules::games`). Returns the response and,
+/// if the games changed, the new store on a second line.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeCall<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    store: JString<'a>,
+    request: JString<'a>,
+) -> jni::sys::jstring {
+    let Ok(store) = env.get_string(&store).map(String::from) else { return std::ptr::null_mut() };
+    let Ok(request) = env.get_string(&request).map(String::from) else { return std::ptr::null_mut() };
+    let (save, mut out) = maarse_host::games_call(&store, &request);
+    // Both are compact JSON, so neither holds a line break.
+    if let Some(s) = save {
+        out.push('\n');
+        out.push_str(&s);
+    }
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 #[cfg(target_os = "android")]
 mod log {
     use std::ffi::CString;

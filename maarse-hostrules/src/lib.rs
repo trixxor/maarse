@@ -12,11 +12,13 @@
 //! - [`guard`]: backbone port limits, token buckets and ban decisions.
 //! - [`pages`]: page paths, picture copies, dithering and the burst window.
 //! - [`pagelock`]: `@allow`/`@locked` lock lines, boards and picture previews (text only).
+//! - [`games`]: turn-based games between two contacts (rules and protocol).
 //! - [`rules`]: post office and backbone timings as an editable [`rules::Rules`] profile.
 
 pub mod aprs;
 pub mod calls;
 pub mod filebox;
+pub mod games;
 pub mod guard;
 pub mod history;
 pub mod pagelock;

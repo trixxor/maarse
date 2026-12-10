@@ -65,7 +65,8 @@ object Notify {
      * Everything that comes from MeshCore (conversation ids start with "mc:") uses the separate
      * "meshcore" tone, so the person can hear which network called.
      */
-    fun message(ctx: Context, conv: String, title: String, text: String, kind: String = "dm") {
+    fun message(ctx: Context, conv: String, title: String, message: String, kind: String = "dm") {
+        val text = GameText.display(message)
         if (!allowed(ctx)) return
         val meshcore = conv.startsWith("mc:")
         val tone = if (meshcore) "meshcore" else kind

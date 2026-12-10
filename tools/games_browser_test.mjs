@@ -1,0 +1,167 @@
+// Two web clients in a real browser (headless Edge/Chrome, phone-sized), each on
+// its own maarse-host, play both games by pressing the buttons a person would.
+//
+//   cargo build -p maarse-host
+//   node tools/games_browser_test.mjs target/debug/maarse-host[.exe] [folder for screenshots]
+//
+// Requires Node 22+ (WebSocket). Uses ports 857x/4570/9397 on 127.0.0.1.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const host = process.argv[2], shots = process.argv[3];
+if (!host) { console.error("Usage: node tools/games_browser_test.mjs <path to maarse-host> [screenshot folder]"); process.exit(2); }
+const browser = [process.env.BROWSER, "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/usr/bin/microsoft-edge"].filter(Boolean).find((b) => existsSync(b));
+if (!browser) { console.log("SKIPPED: no Edge/Chrome/Chromium found (set BROWSER=<path>)"); process.exit(0); }
+if (shots) mkdirSync(shots, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tmp = mkdtempSync(join(tmpdir(), "maarse-games-ui-"));
+const procs = [];
+let failed = false;
+const ok = (m) => console.log("  OK  " + m);
+const start = (name, args) => { const p = spawn(host, ["--no-browser", "--no-observe", "--data", join(tmp, name), ...args], { stdio: "ignore" }); procs.push(p); return p; };
+
+async function open(port) {
+  const made = await (await fetch(`http://127.0.0.1:9397/json/new?about:blank`, { method: "PUT" })).json();
+  const ws = new WebSocket(made.webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  let id = 0;
+  const waiting = new Map(), errors = [];
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+    if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  };
+  const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; waiting.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  const ev = async (expr) => (await cdp("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  const until = async (expr, what, secs = 20) => {
+    for (let i = 0; i < secs * 5; i++) { const v = await ev(expr); if (v) return v; await sleep(200); }
+    throw new Error(`port ${port}: waited in vain for ${what}: ` + await ev("document.querySelector('.dlg')?.innerText || document.body.innerText.slice(0, 600)"));
+  };
+  await cdp("Runtime.enable");
+  await cdp("Page.enable");
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  const load = async () => {
+    await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/` });
+    await sleep(1200);
+    await until("transport && state.me && gm.ready", "the connection");
+  };
+  const shot = async (name) => {
+    if (!shots) return;
+    await sleep(300);
+    const r = await cdp("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(shots, name + ".png"), Buffer.from(r.result.data, "base64"));
+  };
+  // Presses the newest visible button with exactly this text, once it is there.
+  const click = async (text) => until(`(() => { const b = [...document.querySelectorAll("button")].filter(b => b.textContent.trim() === ${JSON.stringify(text)} && b.getClientRects().length && !b.disabled).pop(); b?.click(); return !!b; })()`, `the button "${text}"`);
+  const closeDialogs = () => ev(`document.querySelectorAll(".scrim:not([hidden])").forEach(s => { if (s.querySelector(".dlg")) s.remove(); })`);
+  return { ev, until, load, shot, click, closeDialogs, errors };
+}
+
+try {
+  start("a", ["--http", "127.0.0.1:8571", "--listen", "127.0.0.1:4570"]);
+  await sleep(800);
+  start("b", ["--http", "127.0.0.1:8572", "--listen", "off", "--peer", "127.0.0.1:4570"]);
+  await sleep(1500);
+  procs.push(spawn(browser, ["--headless=new", "--remote-debugging-port=9397", `--user-data-dir=${join(tmp, "browser")}`, "--no-first-run", "about:blank"], { stdio: "ignore" }));
+  for (let i = 0; i < 40; i++) { await sleep(300); try { await fetch("http://127.0.0.1:9397/json"); break; } catch {} }
+
+  const a = await open(8571), b = await open(8572);
+  await a.load(); await b.load();
+  const A = await a.ev("state.me"), B = await b.ev("state.me");
+  for (const [p, other, name] of [[a, B, "Bo"], [b, A, "Anna"]]) {
+    await p.ev(`I18N.setLanguage("en"); transport.send(Cmd.setName(${JSON.stringify(name === "Bo" ? "Anna" : "Bo")})); transport.send(Cmd.announce())`);
+  }
+  await sleep(1500);
+  const chat = async (p, peer) => {
+    await p.ev(`fsClose()`);
+    await p.closeDialogs();
+    await p.ev(`(() => { if (!state.contacts.has("${peer}")) state.contacts.set("${peer}", { heard: true }); state.active = "dm:${peer}"; state.unread.delete(state.active); markTab("chats"); setView("chat"); mobileSide(false); renderSide(); renderChat(); })()`);
+  };
+  await chat(a, B); await chat(b, A);
+  const status = (p, game) => p.ev(`gm.games.find(g => g.game === "${game}")?.status`);
+  const wait = (p, game, want) => p.until(`gm.games.find(g => g.game === "${game}")?.status === "${want}"`, `${game} ${want}`);
+  const open1 = async (p) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.ev(`gmOpen(gm.games[0])`); };
+
+  // Four in a row.
+  await a.ev(`document.querySelector(".gm-play").click()`);
+  await a.until(`document.querySelector(".gm-pick .opt")`, "the list of games");
+  await a.shot("1-pick");
+  await a.click("Challenge");
+  await wait(a, "four", "offered");
+  await a.shot("2-offered");
+  await wait(b, "four", "invited");
+  await b.shot("3-invitation-in-chat");
+  await open1(b);
+  await b.shot("4-invited");
+  const column = async (p, c) => {
+    await p.until(`(() => { const x = document.querySelectorAll(".gm-four button")[${c}]; return x && !x.disabled; })()`, "my turn");
+    await p.ev(`document.querySelectorAll(".gm-four button")[${c}].click()`);
+  };
+  await column(b, 3);
+  await wait(a, "four", "your_turn");
+  await a.closeDialogs(); await open1(a);
+  await column(a, 4);
+  for (const [x, y] of [[3, 4], [3, 4]]) { await column(b, x); await column(a, y); }
+  await wait(b, "four", "your_turn");
+  await b.shot("5-your-turn");
+  await column(b, 3);
+  await wait(b, "four", "won");
+  await wait(a, "four", "lost");
+  await b.shot("6-won");
+  await a.shot("7-lost");
+  ok("Four in a row played with the buttons: won and lost");
+
+  // The games survive a reload of the page.
+  await a.load();
+  if (await status(a, "four") !== "lost") throw new Error("the game was gone after a reload");
+  ok("the games are still there after a reload");
+
+  // Rock, paper, scissors.
+  await chat(a, B); await chat(b, A);
+  await a.ev(`document.querySelector(".gm-play").click()`);
+  await a.click("Rock");
+  await wait(b, "rps", "invited");
+  await open1(b);
+  await b.shot("8-rps-invited");
+  for (let round = 0; round < 3; round++) {
+    await wait(b, "rps", round === 0 ? "invited" : "your_turn");
+    await b.click("Paper");
+    if (round < 2) {
+      await wait(a, "rps", "your_turn");
+      await a.closeDialogs(); await open1(a);
+      if (round === 1) await a.shot("9-rps-challenger-turn");
+      await a.click("Rock");
+    }
+    if (round === 0) { await wait(b, "rps", "your_turn"); await b.shot("10-rps-round-2"); }
+  }
+  await wait(b, "rps", "won");
+  await wait(a, "rps", "lost");
+  await b.shot("11-rps-won");
+  ok("Rock, paper, scissors played with the buttons, best of five");
+
+  // The chat shows the readable lines only, and Danish works.
+  await a.closeDialogs(); await b.closeDialogs();
+  await b.ev(`I18N.setLanguage("da")`);
+  await chat(b, A);
+  await sleep(800);
+  if (await b.ev(`document.getElementById("messages").innerText.includes("[mg1:")`)) throw new Error("the game's bytes are shown in the chat");
+  if (!await b.ev(`document.getElementById("messages").innerText.includes("mit træk")`)) throw new Error("the game lines are not in Danish");
+  await b.shot("12-chat-danish");
+  await open1(b);
+  await b.shot("13-game-danish");
+  ok("the chat shows readable lines, in Danish too");
+  for (const p of [a, b]) if (p.errors.length) throw new Error("script errors: " + p.errors.join(" | "));
+} catch (e) {
+  console.log("  FAIL " + e.message);
+  failed = true;
+} finally {
+  for (const p of procs) p.kill();
+  await sleep(800);
+  try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+}
+console.log(failed ? "FAILED" : "all passed");
+process.exit(failed ? 1 : 0);

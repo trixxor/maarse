@@ -27,7 +27,7 @@ object CarInbox {
         val lines = messages.takeLast(MESSAGES).asReversed().map { m ->
             val read = m.mine || left <= 0
             if (!read) left--
-            Line(if (m.mine) SELF else m.from, if (m.mine) "" else spokenName(name(m.from)), m.mine, m.text, m.ts, read)
+            Line(if (m.mine) SELF else m.from, if (m.mine) "" else spokenName(name(m.from)), m.mine, GameText.display(m.text), m.ts, read)
         }.asReversed()
         return Conversation(conv, spokenName(title), conv.startsWith("ch:"), unread, lines)
     }

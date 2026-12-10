@@ -901,6 +901,15 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
             }
         }
         // Sensor nodes: history, designer help (src/sensors.rs).
+        // Games between contacts (games.rs).
+        ("POST", "/api/games") => {
+            let body = match request_body(&mut stream, &mut req, head_end, 4 * 1024, HTTP_TIMEOUT) {
+                Ok(body) => body,
+                Err(error) => return reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", error),
+            };
+            let (status, json) = crate::games::api(data_dir, body);
+            reply(&mut stream, status, "application/json; charset=utf-8", &json)
+        }
         (_, p) if p.starts_with("/api/sensors") => {
             let body: Vec<u8> = if matches!(method, "POST" | "PUT") {
                 match request_body(&mut stream, &mut req, head_end, 256 * 1024, HTTP_TIMEOUT) {

@@ -2189,6 +2189,10 @@ The sender polls, sends the missing fragments of the wanted block back to back,
 waits 2 ms and polls again. The target writes a complete block to flash before it answers.
 Status with block = block count means everything has arrived.
 
+Output power: `dbm` in `FastOtaStart` and `FastOtaSend` is -9 to 22, or -128
+for "the radio's own configured LoRa tx power" (the host's default). On a board
+with an amplifier (Heltec V4) the number is the level into the amplifier.
+
 Sequence: `FastOtaStart` to the target (it checks the manifest, erases the
 staging area, answers `FAST_READY` and switches radio 0.3 s later, 8 s after a
 remote command), then `FastOtaSend` to the sender. Both return to LoRa after

@@ -25,6 +25,15 @@ pub const MAX_BLOCK: usize = 128 * FRAGMENT;
 
 /// Centre of the 869.4-869.65 MHz band (10 % duty cycle, 500 mW e.r.p.).
 pub const FREQ_HZ: u32 = 869_525_000;
+/// `dbm` in `FastOtaStart` and `FastOtaSend`: send at the radio's own
+/// configured LoRa power. On a board with an amplifier that setting is the
+/// level into the amplifier, so a fixed number would not be right for it.
+pub const DBM_OWN: i8 = i8::MIN;
+
+/// The output power of a session, given what the command asked for.
+pub fn session_dbm(asked: i8, own: i8) -> i8 {
+    if asked == DBM_OWN { own } else { asked }
+}
 /// The duty cycle limit of that band.
 pub const BAND_PERMILLE: u32 = 100;
 
@@ -439,6 +448,14 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_power_is_the_radios_own_unless_asked() {
+        assert_eq!(session_dbm(DBM_OWN, 10), 10);
+        assert_eq!(session_dbm(DBM_OWN, 22), 22);
+        assert_eq!(session_dbm(-9, 22), -9);
+        assert_eq!(session_dbm(14, 10), 14);
+    }
 
     /// Runs a whole transfer, losing every frame that `lose` picks.
     fn transfer(blocks: &[&[u8]], mut lose: impl FnMut(u32) -> bool) -> u32 {

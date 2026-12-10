@@ -595,7 +595,7 @@ The **Firmware** page (web client and Android app, same steps and wording) shows
 
 **A repeater** (for example up a mast). Have your own radio connected by USB or Bluetooth to your computer or phone (the phone as node, or your home computer). You must be one of the repeater's administrators.
 
-1. Choose the repeater. The list says how well each one is heard.
+1. Choose the repeater. The list holds the repeaters heard before and those that answer a scan when the screen opens, and says how well each one is heard.
 2. The app checks your radio, asks the repeater for its version and kind, and fetches the latest release. It then says "Already up to date", "New version available", or what is wrong and the one thing to do.
 3. Stand within about 20 metres and press **Start update**. It takes a few minutes and the repeater is offline meanwhile.
 4. A progress bar shows the time left. **Stop** is there while the firmware is being sent.
@@ -605,7 +605,7 @@ The **Firmware** page (web client and Android app, same steps and wording) shows
 
 **Advanced**, collapsed at the bottom, holds your own build files, the latest release found, the versions of your radios and the host's last message. In the web client it also holds the direct update with files.
 
-Measured so far (10 Dec 2026, bench, radios side by side, 2 dBm, 100 kbps, the default): about 2.5 minutes to a Heltec V4 (estimate from 137 s on the air) and 74 s to a XIAO nRF52840 including the restart. About 20 metres between two rooms at 2 to 8 dBm was weak: many resends, or very slow. The 10 % duty-cycle limit allows about 2 Heltec updates an hour. **Not yet tried:** a whole update over the mesh as administrator (the way this screen does it; only the start command has been), a Bluetooth sender, XIAO ESP32-S3 and WisMesh Tag as target, and the guided screens against real radios. A radio reached through a Wi-Fi modem link cannot be the sender.
+Measured through these screens (web client, 10 Dec 2026, the repeater reached only over radio, 100 kbps, the default, each radio at its own configured power): a Heltec V4 on the same desk took 143 s of sending and 5 minutes from **Start update** to "The repeater is updated"; a XIAO nRF52840 20 metres away in another room took about 55 s of sending and under 3 minutes. Most of the rest is the restart and reaching the repeater again. The 10 % duty-cycle limit is shared with ordinary traffic and allows about 2 Heltec updates an hour from one radio, fewer if the radio relays a lot. A repeater set to a very low transmit power is reached over LoRa but not by the fast update. **Not yet tried:** the Android screens against real radios, a Bluetooth sender, XIAO ESP32-S3 and WisMesh Tag as target. A radio reached through a Wi-Fi modem link cannot be the sender.
 
 ## Bluetooth code (2026-11-27)
 

@@ -290,15 +290,17 @@ private fun timeLeft(f: Firmware.Flow, sent: Long, total: Long): String {
 private fun WhichRepeater(f: Firmware.Flow) {
     val nodes by Node.nodes.collectAsState()
     val neighbors by Node.neighbors.collectAsState()
-    fun snr(addr: String) = neighbors.firstOrNull { addr.startsWith(it.prefix) }?.snr
+    val hits by Firmware.hits.collectAsState()
+    fun snr(addr: String) = hits[addr] ?: neighbors.firstOrNull { addr.startsWith(it.prefix) }?.snr
     Title("Which repeater?")
-    val repeaters = nodes.values.filter { kindOf(it) == NodeKind.REPEATER }
-        .sortedWith(compareByDescending<dk.maarse.app.NodeEntry> { snr(it.addr) ?: -1000 }.thenBy { Node.label(it.addr).lowercase() })
+    val known = nodes.values.filter { kindOf(it) == NodeKind.REPEATER }.map { it.addr }
+    val repeaters = (known + hits.keys).distinct().filter { a -> nodes[a]?.let { kindOf(it) != NodeKind.PERSON } ?: true }
+        .sortedWith(compareByDescending<String> { snr(it) ?: -1000 }.thenBy { Node.label(it).lowercase() })
     if (repeaters.isEmpty()) Line("No repeater has been heard yet. Move closer to the repeater and wait a minute.")
     for (r in repeaters) {
-        val s = snr(r.addr)
+        val s = snr(r)
         val heard = if (s == null) "Not heard directly. Move closer to it." else if (s >= 0) "Heard well" else if (s >= -7) "Heard fairly well" else "Heard weakly"
-        Choice(Node.label(r.addr), heard, f.node == r.addr) { Firmware.choose(node = r.addr) }
+        Choice(Node.label(r), heard, f.node == r) { Firmware.choose(node = r) }
     }
     Buttons("Continue", { Firmware.runCheck() }, enabled = f.node.isNotEmpty()) { Firmware.home() }
 }

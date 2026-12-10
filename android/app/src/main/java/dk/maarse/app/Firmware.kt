@@ -136,6 +136,14 @@ object Firmware {
     }
 
     private var question: Question? = null
+
+    /** Repeaters in radio reach that answered the scan (address -> how well we heard it). */
+    val hits = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    // A repeater that has not announced itself since the program started is found by asking who is in radio reach.
+    fun onScan(e: Ev.ScanAnswer) {
+        if (flow.value?.repeater == true && e.role in 1..3) hits.value = hits.value + (e.addr to e.snr)
+    }
     val PRODUCTS = mapOf("heltec-v4" to "Heltec V4", "xiao-nrf52840" to "XIAO nRF52840", "xiao-esp32s3" to "XIAO ESP32-S3", "wismesh-tag" to "WisMesh Tag")
     private val BOARD_NAMES = mapOf(1 to "xiao-nrf52840", 2 to "wismesh-tag", 3 to "heltec-v4", 4 to "xiao-esp32s3")
 
@@ -196,7 +204,7 @@ object Firmware {
         val list = devices(data.value)
         val trial = list.firstOrNull { it.optBoolean("trial") }
         flow.value = Flow(repeater, id = list.firstOrNull()?.optInt("id") ?: -1)
-        if (repeater) Node.send(Cmd.getNeighbors())
+        if (repeater) { hits.value = emptyMap(); Node.send(Cmd.getNeighbors()); Node.send(Cmd.scan()) }
         else if (trial != null) flow.value = flow.value?.copy(step = Step.TRIAL, id = trial.optInt("id"))
         else if (list.size <= 1) runCheck()
     }
@@ -247,8 +255,16 @@ object Firmware {
             set { it.copy(at = 1, id = sender.optInt("id")) }
             val q = Question(f.node)
             question = q
-            Node.send(Cmd.remote(Node.req(), f.node, Cmd.otaStatus()))
-            val answered = withTimeoutOrNull(30_000) { q.answer.await() }
+            // Asked again until both replies are here: a repeater that has restarted needs two questions
+            // to set up encryption again before it can answer, and a packet may be lost.
+            val answered = withTimeoutOrNull(45_000) {
+                var a: String? = null
+                while (a == null) {
+                    if (q.current == null || q.board == null) Node.send(Cmd.remote(Node.req(), f.node, Cmd.otaStatus()))
+                    a = withTimeoutOrNull(11_000) { q.answer.await() }
+                }
+                a
+            }
             question = null
             // The version without the board: a repeater too old to say what it is.
             val bad = answered ?: if (q.current != null) "board" else "no_answer"

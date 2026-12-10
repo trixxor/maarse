@@ -1,0 +1,109 @@
+== 09:44:51 run 0 rep 1 100 kbps 8 dBm image A; idle: sender (0, '') target (0, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 392 again 1
+profile 0 dbm 8: done; ready 3.5 s, window 18.0 s, blocks 0->40/40, frames 684, again 4
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:44:51	100	8	1	yes	18.0	40/40	684	4
+== 09:45:33 run 1 rep 1 200 kbps 8 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 664 again 1
+profile 1 dbm 8: done; ready 3.5 s, window 10.7 s, blocks 0->40/40, frames 681, again 1
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:45:33	200	8	1	yes	10.7	40/40	681	1
+== 09:46:07 run 2 rep 1 100 kbps 14 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 391 again 0
+profile 0 dbm 14: done; ready 3.5 s, window 17.8 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:46:07	100	14	1	yes	17.8	40/40	680	0
+== 09:46:49 run 3 rep 1 200 kbps 14 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 664 again 1
+profile 1 dbm 14: done; ready 3.6 s, window 10.6 s, blocks 0->40/40, frames 681, again 1
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:46:49	200	14	1	yes	10.6	40/40	681	1
+== 09:47:23 run 4 rep 1 100 kbps 22 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 391 again 0
+profile 0 dbm 22: done; ready 3.5 s, window 17.8 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:47:23	100	22	1	yes	17.8	40/40	680	0
+== 09:48:04 run 5 rep 1 200 kbps 22 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 31/40 frames 544 again 17
+profile 1 dbm 22: done; ready 3.5 s, window 12.7 s, blocks 0->40/40, frames 697, again 17
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:48:04	200	22	1	yes	12.7	40/40	697	17
+== 09:48:41 run 6 rep 2 200 kbps 8 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 38/40 frames 649 again 3
+profile 1 dbm 8: done; ready 3.5 s, window 10.8 s, blocks 0->40/40, frames 683, again 3
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:48:41	200	8	2	yes	10.8	40/40	683	3
+== 09:49:15 run 7 rep 2 100 kbps 8 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 392 again 1
+profile 0 dbm 8: done; ready 3.5 s, window 17.9 s, blocks 0->40/40, frames 683, again 3
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:49:15	100	8	2	yes	17.9	40/40	683	3
+== 09:49:56 run 8 rep 2 200 kbps 14 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 666 again 3
+profile 1 dbm 14: done; ready 3.5 s, window 10.7 s, blocks 0->40/40, frames 683, again 3
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:49:56	200	14	2	yes	10.7	40/40	683	3
+== 09:50:31 run 9 rep 2 100 kbps 14 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 391 again 0
+profile 0 dbm 14: done; ready 3.5 s, window 17.8 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:50:31	100	14	2	yes	17.8	40/40	680	0
+== 09:51:12 run 10 rep 2 200 kbps 22 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 663 again 0
+profile 1 dbm 22: done; ready 11.9 s, window 10.6 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:51:12	200	22	2	yes	10.6	40/40	680	0
+== 09:51:55 run 11 rep 2 100 kbps 22 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 21/40 frames 362 again 5
+profile 0 dbm 22: done; ready 3.5 s, window 18.9 s, blocks 0->40/40, frames 685, again 5
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:51:55	100	22	2	yes	18.9	40/40	685	5
+== 09:52:37 run 12 rep 3 100 kbps 8 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 396 again 5
+profile 0 dbm 8: done; ready 3.5 s, window 18.0 s, blocks 0->40/40, frames 686, again 6
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:52:37	100	8	3	yes	18.0	40/40	686	6
+== 09:53:19 run 13 rep 3 200 kbps 8 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 664 again 1
+profile 1 dbm 8: done; ready 3.5 s, window 11.6 s, blocks 0->40/40, frames 681, again 1
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:53:19	200	8	3	yes	11.6	40/40	681	1
+== 09:53:54 run 14 rep 3 100 kbps 14 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 391 again 0
+profile 0 dbm 14: done; ready 3.6 s, window 17.8 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:53:54	100	14	3	yes	17.8	40/40	680	0
+== 09:54:35 run 15 rep 3 200 kbps 14 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 665 again 2
+profile 1 dbm 14: done; ready 3.5 s, window 10.7 s, blocks 0->40/40, frames 682, again 2
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:54:35	200	14	3	yes	10.7	40/40	682	2
+== 09:55:10 run 16 rep 3 100 kbps 22 dBm image A; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 23/40 frames 391 again 0
+profile 0 dbm 22: done; ready 3.5 s, window 17.8 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:55:10	100	22	3	yes	17.8	40/40	680	0
+== 09:55:51 run 17 rep 3 200 kbps 22 dBm image B; idle: sender (0, '') target (2, '')
+  0 s block 0/40 frames 0 again 0
+  10 s block 39/40 frames 663 again 0
+profile 1 dbm 22: done; ready 3.5 s, window 10.6 s, blocks 0->40/40, frames 680, again 0
+  back on LoRa: target (2, 'Fast update received and verified') | sender (0, '')
+   -> 09:55:51	200	22	3	yes	10.6	40/40	680	0
+ALLDONE

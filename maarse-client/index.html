@@ -1233,6 +1233,7 @@
 .wz-seg button[aria-pressed="true"] { background: var(--raised); color: var(--accent); box-shadow: var(--shadow); }
 .wz-det { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .wz-det summary { min-height: 48px; display: flex; align-items: center; padding: 0 14px; cursor: pointer; font-weight: 600; } .wz-det > div { padding: 0 14px 14px; }
+.wz-det .row { align-items: center; } .wz-det .row input[type=checkbox] { flex: 0 0 auto; }
 .wz-note { background: var(--accent-soft); border-radius: 12px; padding: 12px; font-size: 14px; margin: 14px 0; } .wz-note.bad { background: var(--warn-soft); }
 .wz-sum { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .wz-r { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); min-height: 52px; align-items: center; } .wz-r:last-child { border-bottom: 0; }
@@ -2902,7 +2903,7 @@ function onEvent(ev) {
       break;
     }
     case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent, ev.radio); break;
-    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); break;
+    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); fwOnScan(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
@@ -5576,8 +5577,15 @@ const FW_PROBLEMS = {
 };
 const ff = { flow: null, own: false, ask: null, advOpen: false };
 const fwSenders = d => d.devices.filter(x => x.kind !== "wifi-modem" && x.board);
+// A repeater that has not announced itself since this program started is found by asking who is in radio reach.
+function fwOnScan(ev) {
+  if (ff.flow?.kind !== "repeater" || !ff.flow.hits || ev.role < 1 || ev.role > 3) return;
+  ff.flow.hits.set(ev.addr, ev.snr);
+  if (ff.flow.step === "which" && state.view === "firmware") fwPaint();
+}
 function fwHeard(addr) {
-  const n = state.neighbors.find(n => addr.startsWith(n.prefix));
+  const hit = ff.flow?.hits?.get(addr);
+  const n = hit !== undefined ? { snr: hit } : state.neighbors.find(n => addr.startsWith(n.prefix));
   if (!n) return [-1000, "Not heard directly. Move closer to it."];
   return [n.snr, n.snr >= 0 ? "Heard well" : n.snr >= -7 ? "Heard fairly well" : "Heard weakly"];
 }
@@ -5594,16 +5602,22 @@ function fnOnReply(from, i) {
   if (i.type === "board") a.board = i.board;
   if (i.type === "error") a.done(/not an administrator/i.test(i.text) ? "not_admin" : "no_answer");
   else if (a.current !== undefined && a.board !== undefined) a.done("");
-  // The version came; the second reply should follow shortly.
-  else if (a.current !== undefined) { clearTimeout(a.timer); a.timer = setTimeout(() => a.done("board"), 10000); }
   return true;
 }
 function fwAskRepeater(node) {
   return new Promise(resolve => {
     const a = ff.ask = { node };
-    a.done = problem => { clearTimeout(a.timer); if (ff.ask === a) ff.ask = null; resolve({ ...a, problem }); };
-    a.timer = setTimeout(() => a.done("no_answer"), 30000);
-    transport.send(Cmd.remote(state.nextReq++ & 0xffff, node, Cmd.otaStatus()));
+    a.done = problem => { clearTimeout(a.timer); clearInterval(a.again); if (ff.ask === a) ff.ask = null; resolve({ ...a, problem }); };
+    // The version without the board: a repeater too old to say what it is.
+    a.timer = setTimeout(() => a.done(a.current !== undefined ? "board" : "no_answer"), 45000);
+    // Asked again until both replies are here: a repeater that has restarted needs two questions
+    // to set up encryption again before it can answer, and a packet may be lost.
+    const ask = () => {
+      if (ff.ask !== a) clearInterval(a.again);
+      else if (a.current === undefined || a.board === undefined) transport.send(Cmd.remote(state.nextReq++ & 0xffff, node, Cmd.otaStatus()));
+    };
+    a.again = setInterval(ask, 11000);
+    ask();
   });
 }
 function fwGo(step, more) {
@@ -5615,7 +5629,7 @@ function fwHome() { ff.flow = null; ff.ask = null; fwPaint(); }
 function fwBegin(kind) {
   const d = fw.data;
   ff.flow = { kind, step: "which", id: d.devices[0]?.id, node: "" };
-  if (kind === "repeater") { transport?.send(Cmd.getNeighbors()); fwPaint(); }
+  if (kind === "repeater") { ff.flow.hits = new Map(); transport?.send(Cmd.getNeighbors()); transport?.send(Cmd.scan()); fwPaint(); }
   else if (d.devices.find(x => x.trial)) fwGo("trial", { id: d.devices.find(x => x.trial).id });
   else if (d.devices.length > 1) fwPaint();
   else fwCheck();
@@ -5714,8 +5728,9 @@ function fwFlowBuild(w, d) {
   if (f.step === "which") {
     if (rep) {
       head("Which repeater?");
-      const reps = [...state.nodeInfo.values()].filter(n => n.role >= 1 && n.role <= 3 && !n.person)
-        .map(n => ({ addr: n.addr, heard: fwHeard(n.addr) })).sort((a, b) => b.heard[0] - a.heard[0] || label(a.addr).localeCompare(label(b.addr)));
+      const known = [...state.nodeInfo.values()].filter(n => n.role >= 1 && n.role <= 3 && !n.person).map(n => n.addr);
+      const reps = [...new Set([...known, ...(f.hits?.keys() || [])])].filter(a => !state.nodeInfo.get(a)?.person)
+        .map(addr => ({ addr, heard: fwHeard(addr) })).sort((a, b) => b.heard[0] - a.heard[0] || label(a.addr).localeCompare(label(b.addr)));
       if (!reps.length) box.append(el("div", { className: "wz-note", textContent: "No repeater has been heard yet. Move closer to the repeater and wait a minute." }));
       for (const r of reps) {
         const b = fwChoice(label(r.addr), r.heard[1], () => fwGo("which", { node: r.addr }), false, f.node === r.addr);

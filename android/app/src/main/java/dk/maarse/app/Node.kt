@@ -1319,7 +1319,7 @@ object Node : LinkListener {
             is Ev.BleName -> { bleName.value = ev.name; if (conn.value.mode == Mode.BLE && ev.name.isNotEmpty()) prefs.bleName = ev.name }
             is Ev.Wifi -> wifi.value = ev
             is Ev.ScanStarted -> { ScanNearby.onStarted(ev.sent); Mapping.onScanStarted(ev.sent, ev.radio) }
-            is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev) }
+            is Ev.ScanAnswer -> { ScanNearby.onAnswer(ev); Mapping.onScanAnswer(ev); Firmware.onScan(ev) }
             is Ev.Neighbors -> { neighbors.update { if (ev.part == 0) ev.items else it + ev.items }; if (ev.last) { History.onNeighbours(neighbors.value); Mapping.onNeighbours(neighbors.value) } }
             is Ev.Trace -> if (!PingTest.onTrace(ev)) {
                 traceSent.remove(ev.dest)?.let { t -> traceRtt.update { m -> m + (ev.dest to (System.currentTimeMillis() - t)) } }

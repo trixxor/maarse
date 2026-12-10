@@ -778,7 +778,8 @@ pub fn api(method: &str, path: &str, query: &str, body: &[u8]) -> Option<(&'stat
             };
             let source = j["source"].as_str().unwrap_or("github");
             let profile = j["profile"].as_u64().unwrap_or(0) as u8;
-            let dbm = j["dbm"].as_i64().unwrap_or(10).clamp(-9, 22) as i8;
+            // Without "dbm" each radio sends at its own configured power.
+            let dbm = j["dbm"].as_i64().map_or(maarse_core::fastota::DBM_OWN, |d| d.clamp(-9, 22) as i8);
             let r = start_fast(sender as u32, target, source, profile, dbm);
             with_message(status_json(), r.is_ok(), &r.unwrap_or_else(|e| e))
         }

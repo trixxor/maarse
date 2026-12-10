@@ -1513,8 +1513,13 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         let Ok(cmd) = Command::decode(&frame) else {
             return err(0, error_code::BAD_FRAME, "invalid frame");
         };
-        // GPS details and spectrum sweeps are answered without leaving modem mode.
+        // The radio's name, GPS details and spectrum sweeps are answered without leaving modem mode.
         match cmd {
+            // A host asks for the name every few seconds while it uses the radio as its modem.
+            Command::GetName => {
+                emit(&Event::Name { name: text(&self.ext.name) });
+                return;
+            }
             Command::GetGps => {
                 if crate::gps::HAS_MODULE.load(Relaxed) {
                     emit(&Event::Gps { data: crate::gps::info(Instant::now().as_secs() as u32).to_bytes() });
@@ -1555,12 +1560,12 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         }
         match cmd {
             Command::FastOtaStart { .. } => {
-                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &cmd, None) {
+                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &cmd, None, self.radio.tx_power_dbm) {
                     emit(&ev);
                 }
             }
             Command::FastOtaSend { .. } => {
-                if let Some(ev) = self.ota.fast_send(self.settings.ota(), &cmd) {
+                if let Some(ev) = self.ota.fast_send(self.settings.ota(), &cmd, self.radio.tx_power_dbm) {
                     emit(&ev);
                 }
             }
@@ -2066,6 +2071,10 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     #[inline(never)]
     fn resync(&mut self, peer: Address) {
         let Some(id) = self.known.get(&peer).map(|(id, _)| *id) else {
+            // After a restart we may have forgotten the key too: ask for it, so
+            // that the sender's next try starts the new session. Without this an
+            // administrator could not reach a node again after it restarted.
+            self.ask_key(peer);
             return;
         };
         if self.resynced.get(&peer).is_some_and(|t| t.elapsed() < RESYNC_EVERY) {
@@ -2142,6 +2151,8 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if owner.is_none() && !self.admins.contains(&from) {
             return reply(self, deny("You are not an administrator of this node"));
         }
+        // An administrator's key is kept in flash, so that it can still reach the node after a restart.
+        self.pin(from);
         // The counter (the sender's clock) must increase; if we know the time, it may
         // be at most 10 minutes from ours.
         let last = self.control_seen.get(&key).copied().unwrap_or(0);
@@ -2301,7 +2312,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
             Ok(c @ Command::FastOtaStart { .. }) => {
                 // Accepted: the answer comes when the staging area is erased.
-                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &c, Some((from, counter))) {
+                if let Some(ev) = self.ota.fast_start(self.settings.ota(), &c, Some((from, counter)), self.radio.tx_power_dbm) {
                     reply(self, ev);
                 }
             }

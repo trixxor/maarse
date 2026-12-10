@@ -184,11 +184,12 @@ impl OtaManager {
     /// `FastOtaStart`: this node is the target. `remote`: the administrator
     /// and counter when it came over the radio. Returns the first answer
     /// (none for an accepted remote command: that one is told when ready).
-    pub fn fast_start(&mut self, port: Option<&mut dyn OtaPort>, cmd: &Command, remote: Option<(Address, u32)>) -> Option<Event> {
+    pub fn fast_start(&mut self, port: Option<&mut dyn OtaPort>, cmd: &Command, remote: Option<(Address, u32)>, own_dbm: i8) -> Option<Event> {
         let &Command::FastOtaStart { req, session, profile, dbm, flags, ref manifest } = cmd else { return None };
         let Some(port) = port else {
             return Some(self.state(req, ota_state::UNSUPPORTED, "This board cannot be updated over the air"));
         };
+        let dbm = fastota::session_dbm(dbm, own_dbm);
         self.board = port.board();
         let error = |m: &Self, msg: &str| Some(m.state(req, ota_state::ERROR, msg));
         if self.trial_until.is_some() {
@@ -223,8 +224,9 @@ impl OtaManager {
     }
 
     /// `FastOtaSend`: this node sends the host's blocks over the air.
-    pub fn fast_send(&mut self, port: Option<&mut dyn OtaPort>, cmd: &Command) -> Option<Event> {
+    pub fn fast_send(&mut self, port: Option<&mut dyn OtaPort>, cmd: &Command, own_dbm: i8) -> Option<Event> {
         let &Command::FastOtaSend { req, session, profile, dbm, blocks, wire_bytes } = cmd else { return None };
+        let dbm = fastota::session_dbm(dbm, own_dbm);
         let s = Sending { req, session, blocks, block: 0, sent: 0, again: 0, filling: None, ready: None, asked: None, nudge: Instant::now() };
         let error = if self.install_at.is_some() || self.fast.busy() {
             Some("An update is already running")

@@ -1,7 +1,6 @@
 # Fast confirm after a firmware update over the mesh
 
-Status: built on top of v0.9.21 and merged into the local `main`. Not pushed, not
-released. Measured on the desk on 10 Dec 2026, one run per case.
+Status: released in 0.9.22. Measured on the desk on 10 Dec 2026, one run per case.
 
 ## Where the time went on 0.9.21
 

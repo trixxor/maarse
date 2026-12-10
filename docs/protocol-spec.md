@@ -1942,8 +1942,7 @@ the previous firmware is started again, which reports state 7 from
 `OtaStatus` until the next `OtaBegin`. While on trial the node refuses
 `OtaBegin` and does not enter sensor deep sleep.
 
-**Report after the restart** (all four boards; in the working copy, not yet
-released). When an update that came over the radio (`FastOtaStart`, or
+**Report after the restart** (all four boards; from 0.9.22). When an update that came over the radio (`FastOtaStart`, or
 `OtaEnd` through `Remote`) is installed, the node stores in flash who sent that
 command and the route to it (for a fast update already when the radio
 switches, before the transfer can cost it the route). After the restart it sends that administrator,
@@ -1960,7 +1959,7 @@ Bluetooth or the Wi-Fi modem link. The report keeps nothing: only `OtaConfirm`
 does, so a node the administrator cannot reach still goes back.
 
 The host that runs a fast update sends `FastOtaStart` again every 25 s while it
-gets no answer (in the working copy, not yet released): a node that restarted
+gets no answer (from 0.9.22): a node that restarted
 since they last spoke cannot read the first one and first asks for a new
 session. After a repeat, the answer "An update is already running" does not end
 the job.

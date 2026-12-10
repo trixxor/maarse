@@ -240,12 +240,26 @@ try {
   await turnOf(a, "words");
   await a.closeDialogs(); await a.ev(`fsClose()`); await openWords(a);
   await a.until(`document.querySelector(".gm-words")`, "the word board");
-  const rack = await a.ev(`gm.games.find(g => g.game === "words").board.rack`);
-  if (rack.length !== 7) throw new Error("expected seven tiles, got " + rack);
-  const known = "AT AN AS IN IS IT NO ON OF OR SO TO HE EN ER ES RE WE HI TA EAT EAR SEA SET SIT ART ARE NOT ONE TOE TOO YES YET CAT DOG RAT HEN HIT FOX TAR THE".split(" ");
-  const fits = (w) => { const r = [...rack]; return [...w].every((c) => { const i = r.indexOf(c); if (i < 0) return false; r.splice(i, 1); return true; }); };
-  const word = known.filter(fits).sort((x, y) => y.length - x.length)[0];
-  if (!word) throw new Error("no word from the rack " + rack);
+  const known = "AT AN AS IN IS IT NO ON OF OR OX SO TO HE EN ER ES RE WE HI TA EAT EAR SEA SET SIT ART ARE NOT ONE TOE TOO YES YET WET CAT DOG RAT HEN HIT FOX TAR ZOO THE STAR SEAT NOTE TONE ONES TARS HENS DOGS CATS".split(" ");
+  const fitting = (rack) => known.filter((w) => { const r = [...rack]; return [...w].every((c) => { const i = r.indexOf(c); if (i < 0) return false; r.splice(i, 1); return true; }); }).sort((x, y) => y.length - x.length)[0];
+  // The rack is random. With no word that fits, A swaps all seven tiles and B passes, then A looks again.
+  // Scoreless turns in a row end the game after six, so only two such rounds are allowed (four scoreless turns).
+  let rack, word;
+  for (let attempt = 0; ; attempt++) {
+    rack = await a.ev(`gm.games.find(g => g.game === "words").board.rack`);
+    if (rack.length !== 7) throw new Error("expected seven tiles, got " + rack);
+    word = fitting(rack);
+    if (word) break;
+    if (attempt >= 2) throw new Error("no word from the rack " + rack + " after two swaps");
+    await a.click("Swap tiles");
+    await a.ev(`[...document.querySelectorAll(".gm-rack button")].forEach(b => b.click())`);
+    await a.click("Swap 7 tiles");
+    await turnOf(b, "words");
+    await b.closeDialogs(); await openWords(b);
+    await b.click("Pass"); await b.click("Pass");
+    await turnOf(a, "words");
+    await a.closeDialogs(); await openWords(a);
+  }
   for (let i = 0; i < word.length; i++) {
     await a.ev(`[...document.querySelectorAll('.gm-rack button')].find(b => b.dataset.tile === ${JSON.stringify(word[i])} && !b.classList.contains("sel")).click()`);
     await a.ev(`document.querySelector('.gm-words button:nth-child(${6 * 13 + 6 + i + 1})').click()`);

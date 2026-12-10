@@ -51,6 +51,8 @@ State: built and tested on a PC only. **Nothing has been run on hardware.**
 - Back to an older release: restore S140 with the Adafruit bootloader package for the
   board over serial DFU, then write the old UF2. An old UF2 alone does not boot.
 
-## Open
+## Tests on the PC
 
-- `docs/denmark/client.html` and the simulator wasm are regenerated: see the commit log.
+cargo test: maarse-core 264, maarse-host 336 (5 ignored), maarse-sim-wasm 46, maarse-uf2 3,
+maarse-nrfboot 8, firmware/common 37. Web client syntax, UI features, phone parity,
+i18n and docs checks pass. The Android app was not built or run in this round.

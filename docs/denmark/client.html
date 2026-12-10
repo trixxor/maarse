@@ -526,6 +526,16 @@
   .conv .hov button:hover { color: var(--warn); background: var(--bg); }
   .tagmc { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 0 6px; background: var(--mc-soft); color: var(--mc); line-height: 17px; vertical-align: 1px; }
   .tagmc.k { text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .areachip { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12.5px; min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); cursor: pointer; white-space: nowrap; }
+  .areachip.mc { border-color: var(--mc); background: var(--mc-soft); color: var(--mc); }
+  .areafilter { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 0 10px; }
+  .areafilter button { font-size: 12.5px; min-height: 28px; padding: 2px 10px; border-radius: 999px; }
+  .areafilter button.on { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+  .areafilter.mc button.on { border-color: var(--mc); color: var(--mc); }
+  .msg .meta .area { color: var(--muted); }
+  .dlg .areaopt { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; }
+  .dlg .areaopt.on { border-color: var(--accent); }
+  .dlg.mc .areaopt.on { border-color: var(--mc); }
   .tagm { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 0 6px; background: var(--accent-soft); color: var(--accent); line-height: 17px; vertical-align: 1px; }
   .mc-linknote { font-size: 12px; color: var(--mc); padding: 2px 8px 6px; }
   .mc-linknote.busy { color: var(--muted); }
@@ -1198,6 +1208,8 @@
 @media (max-width: 700px) { .wz-rail { display: none; } .wz-dlg { border-radius: 0; } .wz-ov { padding: 0; } }
 /* Set up a radio (guide) */
 .wz { max-width: 640px; padding: 4px 4px 24px; }
+.progress.fw-big { height: 18px; border-radius: 9px; margin: 12px 0; } .progress.fw-big > div { height: 100%; }
+#fw-adv { max-width: 640px; }
 .wz h3 { font-size: 20px; margin: 6px 0 6px; line-height: 1.25; }
 .wz-sub { color: var(--muted); margin: 0 0 16px; }
 .wz-head { color: var(--muted); font-size: 13px; }
@@ -1221,6 +1233,7 @@
 .wz-seg button[aria-pressed="true"] { background: var(--raised); color: var(--accent); box-shadow: var(--shadow); }
 .wz-det { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
 .wz-det summary { min-height: 48px; display: flex; align-items: center; padding: 0 14px; cursor: pointer; font-weight: 600; } .wz-det > div { padding: 0 14px 14px; }
+.wz-det .row { align-items: center; } .wz-det .row input[type=checkbox] { flex: 0 0 auto; }
 .wz-note { background: var(--accent-soft); border-radius: 12px; padding: 12px; font-size: 14px; margin: 14px 0; } .wz-note.bad { background: var(--warn-soft); }
 .wz-sum { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .wz-r { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); min-height: 52px; align-items: center; } .wz-r:last-child { border-bottom: 0; }
@@ -1411,7 +1424,6 @@ ol.words3 li { height: 1.5em; }
         <button class="si" id="btn-setup" disabled title="A guided setup of a radio: repeater, Wi-Fi, name and place"><svg class="i"><use href="#i-radio"/></svg><span>Set up a radio</span></button>
         <button class="si adv" id="btn-radio" data-view="radio" disabled><svg class="i"><use href="#i-radio"/></svg><span>Radios, role and regions</span></button>
         <button class="si adv" id="btn-firmware" data-view="firmware" disabled><svg class="i"><use href="#i-chip"/></svg><span>Firmware</span></button>
-        <button class="si adv" id="btn-range" data-view="range" disabled title="Field measurement of range, loss and power use"><svg class="i"><use href="#i-range"/></svg><span>Range test</span></button>
         <h3 class="grp">Må:rse</h3>
         <button class="si" id="btn-connect" data-view="connect"><svg class="i"><use href="#i-host"/></svg><span>How this computer connects</span></button>
         <button class="si adv" id="btn-settings" data-view="connections" disabled title="Internet link, VPN and MQTT on maarse-host"><svg class="i"><use href="#i-globe"/></svg><span>Internet and sharing</span></button>
@@ -1476,7 +1488,7 @@ ol.words3 li { height: 1.5em; }
     <h3>New chat</h3>
     <div class="opt">
       <h4><svg class="i"><use href="#i-nodes"/></svg>Join or create a channel</h4>
-      <div class="row"><input id="join-name" placeholder="#channel or #channel@region" title="E.g. #hike@nordjylland: messages you send are kept within the region"><button id="btn-join" disabled>Join</button></div>
+      <div class="row"><input id="join-name" placeholder="#channel"><button id="btn-join" disabled>Join</button></div>
       <p class="hint" style="margin:0">Messages in open channels can appear on the public Denmark map.</p>
       <div class="row"><button id="btn-private-new" disabled>New private channel</button><button id="btn-private-join" disabled>Use invitation</button></div>
     </div>
@@ -1624,6 +1636,7 @@ const Cmd = {
   otaChunk: (req, offset, data) => frame(0x19, u16(req), u32(offset), data),
   otaEnd: (req, apply) => frame(0x1a, u16(req), [apply ? 1 : 0]),
   otaStatus: () => frame(0x1b),
+  otaConfirm: (req, keep) => frame(0x1c, u16(req), [keep ? 1 : 0]),
   // 0x34: local only; flag 1 = the user has confirmed (see renderBackup).
   setIdentity: secret => frame(0x34, [1], secret),
 };
@@ -1723,7 +1736,7 @@ function decodeEvent(f) {
     case 0xa3: return { type: "nodeInfo", addr: a(1), hops: f[17], ...parseAppData(f.slice(18)) };
     case 0x8e: return { type: "log", text: txt(1) };
     case 0x8f: return { type: "error", req: f[1] | f[2] << 8, code: f[3], text: txt(4) };
-    case 0xa8: case 0xa9: case 0xaa: case 0xab: return rtDecodeEvent(f);
+    case 0xab: return decodePower(f);
     case 0xac: return alertDecode(f);
     case 0xb5: return { type: "deviceLinked", device: a(1), index: f[17], words: txt(18) };
     case 0xb6: {
@@ -1901,7 +1914,8 @@ class BleTransport {
 
 const state = {
   me: null, maxText: 148,
-  channels: new Map(),   // address -> name
+  channels: new Map(),   // address -> name (without the @area part)
+  chAreas: new Map(),    // address -> the channel's area name, when it has one
   contacts: new Map(),   // address -> { heard: bool }
   convs: new Map(),      // key "ch:<addr>" / "dm:<addr>" -> [messages]
   unread: new Map(),
@@ -2217,6 +2231,121 @@ function listRow({ glyph, title, sub, time, badge, mc, tag, active, onClick, ctx
 }
 const sectHead = (text, cls = "", extra = "") => el("div", { className: "sect " + cls }, text, extra ? el("small", { textContent: extra }) : "");
 
+// ---------- channel areas (scopes): who gets a channel's messages, and which area a received message was sent to ----------
+// One set of names for Må:rse and MeshCore; shown translated, any other name as typed.
+const AREA_NAMES = [["dk", "Denmark"], ["nordjylland", "North Jutland"], ["midtjylland", "Central Jutland"], ["syddanmark", "Southern Denmark"], ["sjaelland", "Zealand"], ["hovedstaden", "Capital Region"]];
+const areaLabel = name => { const hit = AREA_NAMES.find(a => a[0] === name); return hit ? t(hit[1]) : name; };
+// region-id:begin (tools/region_id_test.mjs runs this function against maarse-core/tests/region_vectors.json)
+function regionId(name) {
+  name = String(name).trim();
+  if (!name) return 0;
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode("maarse-region:" + name.toLowerCase())) { h ^= b; h = Math.imul(h, 0x01000193) >>> 0; }
+  const x = ((h >>> 16) ^ h) & 0xffff;
+  return x === 0 ? 1 : x;
+}
+// region-id:end
+// "hike@nordjylland" -> { base: "hike", area: "nordjylland" }
+function chSplit(name) {
+  const m = /^(.*?)@([A-Za-z0-9-]{1,24})$/.exec(String(name || ""));
+  return m ? { base: m[1], area: m[2].toLowerCase() } : { base: String(name || ""), area: "" };
+}
+// The area names a received Må:rse region ID can be matched against: the six, the person's channel areas, the node's regions.
+function knownAreas() {
+  const names = new Set(AREA_NAMES.map(a => a[0]));
+  for (const a of state.chAreas.values()) names.add(a);
+  for (const n of String(state.regions?.names || "").split(",")) if (n.trim()) names.add(n.trim().toLowerCase());
+  return names;
+}
+function areaOfId(id) { for (const n of knownAreas()) if (regionId(n) === id) return n; return null; }
+// An area key: "" no area, "?" an area we cannot name, else the name. Our own messages have none (null: not counted, never hidden).
+function msgAreaKey(m) { return m.mine ? null : !m.region ? "" : areaOfId(m.region) || "?"; }
+function mcMsgAreaKey(m) { return m.mine ? null : m.scope || ""; }
+const areaText = key => !key ? "" : key === "?" ? t("Other area") : areaLabel(key);
+// MeshCore: the area of a conversation (public, or a joined channel), from the newest answers.
+function mcScopeOf(o) {
+  const id = o.kind === "public" ? "public" : "channel-" + o.id;
+  const known = meshcoreAccess.scopes?.[id];
+  if (typeof known === "string") return known;
+  if (typeof o.scope === "string") return o.scope;
+  if (o.kind === "public" && typeof meshcoreAccess.publicScope === "string") return meshcoreAccess.publicScope;
+  if (o.kind === "channel" && meshcoreAccess.channel?.channel === o.id && typeof meshcoreAccess.channel.scope === "string") return meshcoreAccess.channel.scope;
+  return "";
+}
+// The chip in the channel header. `pick(area)` is called with "" for Everywhere.
+function areaChip(mcMode, current, pick) {
+  const b = el("button", { type: "button", className: "areachip" + (mcMode ? " mc" : ""), title: t("Who gets your messages?"), ariaLabel: t("Area") + ": " + (current ? areaLabel(current) : t("Everywhere")) });
+  b.append(t("Area") + ": ", el("b", { textContent: current ? areaLabel(current) : t("Everywhere"), translate: false }));
+  b.onclick = () => areaSheet(mcMode, current, pick);
+  return b;
+}
+function areaSheet(mcMode, current, pick) {
+  const sc = el("div", { className: "scrim", style: "z-index:90", role: "presentation" }), d = el("div", { className: "dlg" + (mcMode ? " mc" : ""), role: "dialog", "aria-modal": "true", "aria-label": t("Who gets your messages?") });
+  const close = () => { sc.remove(); document.removeEventListener("keydown", key, true); };
+  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", key, true);
+  sc.onclick = e => { if (e.target === sc) close(); };
+  const choose = area => { close(); if (area !== current) pick(area); };
+  const opt = (name, area) => { const b = el("button", { type: "button", className: "areaopt ghost" + (area === current ? " on" : "") }, el("span", { textContent: name, translate: false }), el("span", { textContent: area === current ? "✓" : "" })); b.onclick = () => choose(area); return b; };
+  const pos = wdHere(), mine = pos ? regionOfPlace(pos.lat, pos.lon) : null;
+  const list = [opt(t("Everywhere"), "")];
+  if (mine) list.push(opt(t("Your area: {0}", areaLabel(mine)), mine));
+  list.push(opt(areaLabel("dk"), "dk"));
+  const more = AREA_NAMES.slice(1).map(a => a[0]).filter(n => n !== mine);
+  const typed = el("input", { placeholder: t("Other area name"), ariaLabel: t("Other area name"), maxLength: 24 });
+  const err = el("p", { className: "hint", style: "margin:0;color:var(--bad, #c0392b)", textContent: "" });
+  const set = el("button", { type: "button", textContent: "Save", className: "primary" });
+  const submit = () => {
+    const v = typed.value.trim().toLowerCase().replace(/^#/, "");
+    if (!/^[a-z0-9-]{1,24}$/.test(v)) { err.textContent = t("Use up to 24 letters, digits or -."); return; }
+    choose(v);
+  };
+  set.onclick = submit;
+  typed.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); submit(); } };
+  const custom = current && !AREA_NAMES.some(a => a[0] === current) ? [opt(current, current)] : [];
+  const x = el("button", { textContent: "Close", type: "button" }); x.onclick = close;
+  d.append(el("h3", { textContent: t("Who gets your messages?") }), ...list,
+    el("h4", { textContent: t("More areas"), style: "margin:4px 0 0" }), ...more.map(n => opt(areaLabel(n), n)), ...custom,
+    el("div", { className: "row" }, typed, set), err,
+    el("p", { className: "hint", style: "margin:0", textContent: t("Only repeaters in this area pass your messages on. You still receive messages from everywhere your radio hears.") }),
+    el("div", { className: "row", style: "margin-top:4px" }, x));
+  sc.append(d); document.body.append(sc);
+  (mcMode ? d.querySelector(".areaopt") : d.querySelector(".areaopt")).focus();
+}
+// The filter above the open chat: only when the loaded messages carry at least two different areas. Kept per chat on this device.
+function areaFilterOf(chatKey, keys) {
+  const all = store.get("area-filter", {});
+  const pick = all[chatKey] || "all";
+  if (pick === "all") return "all";
+  const present = areaFilterSet(keys);
+  return present.has(pick) ? pick : "all";
+}
+function areaFilterSet(keys) {
+  const present = new Set();
+  for (const k of keys) { if (k === null || k === undefined) continue; present.add(k === "" ? "none" : k === "?" ? "other" : k); }
+  return present;
+}
+function areaMatches(pick, key) {
+  if (pick === "all" || key === null || key === undefined) return true;
+  return pick === "none" ? key === "" : pick === "other" ? key === "?" : key === pick;
+}
+function areaFilterBar(chatKey, keys, after) {
+  const present = areaFilterSet(keys);
+  if (present.size < 2) return null;
+  const pick = areaFilterOf(chatKey, keys);
+  const bar = el("div", { className: "areafilter" + (chatKey.startsWith("mc:") ? " mc" : ""), role: "group", ariaLabel: t("Area") });
+  const chip = (id, text) => {
+    const b = el("button", { type: "button", className: "ghost" + (pick === id ? " on" : ""), textContent: text, ariaPressed: String(pick === id) });
+    b.onclick = () => { const all = store.get("area-filter", {}); all[chatKey] = id; store.set("area-filter", all); (after || renderChat)(); };
+    return b;
+  };
+  bar.append(chip("all", t("All")));
+  for (const n of [...present].filter(n => n !== "none" && n !== "other").sort()) bar.append(chip(n, areaLabel(n)));
+  if (present.has("none")) bar.append(chip("none", t("No area")));
+  if (present.has("other")) bar.append(chip("other", t("Other area")));
+  return bar;
+}
+
 function openChat(key) {
   markTab("chats"); setView("chat"); state.active = key; state.unread.delete(key); mentioned.delete(key); histMarkRead(key); renderSide(); renderChat();
 }
@@ -2235,7 +2364,8 @@ function convRow(key, name, title) {
   const actions = [];
   if (u) actions.push(["i-check", "Mark as read", () => markChatRead(key)]);
   actions.push(["i-trash", "Delete this chat (Del)", () => askDeleteChat(key)]);
-  return listRow({ glyph: ch ? "#" : initialOf(name), title: name, sub: typeof lastLine === "function" ? lastLine(key) : "", time: last?.time || "",
+  const area = ch ? state.chAreas.get(key.slice(3)) : "";
+  return listRow({ glyph: ch ? "#" : initialOf(name), title: name + (area ? " · " + areaLabel(area) : ""), sub: typeof lastLine === "function" ? lastLine(key) : "", time: last?.time || "",
     badge: u ? (mentioned.has(key) ? "@ " : "") + u : "", active: state.active === key && state.view === "chat", titleAttr: title, onClick: () => openChat(key), ctx: "chat:" + key, actions });
 }
 
@@ -2308,7 +2438,6 @@ function renderChatInner() {
   if (state.view === "radio") return renderRadio(box);
   if (state.view === "diag") return renderDiag(box);
   if (state.view === "profile") return renderProfile(box);
-  if (state.view === "range") return renderRange(box);
   if (state.view === "experimental") return renderExperimental(box);
   if (state.view === "pages") return renderPages(box);
   if (state.view === "remote") return renderRemote(box);
@@ -2347,7 +2476,12 @@ function renderChatInner() {
   const msgs = conv(key);
   let lastMine = -1; msgs.forEach((m, i) => { if (m.mine) lastMine = i; });
   let lastDay = "";
+  const areaKeys = kind === "ch" ? msgs.map(msgAreaKey) : [];
+  const areaBar = areaFilterBar(key, areaKeys);
+  if (areaBar) box.append(areaBar);
+  const areaPick = areaFilterOf(key, areaKeys);
   for (const [i, m] of msgs.entries()) {
+    if (kind === "ch" && !areaMatches(areaPick, areaKeys[i])) continue;
     if (m.ts) { const day = mcDayName(m.ts); if (day !== lastDay) { box.appendChild(el("div", { className: "day", textContent: day })); lastDay = day; } }
     const d = document.createElement("div");
     d.className = "msg" + (m.mine ? " mine" : "");
@@ -2393,6 +2527,7 @@ function renderChatInner() {
     }
     const meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = m.time;
+    { const at = kind === "ch" ? areaText(areaKeys[i]) : ""; if (at) meta.append(el("span", { className: "area", textContent: " · " + at })); }
     // Traffic shown (Settings > Traffic and debugging): your own messages get a Route button that opens their journey.
     if (trShown() && m.mine && (m.msgId || m.req !== undefined)) meta.append(el("button", { className: "sm tr-route", textContent: "Route", title: "Show how this message travelled", onclick: ev => { ev.stopPropagation(); trOpenMessage(m); } }));
     // A route chip under messages from others: how far they came.
@@ -2486,7 +2621,7 @@ function setConnected(on, name) {
   }
   $("host-hint").hidden = on && transport instanceof WsTransport;
   startStripPoll(on); updateStrip(); updateMe();
-  for (const id of ["btn-copy", "btn-join", "btn-profile", "btn-setup", "btn-radio", "btn-range", "btn-experimental", "btn-firmware", "btn-private-new", "btn-private-join"]) $(id).disabled = !on;
+  for (const id of ["btn-copy", "btn-join", "btn-profile", "btn-setup", "btn-radio", "btn-experimental", "btn-firmware", "btn-private-new", "btn-private-join"]) $(id).disabled = !on;
   shellConnected(on);
   if (!on) $("btn-myqr").disabled = true;
   $("btn-settings").disabled = $("btn-computer").disabled = !(on && transport instanceof WsTransport);
@@ -2525,7 +2660,7 @@ function onEvent(ev) {
       log(`Node ${short(ev.addr)} (protocol v${ev.version}, max. ${ev.maxText} bytes per message)`);
       break;
     case "joined":
-      state.channels.set(ev.channel, ev.name);
+      { const parts = chSplit(ev.name); state.channels.set(ev.channel, parts.base); if (parts.area) state.chAreas.set(ev.channel, parts.area); else state.chAreas.delete(ev.channel); }
       if (!state.active) state.active = "ch:" + ev.channel;
       renderSide(); renderChat();
       break;
@@ -2565,7 +2700,7 @@ function onEvent(ev) {
       break;
     case "alert": alertOn(ev); break;
     case "channel":
-      addMessage("ch:" + ev.channel, { from: ev.from, text: ev.text, hops: ev.hops, time: now() });
+      addMessage("ch:" + ev.channel, { from: ev.from, text: ev.text, hops: ev.hops, region: ev.region, time: now() });
       if (mentionsMe(ev.text, state.myName)) notifyMention("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text);
       else { playIncoming("channel", "ch:" + ev.channel); pwaIncoming("ch:" + ev.channel, (state.channels.get(ev.channel) || "channel") + " · " + label(ev.from), ev.text); }
       break;
@@ -2611,6 +2746,7 @@ function onEvent(ev) {
       if (i.type === "sweepRecState") { xpRecState(ev.from, i); break; }
       if (crawlOnReply(ev.from, i)) break;
       if (batchOnReply(ev.from, i)) break;
+      if (fnOnReply(ev.from, i)) break;
       if (ev.from !== state.target) break;
       if (i.type === "stats" || i.type === "radio") state.remoteNote = null;
       if (i.type === "stats" || i.type === "radio" || i.type === "neighbors") delete state.remoteAsked[i.type];
@@ -2766,7 +2902,7 @@ function onEvent(ev) {
       break;
     }
     case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent, ev.radio); break;
-    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); break;
+    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); fwOnScan(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
@@ -2796,7 +2932,7 @@ function onEvent(ev) {
       break;
     }
     case "log": log(ev.text); break;
-    case "rangeState": case "rangeRx": case "rangeTx": case "power": rtOnEvent(ev); break;
+    case "power": state.power = ev; if (state.view === "experimental" && xp.tab === "battery") renderChat(); break;
     default: log("Unknown frame 0x" + ev.kind?.toString(16));
   }
 }
@@ -4100,6 +4236,7 @@ const STAT = {
   114: ["General", "LoRa radios connected"], 115: ["General", "Radio last heard", "ago"],
   90: ["Power and diagnostics", "Crashes"], 118: ["Radio", "Radio change on trial", "trial"],
   72: ["DHT", "Contacts"], 73: ["DHT", "Records stored"], 74: ["DHT", "Lookups"], 75: ["DHT", "Found"], 76: ["DHT", "Direct gateways"],
+  126: ["General", "Firmware slots"],
 };
 // The short status of a remote node: uptime, role, traffic, errors, queue, signal, noise, battery, temperature, crashes
 // and the radio trial left. Few bytes over the air.
@@ -5271,7 +5408,7 @@ function renderProfile(box) {
 // If the transfer is interrupted, "Resume" continues from where the node has stored
 // (also after a restart of the node).
 
-const OTA_STATES = ["ready", "receiving", "verified", "installing", "error", "not supported"];
+const OTA_STATES = ["ready", "receiving", "verified", "installing", "error", "not supported", "on trial", "rolled back"];
 const OTA_BOARDS = { 1: "xiao-nrf52840", 2: "wismesh-tag", 3: "heltec-v4", 4: "xiao-esp32s3" };
 const ota = { image: null, manifest: null, info: null, target: null, running: false, next: 0, last: null,
               timer: null, downgrade: false, apply: true, started: 0, sentBytes: 0, retries: 0 };
@@ -5283,7 +5420,8 @@ function parseManifest(b) {
 }
 
 // Same rule as maarse_uf2::flatten: all 256-byte pages from lowest to
-// highest, holes filled with 0xFF.
+// highest, holes filled with 0xFF. An nRF52840 cable image starts with the boot
+// guard (0x1000) and the swap state; an update is the app alone (from 0x3000).
 function uf2ToImage(u) {
   if (u.length % 512) throw new Error("not a UF2 file");
   const pages = new Map();
@@ -5296,7 +5434,8 @@ function uf2ToImage(u) {
       pages.get(pg)[a - pg] = u[o + 32 + i];
     }
   }
-  const keys = [...pages.keys()].sort((a, b) => a - b);
+  let keys = [...pages.keys()].sort((a, b) => a - b);
+  if (keys[0] === 0x1000) keys = keys.filter(k => k >= 0x3000);
   const start = keys[0], img = new Uint8Array(keys[keys.length - 1] + 256 - start).fill(0xff);
   for (const k of keys) img.set(pages.get(k), k - start);
   return img;
@@ -5397,11 +5536,11 @@ function fwPaint() {
   const b = document.getElementById("fw-host");
   if (b) { b.replaceChildren(); fwBuild(b); }
 }
-function fwAgo(t) { return t ? hsAgo(Math.max(0, Math.round(Date.now() / 1000 - t))) + " ago" : "not yet"; }
-async function fwUpdate(d, source, version) {
-  const what = source === "local" ? "your own build" : "the latest release";
-  if (!await askConfirm(`Update ${d.name} to ${version} (${what})? The radio restarts and is away for about a minute.`)) return;
-  await fwLoad("/api/firmware/update", "POST", { id: d.id, source });
+// A radio behind the phone's Bluetooth bridge has the link name "modem 127.0.0.1:47081"; show the board instead (Android: radioName).
+function fwRadioName(name) {
+  if (!String(name).startsWith("modem ")) return name;
+  const d = (fw.data?.devices || []).find(x => x.name === name);
+  return (d?.board_name || "Radio") + " (Bluetooth)";
 }
 async function fwUpload(files) {
   for (const f of files) {
@@ -5409,53 +5548,311 @@ async function fwUpload(files) {
     await fwLoad("/api/firmware/upload?name=" + encodeURIComponent(f.name), "POST", bytes, true);
   }
 }
-function fwDeviceRow(d) {
-  const kind = { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[d.kind] || d.kind;
-  const row = el("div", { className: "row" }, el("b", { textContent: d.board_name || "Radio" }), " ",
-    el("span", { className: "hint", textContent: `${kind} · ${d.name}` }));
-  const line = el("div", { className: "hint" });
-  let canAct = false;
-  if (d.state === 255) line.textContent = "Waiting for an answer. A radio with older firmware never answers: update it once over USB with the web flasher, and from then on it updates here.";
-  else if (d.state === 5) line.textContent = "This radio cannot be updated over the air" + (d.note ? ": " + d.note : ".");
-  else if (!d.board) line.textContent = "Older firmware that cannot update itself. Update it once over USB with the web flasher; after that it updates here.";
-  else { line.textContent = `Running ${d.current_text}` + (d.github_newer || d.local_newer ? "" : " · up to date"); canAct = true; }
-  row.append(line);
-  if (canAct) {
-    const btns = el("div", { className: "row" });
-    const busy = fw.data?.job?.state === "running";
-    if (d.github_newer) btns.append(el("button", { className: "primary", textContent: "Update to " + d.github_newer, disabled: busy, onclick: () => fwUpdate(d, "github", d.github_newer) }));
-    if (d.local_newer && d.local_newer !== d.github_newer) btns.append(el("button", { textContent: "Update to " + d.local_newer + " (my file)", disabled: busy, onclick: () => fwUpdate(d, "local", d.local_newer) }));
-    if (btns.childNodes.length) row.append(btns);
+// ---------- the guided update: my radio, or a repeater near me ----------
+// Same steps and wording as the Android app (ui/FirmwareScreen.kt). The person sees one thing per
+// screen; versions, files and everything technical live under "Advanced" at the bottom.
+const FW_BOARDS = { 1: "xiao-nrf52840", 2: "wismesh-tag", 3: "heltec-v4", 4: "xiao-esp32s3" };
+const FW_PRODUCTS = { "heltec-v4": "Heltec V4", "xiao-nrf52840": "XIAO nRF52840", "xiao-esp32s3": "XIAO ESP32-S3", "wismesh-tag": "WisMesh Tag" };
+const fwVer = v => `${v >>> 16}.${(v >>> 8) & 255}.${v & 255}`;
+const FW_WHY = {
+  not_admin: "You are not allowed to update this repeater.",
+  no_answer: "The repeater did not answer. Move closer to it.",
+  budget: "Your radio has sent as much as it may this hour. Try again later.",
+  board: "This radio cannot be updated this way.",
+  sender: "Your own radio stopped answering. Check that it is connected.",
+  sender_old: "Your own radio needs an update first.",
+  up_to_date: "It already has the newest version.",
+  went_back: "The new version did not start properly.",
+  stopped: "You stopped the update.",
+  download: "The new version could not be downloaded. Check your internet connection.",
+};
+// Why a check stopped: title and the one thing to do.
+const FW_PROBLEMS = {
+  no_radio: ["Connect your own radio", "Plug it in with a cable, or connect it with Bluetooth."],
+  old_radio: ["Your radio needs an update first", "Go back and choose “Update my radio”."],
+  silent: ["Your radio does not answer", "Unplug it and plug it in again."],
+  cable: ["This radio needs a cable once", "Update it once with the web flasher."],
+  no_answer: ["The repeater did not answer", "Move closer to it."],
+  not_admin: ["You may not update this repeater", "Ask its owner to add your address as administrator."],
+  board: ["This repeater cannot be updated this way", "Update it once with a cable."],
+  download: ["The new version could not be downloaded", "Check your internet connection."],
+};
+const ff = { flow: null, own: false, ask: null, advOpen: false };
+// Failures that another speed cannot help with.
+const FW_NOT_SPEED = ["not_admin", "budget", "board", "sender_old", "up_to_date", "went_back", "stopped", "download"];
+const fwSenders = d => d.devices.filter(x => x.kind !== "wifi-modem" && x.board);
+// A repeater that has not announced itself since this program started is found by asking who is in radio reach.
+function fwOnScan(ev) {
+  if (ff.flow?.kind !== "repeater" || !ff.flow.hits || ev.role < 1 || ev.role > 3) return;
+  ff.flow.hits.set(ev.addr, ev.snr);
+  if (ff.flow.step === "which" && state.view === "firmware") fwPaint();
+}
+function fwHeard(addr) {
+  const hit = ff.flow?.hits?.get(addr);
+  const n = hit !== undefined ? { snr: hit } : state.neighbors.find(n => addr.startsWith(n.prefix));
+  if (!n) return [-1000, "Not heard directly. Move closer to it."];
+  return [n.snr, n.snr >= 0 ? "Heard well" : n.snr >= -7 ? "Heard fairly well" : "Heard weakly"];
+}
+// The newest firmware for a board: the release, or the person's own file if they chose that.
+function fwOffer(d, board) {
+  const b = (ff.own ? d.local.filter(b => b.image) : d.github.boards).find(b => b.name === board);
+  return b ? { source: ff.own ? "local" : "github", version: b.version, text: b.version_text } : null;
+}
+// A repeater answers a version question over the network with two replies (case "remoteReply").
+function fnOnReply(from, i) {
+  const a = ff.ask;
+  if (!a || a.node !== from || !["ota", "board", "error"].includes(i.type)) return false;
+  if (i.type === "ota") a.current = i.current;
+  if (i.type === "board") a.board = i.board;
+  if (i.type === "error") a.done(/not an administrator/i.test(i.text) ? "not_admin" : "no_answer");
+  else if (a.current !== undefined && a.board !== undefined) a.done("");
+  return true;
+}
+function fwAskRepeater(node) {
+  return new Promise(resolve => {
+    const a = ff.ask = { node };
+    a.done = problem => { clearTimeout(a.timer); clearInterval(a.again); if (ff.ask === a) ff.ask = null; resolve({ ...a, problem }); };
+    // The version without the board: a repeater too old to say what it is.
+    a.timer = setTimeout(() => a.done(a.current !== undefined ? "board" : "no_answer"), 45000);
+    // Asked again until both replies are here: a repeater that has restarted needs two questions
+    // to set up encryption again before it can answer, and a packet may be lost.
+    const ask = () => {
+      if (ff.ask !== a) clearInterval(a.again);
+      else if (a.current === undefined || a.board === undefined) transport.send(Cmd.remote(state.nextReq++ & 0xffff, node, Cmd.otaStatus()));
+    };
+    a.again = setInterval(ask, 11000);
+    ask();
+  });
+}
+function fwGo(step, more) {
+  if (!ff.flow) return;
+  Object.assign(ff.flow, more, { step });
+  fwPaint();
+}
+function fwHome() { ff.flow = null; ff.ask = null; fwPaint(); }
+function fwBegin(kind) {
+  const d = fw.data;
+  ff.flow = { kind, step: "which", id: d.devices[0]?.id, node: "" };
+  if (kind === "repeater") { ff.flow.hits = new Map(); transport?.send(Cmd.getNeighbors()); transport?.send(Cmd.scan()); fwPaint(); }
+  else if (d.devices.find(x => x.trial)) fwGo("trial", { id: d.devices.find(x => x.trial).id });
+  else if (d.devices.length > 1) fwPaint();
+  else fwCheck();
+}
+async function fwCheck() {
+  const f = ff.flow;
+  const seq = f.seq = (f.seq || 0) + 1;
+  const live = () => ff.flow === f && f.seq === seq;
+  const problem = p => { if (live()) fwGo("checked", { outcome: "problem", problem: p }); };
+  fwGo("check", { at: 0 });
+  await fwLoad();
+  if (!live()) return;
+  let d = fw.data, board, current;
+  if (!d) return problem("no_radio");
+  const fetchNew = async () => {
+    if (!ff.own && (Date.now() / 1000 - d.github.checked_at > 600 || !d.github.boards.length)) await fwLoad("/api/firmware/check", "POST", {});
+    d = fw.data;
+  };
+  if (f.kind === "radio") {
+    // A radio that reconnects gets a new number.
+    let dev = d.devices.find(x => x.id === f.id) || (d.devices.length === 1 ? d.devices[0] : null);
+    if (!dev) return problem("no_radio");
+    f.id = dev.id;
+    if (dev.state === 255) return problem("silent");
+    if (dev.state === 5 || !dev.board) return problem("cable");
+    fwGo("check", { at: 2 });
+    await fetchNew();
+    if (!live()) return;
+    dev = d.devices.find(x => x.id === f.id) || dev;
+    board = dev.board_name; current = dev.current;
+    f.name = FW_PRODUCTS[board] || "Radio";
+  } else {
+    const senders = fwSenders(d);
+    if (!senders.length) return problem(d.devices.some(x => x.kind !== "wifi-modem") ? "old_radio" : "no_radio");
+    f.id = senders[0].id;
+    fwGo("check", { at: 1 });
+    const a = await fwAskRepeater(f.node);
+    if (!live()) return;
+    if (a.problem) return problem(a.problem);
+    board = FW_BOARDS[a.board]; current = a.current;
+    if (!board) return problem("board");
+    f.name = label(f.node);
+    fwGo("check", { at: 2 });
+    await fetchNew();
+    if (!live()) return;
   }
-  return row;
+  const offer = fwOffer(d, board);
+  if (!offer) return problem("download");
+  fwGo("checked", { outcome: offer.version > current ? "new" : "current", board, source: offer.source, from: fwVer(current), to: offer.text });
+}
+async function fwStart() {
+  const f = ff.flow;
+  fwGo("progress", { job: 0, p0: null, t0: Math.floor(Date.now() / 1000) });
+  await (f.kind === "radio" ? fwLoad("/api/firmware/update", "POST", { id: f.id, source: f.source })
+    : fwLoad("/api/firmware/fast", "POST", { sender: f.id, node: f.node, board: f.board, source: f.source, profile: f.slow ? 0 : 1 }));
+  if (ff.flow !== f) return;
+  const j = fw.data?.job;
+  if (j && j.started >= f.t0 - 5) { f.job = j.started; fwPaint(); }
+  else fwGo("result", { ok: false, reason: /up to date/i.test(fw.msg) ? "up_to_date" : /GitHub|download|firmware for|image/i.test(fw.msg) ? "download" : "" });
+}
+// Follows the host's job: a running one is shown even after leaving the page and coming back.
+function fwFollow(d) {
+  const j = d.job;
+  if (!j) return;
+  if (!ff.flow && j.state === "running") ff.flow = { kind: j.node || j.fast ? "repeater" : "radio", step: "progress", node: j.node, id: j.id, job: j.started };
+  const f = ff.flow;
+  if (f?.step === "progress" && f.job === j.started && j.state !== "running") {
+    Object.assign(f, { step: "result", ok: j.state === "done", reason: j.reason,
+      unsure: j.state !== "done" && j.total > 0 && j.sent >= j.total && j.reason !== "went_back" });
+    if (f.kind === "repeater" && !f.slow && !f.ok && !f.unsure && !FW_NOT_SPEED.includes(f.reason)) f.failedFast = true;
+  }
+}
+function fwTimeLeft(f, j) {
+  if (!j || !j.sent) return "Getting ready…";
+  if (j.sent >= j.total) return "Almost done. Restarting…";
+  if (!f.p0) f.p0 = { at: Date.now(), sent: j.sent };
+  const rate = (j.sent - f.p0.sent) / ((Date.now() - f.p0.at) / 1000);
+  if (!(rate > 0)) return "This takes a few minutes.";
+  const mins = Math.max(1, Math.ceil((j.total - j.sent) / rate / 60));
+  return mins === 1 ? "About 1 minute left" : t("About {0} minutes left", mins);
+}
+const fwBtn = (text, onclick, primary, disabled) => el("button", { className: "wz-btn" + (primary ? " primary" : ""), textContent: text, onclick, disabled: !!disabled });
+function fwChoice(title, status, onclick, disabled, chosen) {
+  const b = el("button", { className: "wz-opt", disabled: !!disabled, onclick }, el("span", { style: "flex:1" }, el("b", { textContent: title }), el("span", { className: "wz-t", textContent: status })));
+  if (chosen !== undefined) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", chosen); b.append(el("span", { className: "wz-radio", style: "flex:none" })); }
+  return b;
+}
+function fwFlowBuild(w, d) {
+  const f = ff.flow, rep = f.kind === "repeater";
+  const box = el("div", { className: "wz" });
+  const order = rep ? ["which", "check", "ready", "progress", "result"] : ["check", "ready", "progress", "result"];
+  const at = order.indexOf(f.step === "checked" ? "check" : f.step === "which" && !rep ? "check" : f.step);
+  if (at >= 0) box.append(el("div", { className: "wz-dots", role: "img", "aria-label": t("Step {0} of {1}", at + 1, order.length) }, ...order.map((_, i) => el("i", { className: i <= at ? "on" : "" }))));
+  const head = (title, sub) => { box.append(el("h3", { textContent: title })); if (sub) box.append(el("p", { className: "wz-sub", textContent: sub })); };
+  const foot = (...kids) => box.append(el("div", { className: "wz-foot" }, ...kids));
+  const toStart = () => fwBtn("Back", rep ? () => fwGo("which") : fwHome);
+  if (f.step === "which") {
+    if (rep) {
+      head("Which repeater?");
+      const known = [...state.nodeInfo.values()].filter(n => n.role >= 1 && n.role <= 3 && !n.person).map(n => n.addr);
+      const reps = [...new Set([...known, ...(f.hits?.keys() || [])])].filter(a => !state.nodeInfo.get(a)?.person)
+        .map(addr => ({ addr, heard: fwHeard(addr) })).sort((a, b) => b.heard[0] - a.heard[0] || label(a.addr).localeCompare(label(b.addr)));
+      if (!reps.length) box.append(el("div", { className: "wz-note", textContent: "No repeater has been heard yet. Move closer to the repeater and wait a minute." }));
+      for (const r of reps) {
+        const b = fwChoice(label(r.addr), r.heard[1], () => fwGo("which", { node: r.addr }), false, f.node === r.addr);
+        b.querySelector("b").translate = false;
+        box.append(b);
+      }
+      foot(fwBtn("Back", fwHome), fwBtn("Continue", fwCheck, true, !f.node));
+    } else {
+      head("Which radio?");
+      for (const x of d.devices) box.append(fwChoice(FW_PRODUCTS[x.board_name] || "Radio", { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[x.kind] || x.kind,
+        () => fwGo("which", { id: x.id }), false, f.id === x.id));
+      foot(fwBtn("Back", fwHome), fwBtn("Continue", fwCheck, true));
+    }
+  } else if (f.step === "check") {
+    head(rep ? "Checking the repeater…" : "Checking your radio…");
+    const names = ["Your radio", rep ? "The repeater" : null, "The new version"];
+    box.append(el("ul", { className: "wz-chk" }, ...names.map((n, i) => n && el("li", { className: i < f.at ? "done" : i === f.at ? "run" : "wait" },
+      el("span", { className: "wz-st" }), el("span", { textContent: n }))).filter(Boolean)));
+    foot(toStart());
+  } else if (f.step === "checked") {
+    if (f.outcome === "new") {
+      head("New version available");
+      box.append(el("p", { className: "wz-sub" }, el("b", { textContent: f.name, translate: false }), ": ", el("span", { textContent: t("version {0} → {1}", f.from, f.to) })));
+      foot(toStart(), fwBtn("Continue", () => fwGo("ready"), true));
+    } else if (f.outcome === "current") {
+      head("Already up to date", rep ? "The repeater has the newest version." : "Your radio has the newest version.");
+      foot(toStart(), fwBtn("Done", fwHome, true));
+    } else {
+      const [title, todo] = FW_PROBLEMS[f.problem];
+      head(title, todo);
+      if (f.problem === "not_admin") box.append(el("div", { className: "wz-note mono", style: "user-select:all;overflow-wrap:anywhere", textContent: state.me || "", translate: false }));
+      foot(toStart(), fwBtn("Try again", fwCheck, true));
+    }
+  } else if (f.step === "ready") {
+    head("Ready");
+    const lines = rep ? ["Stand within about 20 metres of the repeater, with a clear view of it if you can.", "It takes a few minutes.",
+      "The repeater is offline while it updates.", "Keep Må:rse open and do not move your radio."]
+      : ["It takes a few minutes.", "Your radio is offline while it updates.", "Keep Må:rse open and do not unplug your radio."];
+    box.append(el("ul", { className: "wz-chk" }, ...lines.map(l => el("li", { textContent: l }))));
+    if (rep) {
+      box.append(el("h3", { textContent: "Send speed" }));
+      if (f.failedFast) box.append(el("p", { className: "wz-sub", textContent: "The fast speed failed last time. Choose Slower." }));
+      box.append(fwChoice("Fast", f.failedFast ? "Failed last time" : "Recommended", () => fwGo("ready", { slow: false }), false, !f.slow),
+        fwChoice("Slower", f.failedFast ? "Recommended now" : "Copes better with a weak signal", () => fwGo("ready", { slow: true }), false, !!f.slow));
+    }
+    foot(fwBtn("Back", () => fwGo("checked")), fwBtn("Start update", fwStart, true));
+  } else if (f.step === "progress") {
+    head(rep ? "Updating the repeater" : "Updating your radio");
+    const j = d.job && d.job.started === f.job ? d.job : null;
+    const bar = el("div", { className: "progress fw-big", role: "progressbar" }, el("div"));
+    bar.firstChild.style.width = (j?.total ? Math.floor(100 * j.sent / j.total) : 0) + "%";
+    box.append(bar, el("p", { className: "wz-sub", textContent: fwTimeLeft(f, j) }),
+      el("p", { className: "wz-sub", textContent: rep ? "Keep Må:rse open and do not move your radio." : "Keep Må:rse open and do not unplug your radio." }));
+    // Once everything is sent, stopping would only make the radio go back.
+    if (j && (!j.total || j.sent < j.total)) box.append(el("button", { className: "wz-link", textContent: "Stop", onclick: () => fwLoad("/api/firmware/stop", "POST", {}) }));
+  } else if (f.step === "result") {
+    const title = f.ok ? (rep ? "The repeater is updated" : "Your radio is updated") : f.unsure ? "We could not confirm the update"
+      : rep ? "Nothing was changed, the repeater works as before" : "Nothing was changed, your radio works as before";
+    const why = f.ok ? "" : f.unsure ? "Wait a few minutes, then try again to check." : FW_WHY[f.reason] || "Something went wrong along the way.";
+    box.append(el("div", { className: "wz-big" }, el("div", { className: "wz-badge" + (f.ok ? "" : " bad"), textContent: f.ok ? "✓" : "!" }), el("h3", { textContent: title }), why ? el("p", { className: "wz-sub", textContent: why }) : ""));
+    if (!f.ok && f.failedFast && !f.slow) box.append(el("p", { className: "wz-sub", textContent: "Try again and choose the slower speed. What was already sent is kept." }));
+    if (f.ok) foot(fwBtn("Done", fwHome, true));
+    else foot(fwBtn("Done", fwHome), fwBtn("Try again", () => (rep && !f.node ? fwBegin("repeater") : fwCheck()), true));
+  } else if (f.step === "trial") {
+    const dev = d.devices.find(x => x.id === f.id);
+    if (!dev?.trial) { head("Your radio is ready"); foot(fwBtn("Done", fwHome, true)); }
+    else {
+      head("A new version is being tried out", t("{0} minutes left. Keep it if your radio works as it should.", Math.max(1, Math.ceil(dev.trial_left / 60))));
+      const answer = keep => async () => { await fwLoad("/api/firmware/confirm", "POST", { id: dev.id, keep }); fwHome(); };
+      foot(fwBtn("Back", fwHome), fwBtn("Keep this version", answer(true), true));
+      // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+      box.append(dev.kind === "wifi-modem" ? el("p", { className: "wz-sub", textContent: "To go back, restart the radio." }) : el("button", { className: "wz-link", textContent: "Go back to the old version", onclick: answer(false) }));
+    }
+  }
+  w.append(box);
+}
+// The page itself: at most two big choices.
+function fwHomeBuild(w, d) {
+  const box = el("div", { className: "wz" });
+  if (!(transport instanceof WsTransport)) {
+    box.append(el("div", { className: "wz-note", textContent: "Updating needs the Må:rse program on a computer or a phone, with your radio connected to it." }));
+  } else {
+    const dev = d.devices;
+    if (dev.length) {
+      const status = dev.some(x => x.trial) ? "A new version is being tried out" : dev.some(x => ff.own ? x.local_newer : x.github_newer) ? "A new version is ready"
+        : dev.every(x => x.board && x.state !== 255) && d.github.checked_at ? "Up to date" : "Check for a new version";
+      box.append(fwChoice("Update my radio", status, () => fwBegin("radio")));
+    }
+    box.append(fwChoice("Update a repeater", fwSenders(d).length ? "A repeater near you" : "Connect your own radio first", () => fwBegin("repeater")));
+  }
+  w.append(box);
 }
 function fwBuild(w) {
   const d = fw.data;
+  if (d) fwFollow(d);
+  const adv = document.getElementById("fw-adv");
+  if (adv) adv.hidden = !!ff.flow;
+  if (ff.flow && d) { fwFlowBuild(w, d); return; }
   if (fw.err) w.append(el("div", { className: "warn", textContent: fw.err }));
-  if (!d) { w.append(el("p", { className: "hint", textContent: "Loading…" })); return; }
-  w.append(el("h3", { textContent: "Your radios" }));
-  if (!d.devices.length) w.append(el("p", { className: "hint", textContent: "No radio is connected to this computer. A radio on USB or on Wi-Fi shows up here." }));
-  for (const dev of d.devices) w.append(fwDeviceRow(dev));
-  const j = d.job;
-  if (j && (j.state === "running" || Date.now() / 1000 - j.started < 1800)) {
-    const pct = j.total ? Math.floor(100 * j.sent / j.total) : 0;
-    const box = el("div", { className: "row" }, el("b", { textContent: `${j.name} → ${j.version}` }), " ",
-      el("span", { className: "hint", textContent: j.state === "error" ? "Failed: " + j.text : `${j.text} (${pct} %)` }));
-    const bar = el("div", { className: "progress" }, el("div"));
-    bar.firstChild.style.width = (j.state === "done" ? 100 : pct) + "%";
-    box.append(bar);
-    if (j.state === "running") box.append(el("div", { className: "row" }, el("button", { textContent: "Stop", onclick: () => fwLoad("/api/firmware/stop", "POST", {}) })));
-    w.append(box);
-  }
+  if (!d && transport instanceof WsTransport) { w.append(el("p", { className: "hint", textContent: "Loading…" })); return; }
+  fwHomeBuild(w, d);
+  const info = document.getElementById("fw-adv-info");
+  if (info && d) { info.replaceChildren(); fwAdvanced(info, d); }
+}
+function fwAdvanced(w, d) {
   if (fw.msg) w.append(el("p", { className: "hint", textContent: fw.msg }));
-  w.append(el("h3", { textContent: "Where the firmware comes from" }));
-  const gh = d.github;
-  const have = gh.boards.map(b => `${b.name} ${b.version_text}`).join(", ");
-  const check = el("button", { textContent: "Check for a new release", onclick: () => fwLoad("/api/firmware/check", "POST", {}) });
-  w.append(el("div", { className: "row" }, el("b", { textContent: "Latest release on GitHub" }), " ",
-    el("span", { className: "hint", textContent: (have || "nothing found yet") + " · checked " + fwAgo(gh.checked_at) + (gh.error ? " · " + gh.error : "") }), check));
-  if (d.local.length) w.append(el("div", { className: "row" }, el("b", { textContent: "Your own files" }), " ",
-    el("span", { className: "hint", textContent: d.local.map(b => `${b.name} ${b.version_text}` + (b.image ? "" : " (image missing)")).join(", ") })));
+  if (d.local.length) {
+    const cb = el("input", { type: "checkbox", checked: ff.own });
+    cb.onchange = () => { ff.own = cb.checked; fwPaint(); };
+    w.append(el("label", { className: "row" }, cb, " ", el("span", { textContent: "Use my own file instead of the latest release" })),
+      el("p", { className: "hint", textContent: t("Your own files: {0}", d.local.map(b => `${b.name} ${b.version_text}` + (b.image ? "" : " " + t("(image missing)"))).join(", ")) }));
+  }
+  for (const x of d.devices) w.append(el("p", { className: "hint", textContent: [x.board_name || "Radio", String(x.name).startsWith("modem ") ? "" : x.name, x.current_text].filter(Boolean).join(" · "), translate: false }));
+  const have = d.github.boards.map(b => `${b.name} ${b.version_text}`).join(", ");
+  w.append(el("p", { className: "hint", textContent: t("Latest release on GitHub: {0}", have || t("nothing found yet")) }),
+    el("button", { textContent: "Check for a new release", onclick: () => fwLoad("/api/firmware/check", "POST", {}) }));
+  if (d.job) w.append(el("p", { className: "hint" }, el("span", { textContent: "Last update:" }), " ", el("span", { textContent: d.job.text })));
   if (!d.can_verify) w.append(el("p", { className: "hint", textContent: "This build of the host has no release key, so it cannot check signatures itself; the radio still does." }));
 }
 function fwUploadBox() {
@@ -5468,11 +5865,17 @@ function fwUploadBox() {
 
 function renderFirmware(box) {
   $("chat-title").textContent = "Firmware update";
-  $("chat-sub").textContent = "Signed firmware over USB, Bluetooth, Wi-Fi or the network";
+  $("chat-sub").textContent = "";
   const host = el("div", { id: "fw-host" });
-  box.append(host, fwUploadBox(), el("h3", { textContent: "Update the connected radio directly" }));
+  const adv = el("details", { id: "fw-adv", className: "wz-det", open: ff.advOpen });
+  adv.ontoggle = () => { ff.advOpen = adv.open; };
+  const inner = el("div", {});
+  adv.append(el("summary", { textContent: "Advanced" }), inner);
+  box.append(host, adv);
+  inner.append(el("div", { id: "fw-adv-info" }), fwUploadBox(), el("h3", { textContent: "Update the connected radio directly" }));
   fwBuild(host);
   if (Date.now() - fw.at > 3000) fwLoad(); else fwSchedule();
+  box = inner;
   targetPicker(box);
   if (!ota.running) ota.target = state.target;
   const w = document.createElement("div");
@@ -5480,7 +5883,7 @@ function renderFirmware(box) {
     from <code>maarse-sign</code>. The node only installs firmware that is signed with the release key, is for exactly this board
     and is newer than the running one. Over the network only administrators can update, and it takes a long time:
     about 300 KB is over 2,300 chunks. Consider switching to a fast radio setting (SF7, 250 kHz) first.
-    If the node loses power during the installation itself (about 10 sec. on nRF52840), it must be rescued over USB (double-press reset).</div>
+    A new firmware runs on trial for 15 minutes: when the node is back, press Fetch status and then Keep this version, or it goes back to the old one.</div>
     <p>Blank board, other firmware, or a node that will not start? Use the <a href="flash.html" target="_blank" rel="noopener">web flasher</a> over USB.</p>`;
   const f = document.createElement("div"); f.className = "form";
   const row = (lbl, el) => { const l = document.createElement("label"); l.textContent = lbl; f.append(l, el); return el; };
@@ -5530,6 +5933,12 @@ function renderFirmware(box) {
   const ask = document.createElement("button"); ask.textContent = "Fetch status"; ask.disabled = ota.running || !transport;
   ask.onclick = () => { ota.target = state.target; otaSend(Cmd.otaStatus()); clearTimeout(ota.timer); };
   const btns = document.createElement("div"); btns.className = "row"; btns.append(go, stop, ask);
+  if (st?.state === 6) {
+    // On trial: without this answer the node goes back to its old firmware.
+    const answer = keep => () => { ota.target = state.target; otaSend(Cmd.otaConfirm(0, keep)); clearTimeout(ota.timer); };
+    btns.append(el("button", { className: "primary", textContent: "Keep this version", disabled: !transport, onclick: answer(true) }),
+                el("button", { textContent: "Go back to the old version", disabled: !transport, onclick: answer(false) }));
+  }
   f.append(document.createElement("span"), btns);
   w.appendChild(f);
   box.appendChild(w);
@@ -6368,10 +6777,9 @@ function setView(v) {
       state.statsTimer = setInterval(poll, 10000);
     }
     if (v === "profile") { transport.send(Cmd.getSharing()); transport.send(Cmd.getName()); transport.send(Cmd.getSite()); }
-    if (v === "range") { transport.send(Cmd.getRangeTest()); transport.send(Cmd.getRadio()); }
     if (v === "experimental") {
       // Only the battery tab needs the status; asking costs nothing on air.
-      const poll = () => { if (xp.tab === "battery") transport?.send(Cmd.getStats()); };
+      const poll = () => { if (xp.tab === "battery") askBattery(); };
       poll(); state.statsTimer = setInterval(poll, 10000);
     }
     if (v === "network") {
@@ -6924,7 +7332,7 @@ function renderExperimental(box) {
   wrap.append(el("p", { className: "muted", textContent: "These tools are new. They only read from the radio and never change how messages are sent. Numbers can be rough." }));
   const tabs = el("div", { className: "xp-tabs" });
   for (const [k, label] of [["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
-    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { xp.tab = k; xp.msg = ""; if (k === "battery") transport?.send(Cmd.getStats()); renderChat(); } }));
+    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { xp.tab = k; xp.msg = ""; if (k === "battery") askBattery(); renderChat(); } }));
   }
   wrap.append(tabs);
   if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
@@ -6937,7 +7345,7 @@ function xpBatteryTab(wrap) {
   const parts = [["Basic running", v(121)], ["Listening", v(122)], ["Sending", v(123)], ["GPS", v(124)]];
   const total = parts.reduce((s, [, x]) => s + (x || 0), 0);
   wrap.append(el("h3", { textContent: "Radio battery" }));
-  if (pct === undefined && !mv) { wrap.append(el("p", { className: "muted", textContent: "No battery value from the radio yet." })); return; }
+  if (pct === undefined && !mv) { wrap.append(el("p", { className: "muted", textContent: "No battery value from the radio yet." })); xpPowerReport(wrap); return; }
   const line = el("div", { className: "xp-bar" }, el("b", { textContent: pct === undefined ? "–" : pct + " %" }));
   if (mv) line.append(el("span", { className: "muted", textContent: (mv / 1000).toFixed(2) + " V" }));
   if (ext) line.append(el("span", { textContent: "charging or on USB power" }));
@@ -6948,12 +7356,13 @@ function xpBatteryTab(wrap) {
   if (!ext && fall !== undefined) info.append(el("span", { className: "muted", textContent: `${(fall / 10).toFixed(1)} % per hour` }));
   wrap.append(info);
   wrap.append(el("h3", { textContent: "What uses power" }));
-  if (!total) { wrap.append(el("p", { className: "muted", textContent: "The radio does not say what uses power. This needs a WisMesh Tag with new firmware." })); return; }
+  if (!total) { wrap.append(el("p", { className: "muted", textContent: "The radio does not say what uses power. This needs a WisMesh Tag with new firmware." })); xpPowerReport(wrap); return; }
   for (const [name, x = 0] of parts) {
     wrap.append(el("div", { className: "sn-mrow" }, el("span", { textContent: name }), el("span", { textContent: name === "GPS" && !x ? "off" : `${(x / 10).toFixed(1)} mA · ${Math.round(x * 100 / total)} %` })),
       el("div", { className: "sn-meter" }, el("div", { style: `width:${x * 100 / total}%` })));
   }
   wrap.append(el("p", { textContent: `about ${(total / 10).toFixed(1)} mA` }), el("p", { className: "muted", textContent: "Estimated from typical values and time on air: the radio cannot measure current. The time left is estimated until the battery voltage has been followed for an hour off power, and measured after that." }));
+  xpPowerReport(wrap);
 }
 function xpSpectrumTab(wrap) {
   const d = xp.dom = {};
@@ -7164,367 +7573,9 @@ function xpPlayer(host, r, name) {
 }
 
 
-// ---------- range test (see maarse-core/src/rangetest.rs and docs/FIELD-TEST.md) ----------
-// One node is the beacon, the other the receiver. The receiver's packets are
-// logged here with the phone's GPS position (if the browser allows it), so
-// the distance to the beacon can be worked out afterwards.
-
-const RT_MODES = ["Off", "Beacon", "Receiver"];
-const RT_SF_COLORS = { 7: "#2f7ed8", 8: "#17a589", 9: "#8e5ad6", 10: "#d08a2c", 11: "#cc4f8f", 12: "#7a9a1e" };
-const rt = {
-  state: null, power: [], rows: [], tx: [],
-  form: Object.assign({ mode: 2, interval: 10, cycle: false, sfs: [7, 8, 9, 10, 11, 12], perStep: 5, pad: 0, persist: false, sendPos: false, lat: "", lon: "" },
-    store.get("rangeForm", {})),
-  ref: store.get("rangeRef", { lat: "", lon: "" }), // the beacon's position, if it does not send one
-  profile: store.get("rangeProfile", null),         // { base, rx, tx } in mA, measured by the user
-  capacity: store.get("rangeCapacity", ""),          // battery capacity in mAh
-  xAxis: "time", gps: null, gpsErr: "", watch: null, poll: null, raf: 0,
-};
-
-function rtConfigBytes(f, mode) {
-  const mask = f.cycle ? f.sfs.reduce((m, sf) => m | 1 << (sf - 7), 0) : 0;
-  const lat = Math.round((parseFloat(String(f.lat).replace(",", ".")) || 0) * 1e7);
-  const lon = Math.round((parseFloat(String(f.lon).replace(",", ".")) || 0) * 1e7);
-  const flags = (f.persist ? 1 : 0) | (f.sendPos && (lat || lon) ? 2 : 0);
-  return [mode, flags, ...u16(Math.max(2, Math.min(255, +f.interval || 10))), mask, Math.max(1, Math.min(50, +f.perStep || 5)),
-    Math.max(0, Math.min(200, +f.pad || 0)), ...u32(lat), ...u32(lon)];
-}
-Cmd.setRangeTest = (f, mode) => frame(0x2a, rtConfigBytes(f, mode));
-Cmd.getRangeTest = () => frame(0x2b);
-
-function rtDecodeConfig(f, o) {
-  return { mode: f[o], flags: f[o + 1], interval: f[o + 2] | f[o + 3] << 8, mask: f[o + 4], perStep: f[o + 5], pad: f[o + 6],
-           lat: i32(f, o + 7) / 1e7, lon: i32(f, o + 11) / 1e7 };
-}
-// Range test events (0xa8-0xab); null for other frames.
-function rtDecodeEvent(f) {
-  switch (f[0]) {
-    case 0xa8: {
-      const perSf = [];
-      for (let o = 30; o + 12 <= f.length; o += 12)
-        perSf.push({ sf: f[o], rx: f[o + 1] | f[o + 2] << 8, lost: f[o + 3] | f[o + 4] << 8, rssiAvg: s16(f, o + 5), rssiMin: s16(f, o + 7),
-                     snrAvg: s16(f, o + 9) / 4, snrMin: s8(f[o + 11]) });
-      return { type: "rangeState", cfg: rtDecodeConfig(f, 1), sf: f[16], synced: !!(f[17] & 1), count: rd32(f, 18), missed: rd32(f, 22), seq: rd32(f, 26), perSf };
-    }
-    case 0xa9: return { type: "rangeRx", uptimeMs: rd32(f, 1), sender: hex(f.slice(5, 9)), seq: rd32(f, 9), sf: f[13], rssi: s16(f, 14), snr: s8(f[16]),
-                        len: f[17], lost: f[18] | f[19] << 8, skipped: f[20] | f[21] << 8, txPower: s8(f[22]), beaconMv: f[23] | f[24] << 8,
-                        pos: f.length >= 33 ? { lat: i32(f, 25) / 1e7, lon: i32(f, 29) / 1e7 } : null };
-    case 0xaa: return { type: "rangeTx", uptimeMs: rd32(f, 1), seq: rd32(f, 5), sf: f[9], slot: f[10], interval: f[11] | f[12] << 8,
-                        airMs: f[13] | f[14] << 8, chargeMaMs: rd32(f, 15), skipped: f[19] | f[20] << 8 };
-    case 0xab: {
-      const phases = [];
-      for (let o = 20; o + 12 <= f.length && phases.length < 3; o += 12) phases.push({ secs: rd32(f, o), txMs: rd32(f, o + 4), chargeMas: rd32(f, o + 8) });
-      return { type: "power", uptime: rd32(f, 1), mv: f[5] | f[6] << 8, ext: s8(f[7]), mode: f[8], txPower: s8(f[9]),
-               base: (f[10] | f[11] << 8) / 10, rx: (f[12] | f[13] << 8) / 10, tx: (f[14] | f[15] << 8) / 10, txPackets: rd32(f, 16), phases };
-    }
-  }
-  return null;
-}
-
-// Great-circle distance in metres.
-function haversine(lat1, lon1, lat2, lon2) {
-  const r = Math.PI / 180, R = 6371008.8;
-  const a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
-}
-function rtRefPos(row) {
-  if (row?.bLat !== undefined && row.bLat !== "") return { lat: row.bLat, lon: row.bLon };
-  const lat = parseFloat(String(rt.ref.lat).replace(",", ".")), lon = parseFloat(String(rt.ref.lon).replace(",", "."));
-  return isFinite(lat) && isFinite(lon) && (lat || lon) ? { lat, lon } : null;
-}
-const rtFmtDist = m => m === "" || m === undefined ? "–" : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`;
-
-function rtGpsStart() {
-  if (rt.watch !== null) return;
-  if (!navigator.geolocation) { rt.gpsErr = "This browser has no location service"; return; }
-  rt.watch = navigator.geolocation.watchPosition(
-    p => { rt.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() }; rt.gpsErr = ""; rtRefresh(); },
-    e => { rt.gpsErr = e.message || "Position not available"; rtRefresh(); },
-    { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
-}
-function rtGpsStop() {
-  if (rt.watch !== null) navigator.geolocation?.clearWatch(rt.watch);
-  rt.watch = null;
-}
-
-function rtOnEvent(ev) {
-  switch (ev.type) {
-    case "rangeState": rt.state = ev; break;
-    case "rangeRx": {
-      const g = rt.gps && Date.now() - rt.gps.at < 15000 ? rt.gps : null;
-      const row = { time: new Date(), uptimeMs: ev.uptimeMs, sender: ev.sender, seq: ev.seq, sf: ev.sf, rssi: ev.rssi, snr: ev.snr, len: ev.len,
-                    lost: ev.lost, skipped: ev.skipped, txPower: ev.txPower, beaconMv: ev.beaconMv,
-                    bLat: ev.pos ? ev.pos.lat : "", bLon: ev.pos ? ev.pos.lon : "",
-                    lat: g ? g.lat : "", lon: g ? g.lon : "", acc: g ? Math.round(g.acc) : "" };
-      const ref = rtRefPos(row);
-      row.dist = g && ref ? haversine(ref.lat, ref.lon, g.lat, g.lon) : "";
-      rt.rows.push(row);
-      break;
-    }
-    case "rangeTx": rt.tx.push({ time: new Date(), ...ev }); if (rt.tx.length > 5000) rt.tx.shift(); break;
-    case "power": rt.power.push({ time: new Date(), ...ev }); break;
-  }
-  rtRefresh();
-}
-
-// Re-draws the live part of the page (not the form, so typing is not lost).
-function rtRefresh() {
-  if (state.view !== "range" || rt.raf) return;
-  rt.raf = requestAnimationFrame(() => { rt.raf = 0; const box = $("rt-live"); if (box) rtRenderLive(box); });
-}
-
-function rtSection(box, title, help) {
-  const w = el("div", { className: "warn" }); w.style.maxWidth = "760px"; w.style.marginBottom = "12px"; w.style.minWidth = "0";
-  w.append(el("b", {}, title)); if (help) w.append(el("div", { className: "muted" }, help));
-  box.appendChild(w); return w;
-}
-function rtTable(head, rows) {
-  const t = el("table", { className: "stats" }); t.style.marginTop = "8px"; t.style.maxWidth = "760px";
-  const h = t.insertRow(); h.className = "group"; for (const x of head) h.insertCell().textContent = x;
-  for (const r of rows) { const tr = t.insertRow(); for (const x of r) tr.insertCell().textContent = x; }
-  // Wide tables scroll sideways on a phone instead of widening the page.
-  const w = el("div", {}, t); w.style.overflowX = "auto"; w.style.maxWidth = "100%";
-  return w;
-}
-
-function renderRange(box) {
-  $("chat-title").textContent = "Range test"; $("chat-sub").textContent = "Field measurement of range, loss and power use";
-  const f = rt.form;
-  const save = () => store.set("rangeForm", f);
-  const intro = rtSection(box, "How it works",
-    "Two nodes with the same radio settings: one is the beacon (left at a fixed spot), the other the receiver (with you, connected to this page). " +
-    "Every received beacon is logged with RSSI, SNR, SF and your GPS position. Lost beacons are counted from gaps in the sequence numbers. " +
-    "The beacon's packets are not mesh packets: no repeater forwards them, so only the direct link is measured. Step-by-step procedure: docs/FIELD-TEST.md.");
-  if (transport instanceof WsTransport) intro.append(el("div", {}, el("b", {}, "Connect directly to the node via USB or Bluetooth: maarse-host has no radio of its own.")));
-
-  // Settings
-  const sw = rtSection(box, "Settings",
-    "Interval: seconds between beacons; the beacon raises it per SF if the duty cycle needs it. With SF cycling the beacon steps through the chosen SFs, " +
-    "with the given number of beacons on each, and the receiver follows by itself. Without cycling both stay on the SF in the radio settings.");
-  const num = (key, label, min, max, title) => {
-    const i = el("input", { type: "number", min, max, value: f[key], title }); i.style.width = "80px";
-    i.onchange = () => { f[key] = +i.value; save(); };
-    const l = el("label", {}, label + " "); l.append(i); l.style.marginRight = "12px"; return l;
-  };
-  const r1 = el("div", { className: "row" }); r1.style.marginTop = "8px"; r1.style.flexWrap = "wrap";
-  r1.append(num("interval", "Interval (s)", 2, 255, "2-255 s"), num("perStep", "Beacons per SF", 1, 50, "With SF cycling"),
-    num("pad", "Extra bytes", 0, 200, "Makes each beacon longer, to test the airtime of real messages"));
-  sw.append(r1);
-  const r2 = el("div", { className: "row" }); r2.style.marginTop = "6px"; r2.style.flexWrap = "wrap";
-  const cyc = el("input", { type: "checkbox", checked: f.cycle }); cyc.onchange = () => { f.cycle = cyc.checked; save(); };
-  const cl = el("label", {}, cyc, " Cycle through SF:"); cl.style.marginRight = "8px"; r2.append(cl);
-  for (let sf = 7; sf <= 12; sf++) {
-    const c = el("input", { type: "checkbox", checked: f.sfs.includes(sf) });
-    c.onchange = () => { f.sfs = c.checked ? [...new Set([...f.sfs, sf])].sort((a, b) => a - b) : f.sfs.filter(x => x !== sf); save(); };
-    const l = el("label", {}, c, ` ${sf}`); l.style.marginRight = "8px"; l.style.color = RT_SF_COLORS[sf]; r2.append(l);
-  }
-  sw.append(r2);
-  const pers = el("input", { type: "checkbox", checked: f.persist }); pers.onchange = () => { f.persist = pers.checked; save(); };
-  const pl = el("label", {}, pers, " Keep after restart (stored in flash; for a beacon that is carried to its spot without a phone)");
-  pl.style.display = "block"; pl.style.marginTop = "6px"; sw.append(pl);
-
-  // Beacon position
-  const pw = rtSection(box, "Beacon position",
-    "Used for the distance to each received beacon. The beacon can send it in every packet (8 bytes more); otherwise enter it on the receiver's phone. " +
-    "Without either, the beacon sends its shared position if sharing is on.");
-  const lat = el("input", { placeholder: "Latitude, e.g. 56.1567", value: f.lat || rt.ref.lat });
-  const lon = el("input", { placeholder: "Longitude, e.g. 10.2107", value: f.lon || rt.ref.lon });
-  const keep = () => { f.lat = rt.ref.lat = lat.value.trim(); f.lon = rt.ref.lon = lon.value.trim(); save(); store.set("rangeRef", rt.ref); };
-  lat.onchange = keep; lon.onchange = keep;
-  const here = el("button", { textContent: "Use this phone's position" });
-  here.onclick = () => navigator.geolocation?.getCurrentPosition(p => { lat.value = p.coords.latitude.toFixed(6); lon.value = p.coords.longitude.toFixed(6); keep(); },
-    e => log("Position: " + e.message), { enableHighAccuracy: true, timeout: 20000 });
-  const sp = el("input", { type: "checkbox", checked: f.sendPos }); sp.onchange = () => { f.sendPos = sp.checked; save(); };
-  const r3 = el("div", { className: "row" }); r3.style.marginTop = "8px"; r3.style.flexWrap = "wrap";
-  for (const i of [lat, lon]) { i.style.flex = "1 1 140px"; i.style.minWidth = "0"; }
-  r3.append(lat, lon, here);
-  const spl = el("label", {}, sp, " The beacon sends this position in every packet"); spl.style.display = "block"; spl.style.marginTop = "6px";
-  pw.append(r3, spl);
-
-  // Start / stop
-  const cw = rtSection(box, "Start");
-  const r4 = el("div", { className: "row" }); r4.style.marginTop = "8px"; r4.style.flexWrap = "wrap";
-  const start = mode => () => {
-    if (!transport) return log("Not connected");
-    if (mode === 1 && f.cycle && !f.sfs.length) return log("Choose at least one SF to cycle through");
-    keep();
-    transport.send(Cmd.setRangeTest(f, mode));
-    if (mode === 2) { rtGpsStart(); clearInterval(rt.poll); rt.poll = setInterval(() => transport?.send(Cmd.getRangeTest()), 15000); }
-    else clearInterval(rt.poll);
-  };
-  const bb = el("button", { textContent: "Start beacon", className: "primary" }); bb.onclick = start(1);
-  const br = el("button", { textContent: "Start receiver", className: "primary" }); br.onclick = start(2);
-  const bs = el("button", { textContent: "Stop" }); bs.onclick = () => { transport?.send(Cmd.setRangeTest(f, 0)); clearInterval(rt.poll); };
-  const bg = el("button", { textContent: "Phone GPS on" }); bg.onclick = () => { rtGpsStart(); rtRefresh(); };
-  const bc = el("button", { textContent: "Clear log" });
-  bc.onclick = async () => { if (rt.rows.length && !await askConfirm("Clear the logged packets? Export them first if you need them.")) return; rt.rows = []; rt.tx = []; rt.power = []; rtRefresh(); };
-  r4.append(bb, br, bs, bg, bc);
-  cw.append(r4);
-  const r5 = el("div", { className: "row" }); r5.style.marginTop = "6px"; r5.style.flexWrap = "wrap";
-  for (const [label, fn] of [["Export received (CSV)", rtCsvRx], ["Export beacons sent (CSV)", rtCsvTx], ["Export power (CSV)", rtCsvPower]]) {
-    const b = el("button", { textContent: label }); b.onclick = () => rtExport(fn()); r5.append(b);
-  }
-  cw.append(r5);
-
-  const live = el("div", { id: "rt-live" });
-  box.appendChild(live);
-  rtRenderLive(live);
-}
-
-function rtRenderLive(box) {
-  box.replaceChildren();
-  const st = rt.state, rows = rt.rows;
-  // Status
-  const sw = rtSection(box, "Status");
-  const gps = rt.gps ? `${rt.gps.lat.toFixed(5)}, ${rt.gps.lon.toFixed(5)} (±${Math.round(rt.gps.acc)} m, ${Math.round((Date.now() - rt.gps.at) / 1000)} s old)`
-    : rt.watch !== null ? (rt.gpsErr || "Waiting for a position…") : (rt.gpsErr || "Off");
-  const last = rows[rows.length - 1];
-  const lines = [["Mode", st ? RT_MODES[st.cfg.mode] || "?" : "Unknown (old firmware?)"]];
-  if (st && st.cfg.mode === 1) {
-    lines.push(["Next beacon", `#${st.seq} on SF${st.sf}`], ["Beacons queued", st.count],
-      ["Not transmitted (duty cycle / busy channel)", st.missed]);
-    const t = rt.tx[rt.tx.length - 1];
-    if (t) lines.push(["Last beacon", `#${t.seq} SF${t.sf}, ${t.airMs} ms on air, every ${t.interval} s, ≈ ${(t.chargeMaMs / 3600).toFixed(1)} µAh (estimate)`]);
-  }
-  if (st && st.cfg.mode === 2) {
-    const tot = st.count + st.missed;
-    const how = st.synced ? " (following the beacon's SF schedule)" : st.cfg.mask ? " (waiting for the beacon on the first SF of the cycle)" : "";
-    lines.push(["Listening on", `SF${st.sf}${how}`],
-      ["Received / lost", `${st.count} / ${st.missed}${tot ? ` (${(100 * st.missed / tot).toFixed(1)} % loss)` : ""}`]);
-    if (last) {
-      const ago = Math.round((Date.now() - last.time) / 1000);
-      lines.push(["Last beacon", `#${last.seq} SF${last.sf}: ${last.rssi} dBm, SNR ${last.snr} dB, ${ago} s ago${last.dist !== "" ? ", " + rtFmtDist(last.dist) : ""}`]);
-      if (last.beaconMv) lines.push(["Beacon battery", `${(last.beaconMv / 1000).toFixed(2)} V`]);
-    }
-  }
-  lines.push(["Phone GPS", gps]);
-  sw.append(rtTable(["", ""], lines));
-
-  // Per-SF results from the node
-  if (st && st.perSf.length) {
-    const maxDist = sf => { const d = rows.filter(r => r.sf === sf && r.dist !== "").map(r => r.dist); return d.length ? rtFmtDist(Math.max(...d)) : "–"; };
-    const pw = rtSection(box, "Results per SF", "Counted on the receiver since it was started. Loss is from sequence gaps, minus beacons the beacon itself could not send.");
-    pw.append(rtTable(["SF", "Received", "Lost", "Loss", "RSSI avg / min", "SNR avg / min", "Farthest heard"], st.perSf.map(p => [
-      "SF" + p.sf, p.rx, p.lost, p.rx + p.lost ? (100 * p.lost / (p.rx + p.lost)).toFixed(1) + " %" : "–",
-      `${p.rssiAvg} / ${p.rssiMin} dBm`, `${p.snrAvg.toFixed(1)} / ${p.snrMin} dB`, maxDist(p.sf)])));
-  }
-
-  // Chart
-  if (rows.length) {
-    const cw = rtSection(box, "RSSI, SNR and loss");
-    const sel = el("select"); sel.append(new Option("Over time", "time"), new Option("Over distance", "dist")); sel.value = rt.xAxis;
-    sel.onchange = () => { rt.xAxis = sel.value; rtRefresh(); };
-    const r = el("div", { className: "row" }); r.style.marginTop = "6px"; r.append(sel); cw.append(r);
-    const c = el("div"); c.innerHTML = rtChart(rows, rt.xAxis); cw.append(c);
-    const lg = el("div", { className: "muted" });
-    for (const sf of [...new Set(rows.map(x => x.sf))].sort((a, b) => a - b)) {
-      const s = el("span", {}, `● SF${sf}  `); s.style.color = RT_SF_COLORS[sf] || "inherit"; lg.append(s);
-    }
-    const ls = el("span", {}, "▮ lost beacons"); ls.style.color = "var(--warn)"; lg.append(ls);
-    cw.append(lg);
-  }
-
-  // Power
-  rtRenderPower(box);
-
-  // Log table (newest first)
-  if (rows.length) {
-    const lw = rtSection(box, `Received beacons (${rows.length})`, rows.length > 200 ? "The newest 200 are shown; the export has all of them." : "");
-    lw.append(rtTable(["Time", "Seq", "SF", "RSSI", "SNR", "Lost", "Distance", "Position"], rows.slice(-200).reverse().map(x => [
-      x.time.toLocaleTimeString("en-GB"), x.seq, x.sf, x.rssi + " dBm", x.snr + " dB", x.lost || "", rtFmtDist(x.dist),
-      x.lat !== "" ? `${x.lat.toFixed(5)}, ${x.lon.toFixed(5)}` : "–"])));
-  }
-}
-
-// An SVG chart: RSSI on top, SNR below, lost beacons as red bars along the bottom.
-function rtChart(rows, axis) {
-  const W = 720, H = 300, L = 46, R = 10, T = 10, mid = 150, B = 30;
-  let pts = rows.map(r => ({ r, x: axis === "dist" ? r.dist : (r.time - rows[0].time) / 60000 }));
-  if (axis === "dist") pts = pts.filter(p => p.x !== "");
-  if (!pts.length) return `<div class="muted">No positions yet: turn on the phone's GPS and enter the beacon's position.</div>`;
-  const xs = pts.map(p => p.x), x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + (axis === "dist" ? 10 : 1));
-  const rs = rows.map(r => r.rssi), ss = rows.map(r => r.snr);
-  const r0 = Math.min(-140, ...rs), r1 = Math.max(-40, ...rs), s0 = Math.min(-20, ...ss), s1 = Math.max(12, ...ss);
-  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R);
-  const Yr = v => T + (r1 - v) / (r1 - r0) * (mid - T - 8);
-  const Ys = v => mid + 8 + (s1 - v) / (s1 - s0) * (H - B - mid - 8);
-  const txt = (x, y, s, anchor = "end") => `<text x="${x}" y="${y}" text-anchor="${anchor}" style="fill:var(--muted);font-size:11px">${s}</text>`;
-  const line = (x1_, y1, x2, y2, dash = "") => `<line x1="${x1_}" y1="${y1}" x2="${x2}" y2="${y2}" style="stroke:var(--line)" ${dash}/>`;
-  let s = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block;margin-top:8px">`;
-  for (const v of [r1, Math.round((r0 + r1) / 2), r0]) s += line(L, Yr(v), W - R, Yr(v)) + txt(L - 4, Yr(v) + 4, v);
-  for (const v of [s1, 0, s0]) s += line(L, Ys(v), W - R, Ys(v), v === 0 ? 'stroke-dasharray="3 3"' : "") + txt(L - 4, Ys(v) + 4, v);
-  s += txt(L + 4, T + 10, "RSSI (dBm)", "start") + txt(L + 4, mid + 18, "SNR (dB)", "start");
-  const fx = v => axis === "dist" ? rtFmtDist(v) : `${v.toFixed(v < 10 ? 1 : 0)} min`;
-  [[x0, "start"], [(x0 + x1) / 2, "middle"], [x1, "end"]].forEach(([v, a]) => { s += txt(X(v), H - 10, fx(v), a); });
-  for (const p of pts) {
-    const c = RT_SF_COLORS[p.r.sf] || "gray", x = X(p.x).toFixed(1);
-    s += `<circle cx="${x}" cy="${Yr(p.r.rssi).toFixed(1)}" r="2.6" fill="${c}"/><circle cx="${x}" cy="${Ys(p.r.snr).toFixed(1)}" r="2.6" fill="${c}"/>`;
-    if (p.r.lost) s += `<rect x="${(X(p.x) - 1.5).toFixed(1)}" y="${H - B - Math.min(20, 4 + 2 * p.r.lost)}" width="3" height="${Math.min(20, 4 + 2 * p.r.lost)}" style="fill:var(--warn)"><title>${p.r.lost} lost before #${p.r.seq}</title></rect>`;
-  }
-  return s + "</svg>";
-}
-
-function rtRenderPower(box) {
-  const p = rt.power[rt.power.length - 1];
-  const pw = rtSection(box, "Power use (estimate)",
-    "The boards cannot measure current. The node counts time and TX on-time per mode and multiplies with typical currents for the board " +
-    "(base + receive + transmit). Replace them with values measured with a USB power meter (see docs/FIELD-TEST.md) for better numbers. " +
-    "The battery voltage over a long run is a real measurement.");
-  if (!p) { pw.append(el("div", { className: "muted" }, "No report yet (the node sends one every minute while a range test runs).")); return; }
-  const prof = rt.profile || { base: p.base, rx: p.rx, tx: p.tx };
-  const mk = (key, label) => {
-    const i = el("input", { type: "number", step: "0.1", value: prof[key] }); i.style.width = "80px";
-    i.onchange = () => { rt.profile = { ...prof, [key]: +i.value }; store.set("rangeProfile", rt.profile); rtRefresh(); };
-    const l = el("label", {}, label + " "); l.append(i); l.style.marginRight = "12px"; return l;
-  };
-  const r = el("div", { className: "row" }); r.style.marginTop = "8px"; r.style.flexWrap = "wrap";
-  const reset = el("button", { textContent: "Use the node's values" });
-  reset.onclick = () => { rt.profile = null; store.set("rangeProfile", null); rtRefresh(); };
-  const cap = el("input", { type: "number", placeholder: "mAh", value: rt.capacity }); cap.style.width = "90px";
-  cap.onchange = () => { rt.capacity = cap.value; store.set("rangeCapacity", cap.value); rtRefresh(); };
-  const capl = el("label", {}, "Battery "); capl.append(cap, " mAh");
-  r.append(mk("base", "Base mA"), mk("rx", "Receive mA"), mk("tx", `Transmit mA (at ${p.txPower} dBm)`), reset, capl);
-  pw.append(r);
-  const capMah = +rt.capacity || 0;
-  const rows = ["Off / normal", "Beacon", "Receiver"].map((name, i) => {
-    const ph = p.phases[i] || { secs: 0, txMs: 0, chargeMas: 0 };
-    if (!ph.secs) return [name, "–", "–", "–", "–", "–"];
-    const tx = ph.txMs / 1000, mas = prof.base * ph.secs + prof.rx * Math.max(0, ph.secs - tx) + prof.tx * tx;
-    const avg = mas / ph.secs, mah = mas / 3600;
-    const hrs = ph.secs / 3600;
-    return [name, hrs < 1 ? `${Math.round(ph.secs / 60)} min` : `${hrs.toFixed(1)} h`, `${tx.toFixed(1)} s (${(100 * tx / ph.secs).toFixed(2)} %)`,
-      `${mah.toFixed(2)} mAh`, `${avg.toFixed(1)} mA = ${avg.toFixed(1)} mAh/h`, capMah ? `${(capMah / avg).toFixed(0)} h` : "–"];
-  });
-  pw.append(rtTable(["Mode", "Time", "TX on-time", "Charge (est.)", "Average (est.)", "Battery life (est.)"], rows));
-  const withMv = rt.power.filter(x => x.mv > 0);
-  if (withMv.length >= 2) {
-    const a = withMv[0], b = withMv[withMv.length - 1], h = (b.time - a.time) / 3.6e6;
-    pw.append(el("div", { className: "muted" }, `Battery: ${(a.mv / 1000).toFixed(3)} V → ${(b.mv / 1000).toFixed(3)} V over ${(h * 60).toFixed(0)} min` +
-      (h > 0.2 ? ` (${((a.mv - b.mv) / h).toFixed(0)} mV/h)` : "") + `${b.ext === 1 ? " – on USB power, so this says nothing about drain" : ""}`));
-  } else if (p.mv) pw.append(el("div", { className: "muted" }, `Battery: ${(p.mv / 1000).toFixed(3)} V${p.ext === 1 ? " (USB power)" : ""}`));
-}
-
-// ----- CSV -----
+// ---------- CSV export ----------
 const rtCsvCell = v => { const s = v === undefined || v === null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const rtCsv = (head, rows) => [head, ...rows].map(r => r.map(rtCsvCell).join(",")).join("\n") + "\n";
-function rtCsvRx() {
-  return { name: "range-received", text: rtCsv(
-    ["time_iso", "node_uptime_ms", "beacon", "seq", "sf", "rssi_dbm", "snr_db", "length", "lost_before", "beacon_skipped", "beacon_tx_dbm", "beacon_battery_mv",
-     "beacon_lat", "beacon_lon", "phone_lat", "phone_lon", "phone_accuracy_m", "distance_m"],
-    rt.rows.map(r => [r.time.toISOString(), r.uptimeMs, r.sender, r.seq, r.sf, r.rssi, r.snr, r.len, r.lost, r.skipped, r.txPower, r.beaconMv || "",
-      r.bLat, r.bLon, r.lat, r.lon, r.acc, r.dist === "" ? "" : Math.round(r.dist)])) };
-}
-function rtCsvTx() {
-  return { name: "range-beacons-sent", text: rtCsv(
-    ["time_iso", "node_uptime_ms", "seq", "sf", "slot", "interval_s", "airtime_ms", "est_charge_uah", "skipped_so_far"],
-    rt.tx.map(t => [t.time.toISOString(), t.uptimeMs, t.seq, t.sf, t.slot, t.interval, t.airMs, (t.chargeMaMs / 3600).toFixed(2), t.skipped])) };
-}
-function rtCsvPower() {
-  const head = ["time_iso", "node_uptime_s", "battery_mv", "usb_power", "mode", "tx_dbm", "est_base_ma", "est_rx_ma", "est_tx_ma", "tx_packets"];
-  for (const m of ["off", "beacon", "receiver"]) head.push(`${m}_s`, `${m}_tx_ms`, `${m}_est_mah`);
-  return { name: "range-power", text: rtCsv(head, rt.power.map(p => [p.time.toISOString(), p.uptime, p.mv || "", p.ext, RT_MODES[p.mode] || p.mode, p.txPower,
-    p.base, p.rx, p.tx, p.txPackets, ...p.phases.flatMap(ph => [ph.secs, ph.txMs, (ph.chargeMas / 3600).toFixed(3)])])) };
-}
 function rtExport({ name, text }) {
   const file = `${name}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.csv`;
   if (window.MaarseAndroid?.shareText) { window.MaarseAndroid.shareText(file, text); return; }
@@ -7532,6 +7583,38 @@ function rtExport({ name, text }) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   log(`Saved ${file}`);
+}
+
+// ---------- power report (command 0x2b, event 0xab) ----------
+// Estimates from the radio's current profile and its time on air, see maarse-core/src/companion.rs.
+Cmd.getPower = () => frame(0x2b);
+function decodePower(f) {
+  if (f.length < 31) return null;
+  return { type: "power", uptime: rd32(f, 1), mv: f[5] | f[6] << 8, ext: s8(f[7]), txPower: s8(f[8]),
+           base: (f[9] | f[10] << 8) / 10, rx: (f[11] | f[12] << 8) / 10, tx: (f[13] | f[14] << 8) / 10,
+           txPackets: rd32(f, 15), secs: rd32(f, 19), txMs: rd32(f, 23), chargeMas: rd32(f, 27) };
+}
+function askBattery() {
+  if (!transport) return;
+  transport.send(Cmd.getStats());
+  if (!(transport instanceof WsTransport)) transport.send(Cmd.getPower());
+}
+function xpPowerReport(wrap) {
+  const p = state.power;
+  if (!p || !p.secs) return;
+  wrap.append(el("h3", { textContent: "Power use since start" }));
+  const avg = p.chargeMas / p.secs, hrs = p.secs / 3600, tx = p.txMs / 1000;
+  const row = (name, value) => wrap.append(el("div", { className: "sn-mrow" }, el("span", { textContent: name }), el("span", { textContent: value })));
+  row("Time", hrs < 1 ? `${Math.round(p.secs / 60)} min` : `${hrs.toFixed(1)} h`);
+  row("TX on-time", `${tx.toFixed(1)} s (${(100 * tx / p.secs).toFixed(2)} %)`);
+  row("Charge (estimate)", `${(p.chargeMas / 3600).toFixed(2)} mAh`);
+  row("Average (estimate)", `${avg.toFixed(1)} mA`);
+  const cap = el("input", { type: "number", placeholder: "mAh", value: store.get("batteryCapacity", "") }); cap.style.width = "90px";
+  cap.onchange = () => { store.set("batteryCapacity", cap.value); renderChat(); };
+  wrap.append(el("label", {}, "Battery ", cap, " mAh"));
+  const mah = +store.get("batteryCapacity", "") || 0;
+  if (mah && avg) row("Battery life (estimate)", `${(mah / avg).toFixed(0)} h`);
+  wrap.append(el("p", { className: "muted", textContent: "Estimated from typical currents for this board and its time on air: the radio cannot measure current." }));
 }
 
 // ---------- safety numbers (same computation as maarse-crypto::safety_number) ----------
@@ -9246,6 +9329,10 @@ function renderChatTools() {
     b.onclick = () => setView("invite");
     box.append(el("span", { className: "hint", textContent: "Private channel" }), b);
   }
+  if (kind === "ch") box.prepend(areaChip(false, state.chAreas.get(addr) || "", area => {
+    const base = state.channels.get(addr);
+    if (base && transport) transport.send(Cmd.join("#" + String(base).replace(/^#/, "") + (area ? "@" + area : "")));
+  }));
 }
 
 // Returns true if the view is one of ours.
@@ -9770,7 +9857,7 @@ function mcRefresh() {
 // Redraws only what changed, so a message being typed is not lost.
 function mcRefreshUi() {
   renderMeshcoreList();
-  const sig = JSON.stringify([state.view, mc.open, mc.node, mcMessages(), meshcoreAccess.nodes, meshcoreAccess.scan, meshcoreAccess.repeater, mc.log.length, mc.loggedIn, mc.filter]);
+  const sig = JSON.stringify([state.view, mc.open, mc.node, mcMessages(), meshcoreAccess.nodes, meshcoreAccess.scan, meshcoreAccess.repeater, mc.log.length, mc.loggedIn, mc.filter, meshcoreAccess.scopes, meshcoreAccess.publicScope, store.get("area-filter", {})]);
   if (sig !== mc.sig) {
     mc.sig = sig;
     if (["meshcore", "mcnodes", "node"].includes(state.view)) renderChat();
@@ -9813,7 +9900,8 @@ const MC_KIND_LABEL = { public: "Channel", channel: "Channel", direct: "Contact"
 function mcRow(row) {
   const key = "mc:" + row.kind + ":" + row.id;
   const active = state.view === "meshcore" && mc.open && mc.open.kind === row.kind && mc.open.id === row.id;
-  return listRow({ glyph: row.kind === "direct" ? initialOf(row.title) : "#", title: row.title, sub: row.last ? (row.mine ? "You: " : "") + row.last : "No messages yet", time: mcListTime(row.time),
+  const scope = row.kind === "direct" ? "" : mcScopeOf(row);
+  return listRow({ glyph: row.kind === "direct" ? initialOf(row.title) : "#", title: row.title + (scope && scope !== "?" ? " · " + areaLabel(scope) : ""), sub: row.last ? (row.mine ? "You: " : "") + row.last : "No messages yet", time: mcListTime(row.time),
     badge: row.unread ? (mentioned.has(key) ? "@ " : "") + row.unread : "", mc: true, tag: MC_KIND_LABEL[row.kind] || "Chat", active, ctx: key,
     onClick: () => { markTab("chats"); setView("meshcore"); mcOpenConversation(row); } });
 }
@@ -9871,7 +9959,7 @@ function renderMeshcoreChats(box) {
     const radio = meshcoreAccess.radio || { hashSize: 1, scope: "" };
     const hashSize = el("select", { ariaLabel: "Path hash size" },
       ...[1, 2, 3].map(n => el("option", { value: String(n), textContent: n + (n === 1 ? " byte (default)" : " bytes"), selected: n === radio.hashSize })));
-    const scope = el("input", { placeholder: "Regions, comma separated, e.g. dk, dk-nordjylland (empty: no scope)", ariaLabel: "Region scope", value: radio.scope });
+    const scope = el("input", { placeholder: "Regions, comma separated, e.g. dk, dk-nordjylland (empty: no scope)", ariaLabel: "Default area for new channels and adverts", value: radio.scope });
     const saveRadio = el("button", { type: "button", textContent: "Save sending settings" });
     saveRadio.onclick = () => {
       const region = scope.value.split(",").map(r => r.trim().replace(/^#/, "")).filter(Boolean).join(",");
@@ -9889,7 +9977,7 @@ function renderMeshcoreChats(box) {
       renderChat();
     };
     panel.append(el("h3", { textContent: "Sending settings" }),
-      el("div", { className: "row" }, hashSize), el("div", { className: "row" }, scope, saveRadio),
+      el("div", { className: "row" }, hashSize), el("label", { className: "hint", textContent: "Default area for new channels and adverts" }), el("div", { className: "row" }, scope, saveRadio),
       el("p", { className: "hint", textContent: "Path hash size is how many bytes each repeater adds to a message's path; 2 or 3 bytes need repeaters that support it. A region scope makes only repeaters with that region pass your messages on. With several regions, each message is sent once per region." }));
     if (meshcoreAccess.note) panel.append(el("p", { role: "status", textContent: meshcoreAccess.note }));
     return;
@@ -9906,8 +9994,17 @@ function renderMeshcoreChats(box) {
     star.onclick = () => mcAsk("favorite:" + node.key + ":" + (node.favorite ? 0 : 1), () => mcAsk("nodes"));
     $("chat-tools").append(star);
   }
+  if (o.kind !== "direct") $("chat-tools").prepend(areaChip(true, mcScopeOf(o), area => {
+    const conv = o.kind === "public" ? "public" : "channel-" + o.id;
+    mcAsk("set-scope:" + conv + ":" + hex(enc.encode(area)), () => mcAsk(mcHistoryPayload(o), () => mcAsk("overview")));
+  }));
   const list = el("div", { className: "mc-list" });
-  const messages = mcMessages();
+  const allMessages = mcMessages();
+  const mcKeys = o.kind === "direct" ? [] : allMessages.map(mcMsgAreaKey), mcKey = "mc:" + o.kind + ":" + o.id;
+  const mcBar = areaFilterBar(mcKey, mcKeys, () => { mc.sig = ""; renderChat(); });
+  if (mcBar) list.append(mcBar);
+  const mcPick = areaFilterOf(mcKey, mcKeys);
+  const messages = o.kind === "direct" ? allMessages : allMessages.filter(m => areaMatches(mcPick, mcMsgAreaKey(m)));
   if (!messages.length) list.append(el("p", { className: "hint", textContent: "No messages yet. Say hello." }));
   messages.forEach((m, i) => {
     if (m.timestamp && (i === 0 || mcDayName(messages[i - 1].timestamp) !== mcDayName(m.timestamp))) list.append(el("div", { className: "day", textContent: mcDayName(m.timestamp) }));
@@ -9924,7 +10021,9 @@ function renderMeshcoreChats(box) {
       bub.append(el("div", { className: "from" }, who));
     }
     const t = el("div"); linkify(body, t); t.setAttribute("translate", "no");
-    bub.append(t, el("div", { className: "meta" + (meta.ok ? " ok" : ""), textContent: meta.text }));
+    const metaEl = el("div", { className: "meta" + (meta.ok ? " ok" : ""), textContent: meta.text });
+    { const at = o.kind === "direct" ? "" : areaText(mcMsgAreaKey(m)); if (at) metaEl.append(el("span", { className: "area", textContent: " · " + at })); }
+    bub.append(t, metaEl);
     list.append(bub);
   });
   const max = o.kind === "direct" ? 60 : 90;
@@ -10598,6 +10697,7 @@ function connectMeshcoreAccess(value, operation, payload = "", background = fals
           seq: data.repeaterSeq !== undefined ? data.repeaterSeq : (before.seq || 0), kind: data.repeaterKind ?? before.kind ?? "", data: data.repeaterData ?? before.data ?? "", error: data.error || "" };
       }
       if (data.radio) meshcoreAccess.radio = data.radio;
+      if (data.scopes && typeof data.scopes === "object") meshcoreAccess.scopes = data.scopes;
       if (Array.isArray(data.contacts)) meshcoreAccess.contacts = data.contacts;
       if (Array.isArray(data.conversations)) meshcoreAccess.conversations = data.conversations;
       if (Array.isArray(data.nodes)) { meshcoreAccess.nodes = mcResolveNames(data.nodes); meshcoreAccess.scanning = !!data.scanning; }
@@ -10612,7 +10712,7 @@ function connectMeshcoreAccess(value, operation, payload = "", background = fals
         const previous = meshcoreAccess.direct?.contact === data.contact ? meshcoreAccess.direct : {};
         meshcoreAccess.direct = { ...previous, ...data };
       } else {
-        if (Array.isArray(data.messages)) meshcoreAccess.messages = data.messages;
+        if (Array.isArray(data.messages)) { meshcoreAccess.messages = data.messages; if (typeof data.scope === "string") meshcoreAccess.publicScope = data.scope; }
         if (Number.isSafeInteger(data.unread)) meshcoreAccess.unread = data.unread;
         if (Number.isSafeInteger(data.lastId)) meshcoreAccess.lastId = data.lastId;
       }
@@ -11801,7 +11901,6 @@ $("btn-disconnect").onclick = async () => { const t = transport; transport = nul
 $("btn-send").onclick = send;
 $("btn-radio").onclick = () => setView("radio");
 $("btn-setup").onclick = wzOpen;
-$("btn-range").onclick = () => { state.target = null; setView("range"); };
 $("btn-experimental").onclick = () => { state.target = null; setView("experimental"); };
 $("btn-firmware").onclick = () => setView("firmware");
 $("btn-wardriving").onclick = () => { state.target = null; setView("wardriving"); };
@@ -11896,7 +11995,7 @@ function histMsg(ev) {
     m.text = `📎 ${name} (${Math.ceil(size / 1024)} KB${mime ? ", " + mime : ""}) – the file is not stored in the history`;
   } else m.text = dec.decode(ev.content);
   if (ev.outgoing) { m.status = HIST_STATUS[ev.st] || "sent"; if (ev.msgId !== "0") { m.msgId = ev.msgId; state.byMsgId.set(ev.msgId, m); } }
-  else m.hops = ev.hops;
+  else { m.hops = ev.hops; m.region = ev.region; }
   return m;
 }
 // Inserts by id (oldest first) and skips duplicates.
@@ -12080,7 +12179,7 @@ Object.assign(state, { tab: "chats", activity: [], airHist: [], nodeSel: null, c
 var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "chats", newprivate: "chats", joininvite: "chats",
   map: "map", node: "nodes", announces: "nodes", mcnodes: "nodes", sensors: "nodes", pages: "nodes",
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
-  range: "settings", experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings", mcgateway: "settings",
+  experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings", mcgateway: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
   notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];

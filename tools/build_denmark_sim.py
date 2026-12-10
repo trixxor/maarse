@@ -12,6 +12,7 @@ Usage:
 Then serve docs/ over HTTP (browsers do not load .wasm from file://), e.g.
     python -m http.server -d docs 8000   ->  http://localhost:8000/denmark/
 """
+import os
 import shutil
 import subprocess
 import sys
@@ -21,10 +22,20 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "denmark" / "maarse_sim_wasm.wasm"
 
 
+def build_env() -> dict:
+    """The module is committed and published: keep local folder names out of it."""
+    cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    rustup = Path(os.environ.get("RUSTUP_HOME") or Path.home() / ".rustup")
+    flags = [f for f in os.environ.get("RUSTFLAGS", "").split() if f]
+    for prefix, name in ((ROOT, "/maarse"), (cargo, "/cargo"), (rustup, "/rustup")):
+        flags.append(f"--remap-path-prefix={prefix}={name}")
+    return {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
+
+
 def main() -> int:
     cmd = ["cargo", "build", "--release", "--target", "wasm32-unknown-unknown", "-p", "maarse-sim-wasm"]
     print("+", " ".join(cmd))
-    if subprocess.call(cmd, cwd=ROOT) != 0:
+    if subprocess.call(cmd, cwd=ROOT, env=build_env()) != 0:
         return 1
     built = ROOT / "target" / "wasm32-unknown-unknown" / "release" / "maarse_sim_wasm.wasm"
     opt = shutil.which("wasm-opt")

@@ -8,6 +8,8 @@
 //!   0x080: "RCF1" + radio settings (16)
 //!   0x100: "ADM1" + count (1) + administrators (4 × 16)
 //!   0x180: "ROL1" + role (1: 0 = client, 1 = repeater, 2 = relay, 3 = anchor, 4 = auto)
+//!   0x190: "UPD1" + who started the update being installed (16) + route length (1,
+//!          0xFF = none) + route (12 x 2), so that the node can report after the restart
 //!   0x200: "REG1" + strict (1) + length (1) + region names (≤ 120, comma separated)
 //!   0x300: "SHR1" + sharing settings (10, see `companion::Sharing`)
 //!   0x320: "NAM1" + length (1) + display name (≤ 24)
@@ -63,6 +65,7 @@
 use embedded_storage::nor_flash::NorFlash;
 use rand_core::{CryptoRng, RngCore};
 use maarse_core::Address;
+use maarse_core::packet::Path;
 use maarse_core::blepair::{BONDS_LEN, Bonds, is_own_pin};
 use maarse_core::router::Role;
 use maarse_core::companion::RadioConfig;
@@ -77,6 +80,9 @@ const ADMIN_MAGIC: &[u8; 4] = b"ADM1";
 const ADMIN_OFF: usize = 0x100;
 const ROLE_MAGIC: &[u8; 4] = b"ROL1";
 const ROLE_OFF: usize = 0x180;
+const UPDATE_MAGIC: &[u8; 4] = b"UPD1";
+const UPDATE_OFF: usize = 0x190;
+const UPDATE_LEN: usize = 4 + 16 + 1 + 2 * maarse_core::MAX_PATH;
 const REGION_MAGIC: &[u8; 4] = b"REG1";
 const REGION_OFF: usize = 0x200;
 const REGION_MAX: usize = 120;
@@ -117,6 +123,7 @@ const USED: usize = (MAIL_KEYS_OFF + 4 + MAIL_KEYS_LEN).div_ceil(4) * 4;
 const _: () = assert!(BLE_BONDS_OFF + 4 + BONDS_LEN <= MAIL_KEYS_OFF);
 const _: () = assert!(SITE_OFF + SITE_LEN <= CONTROL_OFF && USED <= PAGE as usize);
 const _: () = assert!(CONTROL_OFF + CONTROL_LEN <= BLE_PIN_OFF && BLE_PIN_OFF + 8 <= BLE_BONDS_OFF);
+const _: () = assert!(ROLE_OFF + 5 <= UPDATE_OFF && UPDATE_OFF + UPDATE_LEN.div_ceil(4) * 4 <= REGION_OFF);
 const _: () = assert!(SHARING_OFF + 4 + maarse_core::companion::Sharing::LEN <= NAME_OFF);
 
 /// In the spare sector, behind the image: its checksum and the state word.
@@ -847,6 +854,42 @@ impl<F: NorFlash> crate::node::Settings for FlashSettings<F> {
         }
     }
 
+    #[inline(never)]
+    fn save_update_starter(&mut self, starter: Option<(Address, Option<&Path>)>) {
+        // Not worth a flash write when there is nothing to forget.
+        if starter.is_none() && self.load_update_starter().is_none() {
+            return;
+        }
+        let mut buf = self.read_page();
+        let b = &mut buf[UPDATE_OFF..UPDATE_OFF + UPDATE_LEN];
+        b.fill(0xFF);
+        if let Some((admin, path)) = starter {
+            b[..4].copy_from_slice(UPDATE_MAGIC);
+            b[4..20].copy_from_slice(&admin.0);
+            if let Some(path) = path {
+                b[20] = path.len() as u8;
+                for (id, out) in path.iter().zip(b[21..].chunks_exact_mut(2)) {
+                    out.copy_from_slice(&id.to_le_bytes());
+                }
+            }
+        }
+        self.write_page(&buf);
+    }
+
+    #[inline(never)]
+    fn load_update_starter(&mut self) -> Option<(Address, Option<Path>)> {
+        let mut b = [0xFFu8; UPDATE_LEN.div_ceil(4) * 4];
+        let at = self.page_addr();
+        self.flash.read(at + UPDATE_OFF as u32, &mut b).ok()?;
+        if &b[..4] != UPDATE_MAGIC {
+            return None;
+        }
+        let hops = usize::from(b[20]);
+        let path = (hops <= maarse_core::MAX_PATH)
+            .then(|| b[21..].chunks_exact(2).take(hops).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
+        Some((Address::from_slice(&b[4..20])?, path))
+    }
+
     fn save_admins(&mut self, admins: &[Address]) {
 
         let mut buf = self.read_page();
@@ -1380,6 +1423,34 @@ mod tests {
         let (flash, _) = boot(BENCH, flash, |s| s.save_ble_name(b""));
         let (_, name) = boot(BENCH, flash.restart(), |s| s.load_ble_name());
         assert!(name.is_empty(), "an empty name gives back the factory name");
+    }
+
+    #[test]
+    fn who_started_an_update_survives_a_restart_and_can_be_forgotten() {
+        let admin = Address([7; 16]);
+        let route: Path = (1..=maarse_core::MAX_PATH as u16).collect();
+        let (flash, _) = boot(BENCH, Cut::new(), |s| {
+            s.load_or_create_identity(&mut Counting(0));
+            s.save_role(2);
+            assert!(s.load_update_starter().is_none());
+            s.save_update_starter(Some((admin, Some(&route))));
+        });
+        let (flash, (stored, role)) = boot(BENCH, flash.restart(), |s| (s.load_update_starter(), s.load_role()));
+        assert_eq!(stored, Some((admin, Some(route))));
+        assert_eq!(role, 2, "the record does not disturb its neighbours");
+        // Without a route, and with a direct one (no repeaters).
+        let mut flash = flash;
+        for path in [None, Some(Path::new())] {
+            let (next, stored) = boot(BENCH, flash.restart(), |s| {
+                s.save_update_starter(Some((admin, path.as_ref())));
+                s.load_update_starter()
+            });
+            assert_eq!(stored, Some((admin, path)));
+            flash = next;
+        }
+        let (flash, _) = boot(BENCH, flash, |s| s.save_update_starter(None));
+        let (_, stored) = boot(BENCH, flash.restart(), |s| s.load_update_starter());
+        assert!(stored.is_none());
     }
 
     type Write = fn(&mut FlashSettings<Cut>);

@@ -28,6 +28,61 @@ struct Store {
     mailbox: Vec<(Address, Vec<u8>)>,
     /// No room for more.
     full: bool,
+    admins: Vec<Address>,
+    limits: Vec<(Address, u32)>,
+    /// The update stored for after the restart.
+    starter: Option<(Address, Option<Path>)>,
+    /// This run is a trial of new firmware, or the update was rolled back.
+    trial: bool,
+    rolled_back: bool,
+    /// `OtaPort::confirm` calls.
+    confirmed: Vec<bool>,
+    /// The board can be updated.
+    ota: bool,
+}
+
+impl maarse_crypto::ota::Staging for Store {
+    fn erase_block(&mut self, _o: u32) -> Result<(), ()> {
+        Err(())
+    }
+    fn write(&mut self, _o: u32, _d: &[u8]) -> Result<(), ()> {
+        Err(())
+    }
+    fn read(&mut self, _o: u32, _b: &mut [u8]) -> Result<(), ()> {
+        Err(())
+    }
+    fn erase_meta(&mut self) -> Result<(), ()> {
+        Err(())
+    }
+    fn write_meta(&mut self, _o: u32, _d: &[u8]) -> Result<(), ()> {
+        Err(())
+    }
+    fn read_meta(&mut self, _o: u32, _b: &mut [u8]) -> Result<(), ()> {
+        Err(())
+    }
+}
+
+impl crate::ota::OtaPort for Store {
+    fn board(&self) -> u16 {
+        maarse_crypto::ota::board::HELTEC_V4
+    }
+    fn capacity(&self) -> u32 {
+        0
+    }
+    fn install(&mut self, _m: &maarse_crypto::ota::Manifest) -> &'static str {
+        "no"
+    }
+    fn on_trial(&self) -> bool {
+        self.trial
+    }
+    fn rolled_back(&self) -> bool {
+        self.rolled_back
+    }
+    fn confirm(&mut self, keep: bool) -> bool {
+        self.confirmed.push(keep);
+        self.trial = false;
+        true
+    }
 }
 
 impl Settings for Store {
@@ -54,9 +109,27 @@ impl Settings for Store {
         Some(self.mailbox.len() as u32)
     }
     fn save_radio(&mut self, _cfg: &RadioConfig) {}
-    fn save_admins(&mut self, _admins: &[Address]) {}
+    fn save_admins(&mut self, admins: &[Address]) {
+        self.admins = admins.to_vec();
+    }
     fn load_admins(&mut self) -> heapless::Vec<Address, 4> {
-        heapless::Vec::new()
+        self.admins.iter().copied().collect()
+    }
+    fn load_control_limits(&mut self) -> Option<heapless::Vec<(Address, u32), 4>> {
+        Some(self.limits.iter().copied().collect())
+    }
+    fn save_control_limits(&mut self, limits: &[(Address, u32)]) -> bool {
+        self.limits = limits.to_vec();
+        true
+    }
+    fn save_update_starter(&mut self, starter: Option<(Address, Option<&Path>)>) {
+        self.starter = starter.map(|(a, p)| (a, p.cloned()));
+    }
+    fn load_update_starter(&mut self) -> Option<(Address, Option<Path>)> {
+        self.starter.clone()
+    }
+    fn ota(&mut self) -> Option<&mut dyn crate::ota::OtaPort> {
+        if self.ota { Some(self) } else { None }
     }
 }
 
@@ -78,6 +151,10 @@ struct Air {
     sent_by_a: Vec<(Instant, PacketType, Pkt)>,
     /// The first copy of the chunk this many new ones from now is lost.
     lose_fragment: Option<usize>,
+    /// Everything the second node sends is lost until then.
+    deaf_a_until: Option<Instant>,
+    /// Data and path request packets the second node has sent.
+    sent_by_b: Vec<(Instant, PacketType)>,
 }
 
 /// One test at a time, each starting with empty channels.
@@ -124,6 +201,16 @@ impl Air {
                         // Never reaches the other node.
                         continue;
                     }
+                }
+            }
+            if i == 1 {
+                if let Ok(p) = maarse_core::packet::Packet::decode(&t.packet)
+                    && matches!(p.header.ptype, PacketType::Data | PacketType::PathRequest)
+                {
+                    self.sent_by_b.push((Instant::now(), p.header.ptype));
+                }
+                if self.deaf_a_until.is_some_and(|t| Instant::now() < t) {
+                    continue;
                 }
             }
             let at = Instant::now() + Duration::from_millis(u64::from(t.delay_ms) + 300);
@@ -214,7 +301,7 @@ impl Air {
 /// Two radios that have heard each other and have a session both ways.
 fn talking() -> Air {
     MockDriver::get().advance(Duration::from_secs(3600));
-    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None };
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None, deaf_a_until: None, sent_by_b: Vec::new() };
     let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
     air.command(0, Command::SetTime { unix: 1_795_000_000 });
     air.command(1, Command::SetTime { unix: 1_795_000_000 });
@@ -516,7 +603,7 @@ fn a_bundle_with_a_message_that_cannot_be_opened_yet_is_not_signed_for() {
 fn two_radios_post_office_mail_receipts_replays_and_forged_packets() {
     let _alone = alone();
     MockDriver::get().advance(Duration::from_secs(3600));
-    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None };
+    let mut air = Air { nodes: [node(), node()], queue: VecDeque::new(), events: Default::default(), b_hears: true, lose_data: 0, lost: Vec::new(), sent_by_a: Vec::new(), lose_fragment: None, deaf_a_until: None, sent_by_b: Vec::new() };
     let (a, b) = (air.nodes[0].addr, air.nodes[1].addr);
     air.command(0, Command::SetTime { unix: 1_795_000_000 });
     air.command(1, Command::SetTime { unix: 1_795_000_000 });
@@ -972,4 +1059,136 @@ fn a_received_channel_message_carries_the_area_it_was_sent_to() {
         got.iter().any(|e| matches!(e, Event::ChannelReceived { region: r, hops: 2, .. } if *r == region && *r != 0)),
         "{got:?}"
     );
+}
+
+// ---------- the report after a firmware update ----------
+
+/// The second radio restarts as after an update started by the first one.
+fn updated(rolled_back: bool, admin: bool) -> Air {
+    let mut air = talking();
+    let a = air.nodes[0].addr;
+    let secret = air.nodes[1].identity.to_secret_bytes();
+    let mut flash = core::mem::take(&mut air.nodes[1].settings);
+    // The administrator's key is in flash, as after a command from it.
+    flash.contacts.push(air.nodes[0].identity.public().to_bytes());
+    flash.admins = if admin { std::vec![a] } else { Vec::new() };
+    flash.starter = Some((a, Some(Path::new())));
+    (flash.ota, flash.trial, flash.rolled_back) = (true, !rolled_back, rolled_back);
+    air.queue.clear();
+    air.events = Default::default();
+    air.sent_by_b.clear();
+    air.nodes[1] = node_with(Identity::from_secret_bytes(&secret), flash);
+    air
+}
+
+/// The firmware states the first radio's app got from the second, unasked or not.
+fn states(air: &Air) -> Vec<u8> {
+    let b = air.nodes[1].addr;
+    air.events[0]
+        .iter()
+        .filter_map(|e| match e {
+            Event::RemoteReply { from, frame } if *from == b => match Event::decode(frame) {
+                Ok(Event::OtaState { state, .. }) => Some(state),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn remote(air: &mut Air, c: Command) {
+    let dest = air.nodes[1].addr;
+    air.command(0, Command::Remote { req: 1, dest, frame: text(&c.encode()[2..]) });
+}
+
+use maarse_core::companion::ota_state;
+
+#[test]
+fn a_node_on_trial_reports_to_the_administrator_and_is_confirmed_at_once() {
+    let _one = alone();
+    let mut air = updated(false, true);
+    air.run(10);
+    assert_eq!(states(&air), [ota_state::TRIAL], "no report within 10 s");
+    // It went along the stored route: no search of the network.
+    assert!(air.sent_by_b.iter().all(|s| s.1 == PacketType::Data), "{:?}", air.sent_by_b);
+    remote(&mut air, Command::OtaConfirm { req: 0, keep: true });
+    air.run(8);
+    assert_eq!(states(&air), [ota_state::TRIAL, ota_state::IDLE]);
+    assert_eq!(air.nodes[1].settings.confirmed, [true]);
+    // Heard from: no more reports.
+    air.run(150);
+    assert_eq!(states(&air).len(), 2);
+}
+
+#[test]
+fn a_lost_report_is_sent_again() {
+    let _one = alone();
+    let mut air = updated(false, true);
+    air.deaf_a_until = Some(Instant::now() + Duration::from_secs(12));
+    air.run(30);
+    assert!(states(&air).contains(&ota_state::TRIAL), "never reported");
+    remote(&mut air, Command::OtaConfirm { req: 0, keep: true });
+    air.run(8);
+    assert_eq!(states(&air).last(), Some(&ota_state::IDLE));
+}
+
+#[test]
+fn a_question_is_answered_when_every_report_was_lost() {
+    let _one = alone();
+    let mut air = updated(false, true);
+    air.deaf_a_until = Some(Instant::now() + Duration::from_secs(300));
+    air.run(300);
+    assert!(states(&air).is_empty());
+    // As the host does before it waits for the node: a new session, so that
+    // the restarted node can read the first question.
+    let b = air.nodes[1].identity.public();
+    let node = &mut *air.nodes[0];
+    ratchet::reset(&node.identity, &b, &mut node.sessions, &mut OsRng).unwrap();
+    for _ in 0..3 {
+        remote(&mut air, Command::OtaStatus);
+        air.run(20);
+    }
+    // The state in the answer depends on the release key built into the tests.
+    assert!(!states(&air).is_empty(), "the node could not be reached again");
+}
+
+#[test]
+fn a_trial_the_administrator_never_answers_is_rolled_back() {
+    let _one = alone();
+    let mut air = updated(false, true);
+    air.deaf_a_until = Some(Instant::now() + Duration::from_secs(2000));
+    air.run(crate::ota::TRIAL_SECS + 5);
+    assert_eq!(air.nodes[1].settings.confirmed, [false]);
+    // A handful of reports and the router's own retries, no more.
+    assert!(air.sent_by_b.len() <= 16, "{} packets", air.sent_by_b.len());
+}
+
+#[test]
+fn a_rollback_is_reported_once_the_old_firmware_is_back() {
+    let _one = alone();
+    let mut air = updated(true, true);
+    assert!(air.nodes[1].settings.starter.is_none(), "kept after a rollback");
+    air.run(10);
+    assert_eq!(states(&air), [ota_state::ROLLED_BACK]);
+}
+
+#[test]
+fn only_an_administrator_gets_the_report() {
+    let _one = alone();
+    let mut air = updated(false, false);
+    air.run(150);
+    assert!(states(&air).is_empty() && air.sent_by_b.is_empty(), "{:?}", air.sent_by_b);
+}
+
+#[test]
+fn a_restart_that_was_no_update_tells_nothing_and_forgets_the_starter() {
+    let _one = alone();
+    let mut air = updated(false, true);
+    let secret = air.nodes[1].identity.to_secret_bytes();
+    let mut flash = core::mem::take(&mut air.nodes[1].settings);
+    (flash.trial, flash.rolled_back) = (false, false);
+    air.sent_by_b.clear();
+    air.nodes[1] = node_with(Identity::from_secret_bytes(&secret), flash);
+    air.run(150);
+    assert!(states(&air).is_empty() && air.nodes[1].settings.starter.is_none());
 }

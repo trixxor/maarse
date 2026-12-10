@@ -400,6 +400,7 @@ impl OtaManager {
                     Phase::Receiving(plan) => {
                         let complete = self.rx.state == Rx::Verified;
                         if complete && plan.apply {
+                            self.by = plan.remote.map(|r| r.0);
                             self.install_at = Some(Instant::now() + Duration::from_millis(500));
                         }
                         let msg = if complete { "Fast update received and verified" } else { end_text(end) };

@@ -12,6 +12,7 @@ mod fast;
 
 use crate::fastradio::Buf;
 use embassy_time::{Duration, Instant};
+use maarse_core::Address;
 use maarse_core::companion::{Command, Event, OTA_ALLOW_DOWNGRADE, ota_state, text};
 use maarse_crypto::ota::{self, Manifest, OtaError, Policy, Receiver, Staging, State};
 
@@ -53,6 +54,12 @@ pub trait OtaPort: Staging {
 /// How long a new firmware may run on trial without `OtaConfirm`.
 pub const TRIAL_SECS: u64 = 15 * 60;
 
+/// After a restart caused by an update, the node tells the administrator who
+/// started it what it runs, without being asked. The seconds before each
+/// report, counted from the one before; it stops as soon as that administrator
+/// is heard.
+const REPORT_WAIT: [u64; 4] = [4, 15, 30, 60];
+
 /// The release key the firmware trusts.
 fn release_key() -> Option<[u8; 32]> {
     let key = option_env!("MAARSE_RELEASE_PUBKEY").and_then(ota::parse_hex32)?;
@@ -81,6 +88,12 @@ pub struct OtaManager {
     reject_at: Option<Instant>,
     /// The last update was rolled back (until the next `OtaBegin`).
     rolled_back: bool,
+    /// Who started the update over the radio: the one being installed, or,
+    /// after the restart, the one to report to.
+    by: Option<Address>,
+    /// The next report to `by`, and how many have gone.
+    report_at: Option<Instant>,
+    reports: u8,
     /// The board ID, learned from the port the first time a command arrives
     /// (0 on a board that cannot be updated).
     board: u16,
@@ -102,6 +115,9 @@ impl OtaManager {
             trial_until: None,
             reject_at: None,
             rolled_back: false,
+            by: None,
+            report_at: None,
+            reports: 0,
             board: 0,
             fast: fast::State::new(),
         }
@@ -124,7 +140,48 @@ impl OtaManager {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        [self.install_at, self.trial_until, self.reject_at, self.fast.deadline()].into_iter().flatten().min()
+        [self.install_at, self.trial_until, self.reject_at, self.report_at, self.fast.deadline()].into_iter().flatten().min()
+    }
+
+    /// The administrator behind the installation that is about to start:
+    /// `Some(None)` for an update over a cable or Bluetooth, `None` when
+    /// nothing is being installed.
+    pub fn installing_for(&self) -> Option<Option<Address>> {
+        self.install_at.map(|_| self.by)
+    }
+
+    /// An accepted `OtaEnd { apply }` came over the radio from `admin`.
+    pub fn started_by(&mut self, admin: Address) {
+        self.by = Some(admin);
+    }
+
+    /// Called once after the restart, with who started the update. True when
+    /// there is something to tell: a firmware on trial or a rollback.
+    pub fn report_to(&mut self, admin: Address, jitter_ms: u64) -> bool {
+        let news = self.trial_until.is_some() || self.rolled_back;
+        if news {
+            self.by = Some(admin);
+            self.reports = 0;
+            self.report_at = Some(Instant::now() + Duration::from_millis(REPORT_WAIT[0] * 1000 + jitter_ms));
+        }
+        news
+    }
+
+    /// A command from `admin` was read: it knows we are up.
+    pub fn heard_from(&mut self, admin: Address) {
+        if self.by == Some(admin) {
+            self.report_at = None;
+        }
+    }
+
+    /// The report that is due now, if any: who gets it and the state.
+    pub fn take_report(&mut self) -> Option<(Address, Event)> {
+        if self.report_at.is_none_or(|t| Instant::now() < t) {
+            return None;
+        }
+        self.reports += 1;
+        self.report_at = REPORT_WAIT.get(usize::from(self.reports)).map(|s| Instant::now() + Duration::from_secs(*s));
+        Some((self.by?, self.current(0, "Running again")))
     }
 
     fn state(&self, req: u16, code: u8, msg: &str) -> Event {
@@ -228,6 +285,8 @@ impl OtaManager {
             Command::OtaChunk { offset, data, .. } => self.rx.chunk(port, *offset, data).map(|_| ""),
             Command::OtaEnd { apply, .. } => self.rx.end().map(|_| {
                 if *apply {
+                    // A remote one is noted by `started_by`.
+                    self.by = None;
                     let delay = if remote { INSTALL_DELAY_REMOTE } else { INSTALL_DELAY_LOCAL };
                     self.install_at = Some(Instant::now() + delay);
                     "Installing and restarting"

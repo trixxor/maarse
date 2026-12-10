@@ -30,7 +30,7 @@ use maarse_core::companion::{Command, Event, PROTOCOL_VERSION, error_code, text}
 use maarse_core::companion::{NO_UP_SNR, RadioConfig, Stats, stat};
 use maarse_core::appdata;
 use maarse_core::content::{self, Content};
-use maarse_core::packet::{Header, encode};
+use maarse_core::packet::{Header, Path, encode};
 use maarse_core::router::Proof;
 use maarse_core::stamp::StampSearch;
 use maarse_core::{Action, Address, PacketType, Role, Router};
@@ -134,6 +134,12 @@ pub trait Settings {
     fn save_admins(&mut self, admins: &[Address]);
     fn load_admins(&mut self) -> heapless::Vec<Address, 4>;
     fn load_control_limits(&mut self) -> Option<heapless::Vec<(Address, u32), 4>> {
+        None
+    }
+    /// Remembers across the restart who started the update being installed,
+    /// and the route to it (`None`: nobody to tell). Default: not stored.
+    fn save_update_starter(&mut self, _starter: Option<(Address, Option<&Path>)>) {}
+    fn load_update_starter(&mut self) -> Option<(Address, Option<Path>)> {
         None
     }
     fn save_control_limits(&mut self, _limits: &[(Address, u32)]) -> bool {
@@ -673,7 +679,39 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         n.apply_role_value(role);
         n.apply_radio_timing();
         n.join("public");
+        n.ota_boot();
         n
+    }
+
+    /// After a restart caused by an update over the radio: the administrator
+    /// who started it is told what runs now (see `ota_report`).
+    #[inline(never)]
+    fn ota_boot(&mut self) {
+        let Some((admin, path)) = self.settings.load_update_starter() else { return };
+        let jitter = self.rng.next_u64() % 2000;
+        let news = self.ota.report_to(admin, jitter);
+        // Kept only while the trial runs, so that going back is told too.
+        if !self.ota.on_trial() {
+            self.settings.save_update_starter(None);
+        }
+        // The route from before the restart saves a search of the whole network.
+        if news && let Some(path) = path {
+            self.router.add_route(admin, path, now_ms());
+        }
+    }
+
+    /// An installation is about to restart us: store who it is for.
+    #[inline(never)]
+    fn ota_remember(&mut self) {
+        let Some(by) = self.ota.installing_for() else { return };
+        let path = by.and_then(|a| self.router.routes().get(&a)).map(|r| r.path.clone());
+        self.settings.save_update_starter(by.map(|a| (a, path.as_ref())));
+    }
+
+    /// A message from the radio task during a fast update.
+    fn on_fast_up(&mut self, up: crate::fastradio::Up) {
+        self.ota.on_fast(self.settings.ota(), up);
+        self.ota_remember();
     }
 
     /// Sizes the flood slot from the radio settings and scales the ack,
@@ -792,7 +830,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         }
                     }
                     Either4::Third(Either5::Fifth(Either3::Second(bond))) => self.keep_bond(bond),
-                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.ota.on_fast(self.settings.ota(), up),
+                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.on_fast_up(up),
                     Either4::Fourth(()) => {
                         if Instant::now() >= self.next_deadline() {
                             self.on_timer();
@@ -832,7 +870,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                         }
                     }
                     Either4::Third(Either5::Fifth(Either3::Second(bond))) => self.keep_bond(bond),
-                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.ota.on_fast(self.settings.ota(), up),
+                    Either4::Third(Either5::Fifth(Either3::Third(up))) => self.on_fast_up(up),
                 Either4::Fourth(()) => self.on_timer(),
             }
         }
@@ -1198,13 +1236,26 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
         if let Some(e) = self.ota.on_timer(self.settings.ota()) {
             log(e);
         }
-        if let Some((to, counter, ev)) = self.ota.take_remote_reply() {
+        // An answer that waited, or the report after an update (counter 0).
+        if let Some((to, counter, ev)) = self.ota.take_remote_reply().or_else(|| self.ota_report()) {
             let f = ev.encode();
             let _ = self.send_plain(to, &content::control(content::CONTROL_REPLY, counter, &f[2..]));
         }
     }
 
     // ---------- radio ----------
+
+    /// The report that is due after an update, if its receiver is still an
+    /// administrator. It starts a new encryption session, so that the
+    /// administrator's next command can be read at once.
+    fn ota_report(&mut self) -> Option<(Address, u32, Event)> {
+        let (to, ev) = self.ota.take_report()?;
+        if self.host_routes() || (!self.admins.contains(&to) && self.sensor.owner_person(&to).is_none()) {
+            return None;
+        }
+        self.mark_fs(to);
+        Some((to, 0, ev))
+    }
 
     /// A packet from the Wi-Fi backbone link. TCP is treated as a perfect
     /// link, as maarse-host does.
@@ -1794,6 +1845,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             }
             Command::OtaBegin { .. } | Command::OtaChunk { .. } | Command::OtaEnd { .. } | Command::OtaStatus | Command::OtaConfirm { .. } => {
                 let ev = self.ota.handle(self.settings.ota(), &cmd, false);
+                self.ota_remember();
                 emit(&ev);
                 // `OtaStatus` also says which board this is, so a host picks the right image.
                 let info = if matches!(cmd, Command::OtaStatus) { self.ota.info() } else { None };
@@ -2155,6 +2207,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
             return reply(self, deny("Could not reserve a persistent remote command counter: save the administrators again at the node"));
         }
         let _ = self.control_seen.insert(key, counter);
+        self.ota.heard_from(from);
         match command {
             Ok(Command::GetStats) => {
                 let items = self.stats();
@@ -2284,6 +2337,10 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 | Command::OtaConfirm { .. }),
             ) => {
                 let ev = self.ota.handle(self.settings.ota(), &c, true);
+                if matches!(c, Command::OtaEnd { apply: true, .. }) {
+                    self.ota.started_by(from);
+                    self.ota_remember();
+                }
                 reply(self, ev);
                 // The board too (the version is in the state), so that nobody has to be asked which one it is.
                 if matches!(c, Command::OtaStatus)

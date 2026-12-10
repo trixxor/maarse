@@ -88,3 +88,12 @@ Recovery at any step: double press reset, copy a good UF2 to the drive.
 cargo test: maarse-core 264, maarse-host 336 (5 ignored), maarse-sim-wasm 46, maarse-uf2 3,
 maarse-nrfboot 8, firmware/common 37. Web client syntax, UI features, phone parity,
 i18n and docs checks pass. The Android app was not built or run in this round.
+
+## Bench log (XIAO nRF52840 first, then the WisMesh Tag)
+
+Nobody at the desk: no plug pulling, no reset button. Forced resets replace power cuts.
+
+- Start: the XIAO runs release 0.9.19 (old layout). State saved.
+- Bootloader on this XIAO: UF2 0.6.1, S140 7.3.0. Way into the drive (1200 baud touch) and out (copy 0.9.19) proven: back after 63 s. CURRENT.UF2 backup covers 0x1000-0xEA000 (SoftDevice and app, not settings).
+- Bootloader 0.6.1 source read: without SoftDevice it starts at 0x1000; an invalid app leaves the drive up; UF2 DFU waits while USB is connected.
+- Next: bench-only guard (always watchdog, fall back to the UF2 drive after 12 boots without 45 s uptime, forced resets inside the swap) and bench app, both uncommitted.

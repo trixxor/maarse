@@ -1945,7 +1945,8 @@ the previous firmware is started again, which reports state 7 from
 **Report after the restart** (all four boards; in the working copy, not yet
 released). When an update that came over the radio (`FastOtaStart`, or
 `OtaEnd` through `Remote`) is installed, the node stores in flash who sent that
-command and the route to it. After the restart it sends that administrator,
+command and the route to it (for a fast update already when the radio
+switches, before the transfer can cost it the route). After the restart it sends that administrator,
 without being asked, a control reply (section 7) with **counter 0** holding an
 `OtaState`: state 6 while the new firmware is on trial, or state 7 when the
 previous firmware is back after a rollback. It is an ordinary encrypted direct
@@ -1962,7 +1963,8 @@ The host that runs a fast update confirms as soon as the report (or an answer
 to `OtaStatus`) says state 6 with the new version, and sends `OtaConfirm` again
 after 7, 14 and then every 21 s until the node answers state 0. If no report
 comes it asks with `OtaStatus` after 25 s and then every 15 s. Before it waits,
-it starts a new encryption session with the node and moves its remote command
+it puts back the route it had when the node said it was ready, starts a new
+encryption session with the node and moves its remote command
 counter 60 s ahead: the restarted node has forgotten the old session and
 refuses counters up to what it had reserved (section 9.7, "Local-only commands").
 

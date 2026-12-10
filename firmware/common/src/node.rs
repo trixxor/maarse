@@ -701,10 +701,22 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     /// An installation is about to restart us: store who it is for.
-    #[inline(never)]
     fn ota_remember(&mut self) {
-        let Some(by) = self.ota.installing_for() else { return };
+        if let Some(by) = self.ota.installing_for() {
+            self.ota_store(by);
+        }
+    }
+
+    /// Stores who started the update and the route to it. Also done before a
+    /// fast update switches the radio: whatever of ours is not acknowledged
+    /// while it is away makes the router forget the route.
+    #[inline(never)]
+    fn ota_store(&mut self, by: Option<Address>) {
         let path = by.and_then(|a| self.router.routes().get(&a)).map(|r| r.path.clone());
+        // Without a route now, the one stored before is the better record.
+        if path.is_none() && by.is_some() && self.settings.load_update_starter().map(|s| s.0) == by {
+            return;
+        }
         self.settings.save_update_starter(by.map(|a| (a, path.as_ref())));
     }
 
@@ -1233,6 +1245,9 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     }
 
     fn ota_timer(&mut self) {
+        if let Some(admin) = self.ota.switching_for() {
+            self.ota_store(Some(admin));
+        }
         if let Some(e) = self.ota.on_timer(self.settings.ota()) {
             log(e);
         }

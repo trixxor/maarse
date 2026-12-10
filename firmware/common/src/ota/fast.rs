@@ -176,6 +176,14 @@ impl Sending {
 }
 
 impl OtaManager {
+    /// The administrator of a fast update whose radio switch is due now.
+    pub fn switching_for(&self) -> Option<Address> {
+        match &self.fast.phase {
+            Phase::Switching(plan, at) if Instant::now() >= *at => plan.remote.map(|r| r.0),
+            _ => None,
+        }
+    }
+
     /// The reply to an administrator that became ready after the command.
     pub fn take_remote_reply(&mut self) -> Option<(Address, u32, Event)> {
         self.fast.reply.take()

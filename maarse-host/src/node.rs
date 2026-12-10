@@ -39,7 +39,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use maarse_core::companion::{Command, Event, MAX_TEXT, Stats, error_code, stat, text};
+use maarse_core::companion::{Command, Event, MAX_TEXT, Stats, error_code, ota_state, stat, text};
 use maarse_core::content::{self, Content, FileOffer, Small};
 use maarse_core::packet::{Header, Packet, encode};
 use maarse_core::stamp;
@@ -515,6 +515,9 @@ pub struct Node {
     admins: Vec<Address>,
     /// Last counter in an outgoing control command (must increase strictly).
     last_control: u32,
+    /// The route to the node being updated over the mesh, from when it said
+    /// it was ready (see `node_restarting`).
+    update_route: Option<(Address, maarse_core::packet::Path)>,
     /// Latest control counter per administrator (against replay).
     control_seen: HashMap<Address, u32>,
     /// Latest received messages, so a client that connects later also
@@ -800,6 +803,7 @@ impl Node {
             counters: Counters::default(),
             admins: Vec::new(),
             last_control: 0,
+            update_route: None,
             control_seen: HashMap::new(),
             inbox: std::collections::VecDeque::new(),
             tx: None,
@@ -2475,9 +2479,16 @@ impl Node {
     /// A node we are updating over the mesh is about to restart. A new
     /// session now means that it can read the first command we send after it,
     /// and the counter is moved past what it reserved for the commands before
-    /// the restart (up to 60 s), which it would otherwise ignore.
+    /// the restart (up to 60 s), which it would otherwise ignore. The route is
+    /// put back: whatever of ours was not acknowledged while the radios were
+    /// away has made the router forget it, and a search now would collide with
+    /// the node's replies.
     fn node_restarting(&mut self, node: Address) {
         self.last_control = self.last_control.max(unix_now() + 60);
+        if let Some((_, path)) = self.update_route.take().filter(|r| r.0 == node) {
+            let now = self.now_ms();
+            self.router.add_route(node, path, now);
+        }
         let Some(id) = self.known.get(&node).copied() else { return };
         if ratchet::reset(&self.identity, &id, &mut self.sessions, &mut OsRng).is_ok() {
             self.fs_peers.insert(node);
@@ -2532,6 +2543,9 @@ impl Node {
             Some(Content::ControlReply(_, frame)) => {
                 self.traffic_remote_reply(from);
                 if !self.on_sensor_reply(from, frame) {
+                    if matches!(Event::decode(frame), Ok(Event::OtaState { state: ota_state::FAST_READY, .. })) {
+                        self.update_route = self.router.routes().get(&from).map(|r| (from, r.path.clone()));
+                    }
                     crate::fwupdate::on_remote(from, frame);
                     self.broadcast(&Event::RemoteReply { from, frame: text(frame) });
                 }
@@ -7165,7 +7179,12 @@ mod radio_file_e2e_tests {
         run_radio(&mut a, &mut b, 60, &mut |ea, _| ea.iter().any(|e| matches!(e, Event::DirectReceived { .. })));
         b.n.admins = vec![a.n.addr];
         b.n.sessions = crate::sessions::Sessions::load(b.n.data_dir.join("gone.bin"));
+        // The route as it was when the node got ready, forgotten since.
+        a.n.update_route = a.n.router.routes().get(&b.n.addr).map(|r| (b.n.addr, r.path.clone()));
+        assert!(a.n.update_route.is_some());
+        a.n.router.forget_route(&b.n.addr);
         a.n.node_restarting(b.n.addr);
+        assert!(a.n.router.has_route(&b.n.addr), "the route was not put back");
         assert!(a.n.last_control >= unix_now() + 59, "the counter did not move");
         a.n.command(1, Command::Remote { req: 3, dest: b.n.addr, frame: text(&Command::OtaStatus.encode()[2..]) });
         let (ea, eb, _, _) = run_radio(&mut a, &mut b, 40, &mut |ea, _| ea.iter().any(|e| matches!(e, Event::RemoteReply { .. })));

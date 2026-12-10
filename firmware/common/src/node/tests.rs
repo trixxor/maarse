@@ -1173,6 +1173,23 @@ fn a_rollback_is_reported_once_the_old_firmware_is_back() {
 }
 
 #[test]
+fn the_route_stored_before_the_radio_switch_outlives_the_one_in_the_router() {
+    let _one = alone();
+    let mut air = talking();
+    let a = air.nodes[0].addr;
+    let b = &mut *air.nodes[1];
+    assert!(b.router.has_route(&a));
+    b.ota_store(Some(a));
+    b.router.forget_route(&a);
+    // At the installation there is no route any more.
+    b.ota_store(Some(a));
+    assert!(b.settings.starter.as_ref().is_some_and(|s| s.0 == a && s.1.is_some()), "{:?}", b.settings.starter);
+    // An update over a cable forgets it.
+    b.ota_store(None);
+    assert!(b.settings.starter.is_none());
+}
+
+#[test]
 fn only_an_administrator_gets_the_report() {
     let _one = alone();
     let mut air = updated(false, false);

@@ -1,5 +1,5 @@
-import struct, sys, time
-sys.path.insert(0, r"C:\Users\Dennis\.claude\projects\C--Projects-maarse\radio-tests")
+import os, struct, sys, time
+sys.path.insert(0, os.environ.get("MAARSE_RADIO_TESTS", "."))
 from radios import Radio
 DOWNGRADE = 0
 NAMES = {0:"IDLE",1:"RECEIVING",2:"VERIFIED",3:"INSTALLING",4:"ERROR",5:"UNSUPPORTED",6:"TRIAL",7:"ROLLED_BACK"}

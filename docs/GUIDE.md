@@ -589,7 +589,7 @@ from a distance in that mode. Over Bluetooth this needs the node's **Bluetooth c
   saves them on your radio. An older node saves a remote change at once. Specification: `docs/remote-repeater-info.md` and protocol spec 9.7.
 - Not built: a repeater that pushes its status to a TCP host by itself (to be looked at later).
 
-## Updating firmware, guided (working copy, not released)
+## Updating firmware, guided (from 0.9.19)
 
 The **Firmware** page (web client and Android app, same steps and wording) shows two choices: **Update my radio** (when a radio is connected) and **Update a repeater**. Each screen asks for one thing.
 

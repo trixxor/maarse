@@ -5,6 +5,25 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.window.Dialog
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Surface
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -23,6 +42,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -251,7 +271,7 @@ private fun Piece(c: Char, modifier: Modifier) {
 }
 
 @Composable
-private fun ChessBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
+private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
     val ui = remember(g.peer, g.id, board.toString()) { PickUi() }
     val b = ui.pre ?: board
     val moves = GameBoards.chessMoves(board)
@@ -264,7 +284,7 @@ private fun ChessBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     val light = Color(0xFFEEE2C8)
     val dark = Color(0xFFA9835A)
     Text(if (white) "You play white." else "You play black.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         for (row in 0 until 8) Row(Modifier.fillMaxWidth()) {
             for (col in 0 until 8) {
                 val i = row * 8 + col
@@ -314,22 +334,21 @@ private fun ChessBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
             }
         }
     }
-    if (ui.parts.isNotEmpty()) {
-        if (end == null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(ui.draw, { ui.draw = it })
-            Text("Offer a draw with this move")
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { move(GameBoards.chessSend(ui.parts[0], ui.draw)) }) { Text("Send move") }
-            OutlinedButton(onClick = { ui.preview(g, emptyList(), error) }) { Text("Undo") }
-        }
-    } else if (can) {
-        if (board.optBoolean("offer")) {
-            Text(tr("{0} offers a draw. Accept it, or just move.", Node.label(g.peer)))
-            OutlinedButton(onClick = { move("draw") }) { Text("Accept draw") }
-        }
+    if (ui.parts.isNotEmpty() && end == null) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { ui.draw = !ui.draw }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(ui.draw, { ui.draw = it })
+        Text("Offer a draw with this move")
+    }
+    if (ui.parts.isEmpty() && can) {
         Text(if (sel == null) "Tap a piece to see where it can go." else "Tap a marked square.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    } else if (board.optBoolean("offered")) Text("You offered a draw.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else if (ui.parts.isEmpty() && board.optBoolean("offered")) Text("You offered a draw.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (ui.parts.isEmpty() && can && board.optBoolean("offer")) Text(tr("{0} offers a draw. Accept it, or just move.", Node.label(g.peer)), Modifier.padding(horizontal = 10.dp))
+    Spacer(Modifier.weight(1f))
+    if (ui.parts.isNotEmpty()) ActionRow {
+        Action("Undo", Modifier.weight(1f)) { ui.preview(g, emptyList(), error) }
+        Action("Send move", Modifier.weight(2f), primary = true) { move(GameBoards.chessSend(ui.parts[0], ui.draw)) }
+    } else if (can && board.optBoolean("offer")) ActionRow {
+        Action("Accept draw", Modifier.weight(1f), primary = true) { move("draw") }
+    }
 }
 
 @Composable
@@ -345,7 +364,7 @@ private fun Die(n: Int, used: Boolean) {
 }
 
 @Composable
-private fun BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
+private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
     val ui = remember(g.peer, g.id, board.toString()) { PickUi() }
     val b = ui.pre ?: board
     val accept = board.optBoolean("accept")
@@ -392,7 +411,7 @@ private fun BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (Str
 
     @Composable
     fun Half(range: IntProgression, low: Boolean, barMine: Int, barTheirs: Int, barPoint: Int) {
-        Row(Modifier.fillMaxWidth().height(150.dp)) {
+        Row(Modifier.fillMaxWidth().height(180.dp)) {
             val firstHalf = range.toList().take(6)
             val secondHalf = range.toList().drop(6)
             firstHalf.forEach { p -> Spot(p, maxOf(points[p - 1], 0), maxOf(-points[p - 1], 0), low, Modifier.weight(1f)) }
@@ -401,13 +420,12 @@ private fun BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (Str
         }
     }
     // Top row 13-24, bottom row 12-1, the bar between the quarters.
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Half((13..24), false, 0, bar[1], 0)
         Half((12 downTo 1), true, bar[0], 0, 25)
     }
     val bearing = sel != null && GameBoards.stepTo(steps, sel, 0) != null
     RawText(tr("Taken off: you {0}, {1} {2}", off[0], Node.label(g.peer), off[1]), style = MaterialTheme.typography.bodySmall)
-    if (bearing) Button(onClick = { ui.preview(g, ui.parts + GameBoards.stepPart(GameBoards.stepTo(steps, sel, 0)!!), error) }) { Text("Take it off") }
     if (lastObj != null && ui.parts.isEmpty()) {
         val d = lastObj.getJSONArray("dice")
         GameBoards.lastTurn(lastObj.getBoolean("mine"), lastObj.getJSONArray("moved").length(), d.getInt(0), d.getInt(1), Node.label(g.peer)) { t, a -> tr(t, *a) }
@@ -421,15 +439,77 @@ private fun BackgammonBoard(g: Game, board: JSONObject, can: Boolean, move: (Str
             Text("Your dice:")
             GameBoards.usedDice(dice, left).forEach { (n, used) -> Die(n, used) }
         }
-        val done = b.optBoolean("done")
-        Text(if (done) "Press Send move." else if (sel == null) "Tap a checker with a yellow ring." else "Tap a green point.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (ui.parts.isNotEmpty() || done) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (done) Button(onClick = { move(GameBoards.backgammonSend(ui.parts)) }) { Text("Send move") }
-            if (ui.parts.isNotEmpty()) OutlinedButton(onClick = { ui.preview(g, ui.parts.dropLast(1), error) }) { Text("Undo") }
-        }
     }
-    if (accept) Button(onClick = { move("accept") }) { Text("Accept") }
-    Text("Your checkers are white. Move them round to the bottom right, then take them off.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val done = b.optBoolean("done")
+    if (playing) Text(if (done) "Press Send move." else if (sel == null) "Tap a checker with a yellow ring." else "Tap a green point.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Your checkers are white. Move them round to the bottom right, then take them off.", Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.weight(1f))
+    if (accept) ActionRow { Action("Accept", Modifier.weight(1f), primary = true) { move("accept") } }
+    else if (playing) ActionRow {
+        Action("Undo", Modifier.weight(1f), enabled = ui.parts.isNotEmpty()) { ui.preview(g, ui.parts.dropLast(1), error) }
+        if (bearing) Action("Take it off", Modifier.weight(1.4f)) { ui.preview(g, ui.parts + GameBoards.stepPart(GameBoards.stepTo(steps, sel, 0)!!), error) }
+        Action("Send move", Modifier.weight(2f), primary = true, enabled = done) { move(GameBoards.backgammonSend(ui.parts)) }
+    }
+}
+
+/** Pinch or double-tap to zoom a board and drag to move it; taps on the content still land where they are made. */
+@Composable
+private fun ZoomBox(modifier: Modifier, content: @Composable () -> Unit) {
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    fun clamp(o: Offset, z: Float) = Offset(
+        o.x.coerceIn(box.width * (1f - z), 0f),
+        o.y.coerceIn(box.height * (1f - z), 0f),
+    )
+    // Keeps the content point under [at] fixed while the zoom changes.
+    fun zoomTo(z: Float, at: Offset) {
+        val nz = z.coerceIn(1f, 4f)
+        pan = clamp((pan - at) * (nz / zoom) + at, nz)
+        zoom = nz
+    }
+    Box(
+        modifier.clipToBounds().onSizeChanged { box = it }
+            .pointerInput(Unit) {
+                // Watches without consuming; the second tap of a double tap is consumed so it does not reach the squares.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+                    val t0 = up.uptimeMillis
+                    val second = withTimeoutOrNull(280) { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial) } ?: return@awaitEachGesture
+                    if (second.position.minus(down.position).getDistance() > viewConfiguration.touchSlop * 4) return@awaitEachGesture
+                    second.consume()
+                    waitForUpOrCancellation(PointerEventPass.Initial)?.consume()
+                    if (zoom > 1.05f) { pan = Offset.Zero; zoom = 1f } else zoomTo(1.9f, second.position)
+                }
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { centroid, dragged, scale, _ ->
+                    val nz = (zoom * scale).coerceIn(1f, 4f)
+                    pan = clamp((pan - centroid) * (nz / zoom) + centroid + dragged, nz)
+                    zoom = nz
+                }
+            },
+    ) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+        }) { content() }
+    }
+}
+
+@Composable
+private fun ActionRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
+}
+
+/** A bottom bar button with a large touch target (at least 52 dp high). */
+@Composable
+private fun Action(label: String, modifier: Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
+    val m = modifier.heightIn(min = 52.dp)
+    if (primary) Button(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
+    else OutlinedButton(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontSize = 13.sp) }
 }
 
 // The word tile game: what is picked but not yet sent (the shared rules answer "preview").
@@ -455,7 +535,7 @@ private val WORD_TILE_EDGE = Color(0xFFC49A3C)
 private val WORD_INK = Color(0xFF2B2118)
 
 @Composable
-private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
+private fun ColumnScope.WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
     val ui = remember(g.peer, g.id, board.toString()) { WordsUi() }
     val b = ui.pre ?: board
     val who = Node.label(g.peer)
@@ -481,10 +561,13 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
 
     val score = board.getJSONArray("score")
     val bag = board.getJSONArray("bag")
-    RawText(tr("You {0} : {1} {2}", score.getInt(0), score.getInt(1), who), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-    RawText(tr("Your bag: {0} tiles. {1}'s bag: {2}.", bag.getInt(0), who, bag.getInt(1)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.fillMaxWidth().background(Color(0xFF5D4B3A)).padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        for (r in 0 until size) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        RawText(tr("You {0} : {1} {2}", score.getInt(0), score.getInt(1), who), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        RawText(tr("Bags: {0} / {1}", bag.getInt(0), bag.getInt(1)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    ZoomBox(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF5D4B3A))) {
+    Column(Modifier.fillMaxSize().padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (r in 0 until size) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             for (c in 0 until size) {
                 val pos = r * size + c
                 val v = cells[pos]
@@ -502,19 +585,20 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                 val ink = if (v.isEmpty() && (label == "3W" || label == "3L")) Color.White else WORD_INK
                 val ring = if (pos in placed) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else if (pos in lastCells) Modifier.border(2.dp, Color(0xFF8A3A2A)) else Modifier
                 Box(
-                    Modifier.weight(1f).aspectRatio(1f).background(bg).then(ring)
+                    Modifier.weight(1f).fillMaxHeight().background(bg).then(ring)
                         .clickable(enabled = mine && (v.isEmpty() || pos in placed)) { tap(pos) }
                         .semantics { contentDescription = if (v.isNotEmpty()) v else label ?: "" },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (v.isNotEmpty()) {
-                        RawText(v.uppercase(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (blank) Color(0xFF8A5A00) else ink)
-                        if (!blank) RawText(value(v.uppercase()), fontSize = 7.sp, color = ink, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp))
-                    } else if (pos == size * size / 2) RawText("\u2605", fontSize = 13.sp, color = Color(0xFF8A3A2A))
-                    else if (label != null) RawText(label, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ink)
+                        RawText(v.uppercase(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (blank) Color(0xFF8A5A00) else ink)
+                        if (!blank) RawText(value(v.uppercase()), fontSize = 9.sp, color = ink, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp))
+                    } else if (pos == size * size / 2) RawText("\u2605", fontSize = 18.sp, color = Color(0xFF8A3A2A))
+                    else if (label != null) RawText(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink)
                 }
             }
         }
+    }
     }
     val lp = board.optJSONObject("last")
     if (lp != null && ui.parts.isEmpty()) {
@@ -535,38 +619,16 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
 
     var confirmPass by remember { mutableStateOf(false) }
     val swapping = ui.swapping
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)) {
-        left.forEachIndexed { i, tile ->
-            val on = if (swapping) i in ui.swap else sel == i
-            Box(
-                Modifier.weight(1f, fill = false).widthIn(max = 44.dp).size(width = 40.dp, height = 46.dp)
-                    .padding(top = if (on && !swapping) 0.dp else 4.dp)
-                    .clip(RoundedCornerShape(6.dp)).background(WORD_TILE)
-                    .border(if (on) 3.dp else 2.dp, if (on) MaterialTheme.colorScheme.primary else WORD_TILE_EDGE, RoundedCornerShape(6.dp))
-                    .clickable {
-                        if (swapping) ui.swap = if (i in ui.swap) ui.swap - i else ui.swap + i
-                        else { ui.sel = if (sel == i) null else i; ui.letter = null }
-                    }
-                    .semantics { contentDescription = if (tile == "?") tr("Blank tile") else tile },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (tile != "?") {
-                    RawText(tile, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = WORD_INK)
-                    RawText(value(tile), fontSize = 9.sp, color = WORD_INK, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 1.dp))
-                }
-            }
-        }
-    }
     val blankPicked = !swapping && sel != null && left.getOrNull(sel) == "?"
     if (blankPicked) {
         val letters = values.keys().asSequence().toList()
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             letters.chunked(9).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { l ->
                         val on = ui.letter == l
                         Box(
-                            Modifier.size(34.dp).clip(RoundedCornerShape(6.dp))
+                            Modifier.size(40.dp).clip(RoundedCornerShape(6.dp))
                                 .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .clickable { ui.letter = l },
                             contentAlignment = Alignment.Center,
@@ -576,32 +638,54 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
             }
         }
     }
-    if (swapping) {
-        Text("Tap the tiles to swap. They go back into your bag and you draw new ones.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { move(GameBoards.wordsSwap(left, ui.swap)) }, enabled = ui.swap.isNotEmpty()) { RawText(tr("Swap {0} tiles", ui.swap.size)) }
-            OutlinedButton(onClick = { ui.swapping = false; ui.swap = emptyList() }) { Text("Cancel") }
+    val ok = b.optBoolean("valid")
+    val words = b.optJSONArray("words")
+    val infoColor = MaterialTheme.colorScheme.onSurfaceVariant
+    if (swapping) RawText(tr("Tap the tiles to swap. They go back into your bag and you draw new ones."), Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = infoColor)
+    else if (ui.parts.isNotEmpty()) RawText(
+        if (ok) tr("{0} = {1} points", (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points"))
+        else b.optString("problem", ""),
+        Modifier.padding(horizontal = 10.dp), color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+    ) else RawText(
+        GameBoards.wordsHint(blankPicked, ui.letter, sel != null) + if (board.optBoolean("can_swap")) "" else " " + tr("Too few tiles are left in your bag to swap"),
+        Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = infoColor,
+    )
+    Spacer(Modifier.weight(1f))
+    // The rack: seven equal slots across the full width.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (i in 0 until maxOf(7, left.size)) {
+            val tile = left.getOrNull(i)
+            if (tile == null) { Spacer(Modifier.weight(1f)); continue }
+            val on = if (swapping) i in ui.swap else sel == i
+            Box(
+                Modifier.weight(1f).aspectRatio(0.88f)
+                    .padding(top = if (on && !swapping) 0.dp else 6.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(WORD_TILE)
+                    .border(if (on) 4.dp else 2.dp, if (on) MaterialTheme.colorScheme.primary else WORD_TILE_EDGE, RoundedCornerShape(8.dp))
+                    .clickable {
+                        if (swapping) ui.swap = if (i in ui.swap) ui.swap - i else ui.swap + i
+                        else { ui.sel = if (sel == i) null else i; ui.letter = null }
+                    }
+                    .semantics { contentDescription = if (tile == "?") tr("Blank tile") else tile },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (tile != "?") {
+                    RawText(tile, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = WORD_INK)
+                    RawText(value(tile), fontSize = 12.sp, color = WORD_INK, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
+                }
+            }
         }
-    } else if (ui.parts.isNotEmpty()) {
-        val ok = b.optBoolean("valid")
-        val words = b.optJSONArray("words")
-        RawText(
-            if (ok) tr("{0} = {1} points", (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points"))
-            else b.optString("problem", ""),
-            color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { move(GameBoards.join(ui.parts)) }, enabled = ok) { Text("Send move") }
-            OutlinedButton(onClick = { ui.preview(g, ui.parts.dropLast(1), error) }) { Text("Undo") }
-            OutlinedButton(onClick = { ui.preview(g, emptyList(), error) }) { Text("Clear") }
-        }
-    } else {
-        Text(GameBoards.wordsHint(blankPicked, ui.letter, sel != null), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { ui.swapping = true; ui.sel = null }, enabled = board.optBoolean("can_swap")) { Text("Swap tiles") }
-            OutlinedButton(onClick = { confirmPass = true }) { Text("Pass") }
-        }
-        if (!board.optBoolean("can_swap")) Text("Too few tiles are left in your bag to swap", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (swapping) ActionRow {
+        Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
+        Action(tr("Swap {0} tiles", ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(left, ui.swap)) }
+    } else ActionRow {
+        val has = ui.parts.isNotEmpty()
+        Action("Send move", Modifier.weight(2.2f), primary = true, enabled = has && ok) { move(GameBoards.join(ui.parts)) }
+        Action("Undo", Modifier.weight(1f), enabled = has) { ui.preview(g, ui.parts.dropLast(1), error) }
+        Action("Clear", Modifier.weight(1f), enabled = has) { ui.preview(g, emptyList(), error) }
+        Action("Swap", Modifier.weight(1f), enabled = !has && board.optBoolean("can_swap")) { ui.swapping = true; ui.sel = null }
+        Action("Pass", Modifier.weight(1f), enabled = !has) { confirmPass = true }
     }
     if (confirmPass) AlertDialog(
         onDismissRequest = { confirmPass = false },
@@ -621,10 +705,50 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
     val act = { op: String, choice: String -> error = Games.call(op, peer, id = id, choice = choice) }
     val can = g.mine
     val wide = g.game == "chess" || g.game == "backgammon" || g.game == "words"
-    AlertDialog(
+    var info by remember(id) { mutableStateOf(false) }
+    var menu by remember(id) { mutableStateOf(false) }
+    if (wide) Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // A screen of its own: slim top bar, the board edge to edge, the actions at the bottom.
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDone) { Icon(Icons.Default.Close, "Close") }
+                    Column(Modifier.weight(1f)) {
+                        Text(g.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        RawText(status(g), style = MaterialTheme.typography.bodySmall, maxLines = 2, fontWeight = FontWeight.Bold, color = if (can) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    }
+                    IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "How to play") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (!g.finished && g.status != "invited" && g.status != "offered") DropdownMenuItem(text = { Text("Give up") }, onClick = { menu = false; sure = true })
+                            if (g.status == "invited") DropdownMenuItem(text = { Text("No thanks") }, onClick = { menu = false; act("decline", "") })
+                            if (g.status == "offered") DropdownMenuItem(text = { Text("Take it back") }, onClick = { menu = false; act("resign", "") })
+                            if (g.sendAgain && g.status != "elsewhere") DropdownMenuItem(text = { Text("Send again") }, onClick = { menu = false; act("again", "") })
+                            DropdownMenuItem(text = { Text("How to play") }, onClick = { menu = false; info = true })
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    when (g.game) {
+                        "chess" -> ChessBoard(g, g.board, can, { act("move", it) }) { error = it }
+                        "backgammon" -> BackgammonBoard(g, g.board, can, { act("move", it) }) { error = it }
+                        "words" -> WordsBoard(g, g.board, can, { act("move", it) }) { error = it }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.")
+                    g.warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (g.finished) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { onAgain(g.game) }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Play again") }
+                        OutlinedButton(onClick = { act("remove", ""); onDone() }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Remove from the list") }
+                    }
+                }
+            }
+        }
+    } else AlertDialog(
         onDismissRequest = onDone,
-        modifier = if (wide) Modifier.fillMaxWidth().padding(horizontal = 12.dp) else Modifier,
-        properties = DialogProperties(usePlatformDefaultWidth = !wide),
         title = { Text(g.name) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -655,6 +779,12 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text("Close") } },
+    )
+    if (info) AlertDialog(
+        onDismissRequest = { info = false },
+        title = { Text(g.name) },
+        text = { Text(g.rules) },
+        confirmButton = { TextButton(onClick = { info = false }) { Text("Close") } },
     )
     if (sure) AlertDialog(
         onDismissRequest = { sure = false },

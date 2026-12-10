@@ -59,6 +59,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dk.maarse.app.CarMap
 import dk.maarse.app.Mapping
 import dk.maarse.app.History
+import dk.maarse.app.JourneyRules
 import dk.maarse.app.OfflineMap
 import dk.maarse.app.Node
 import dk.maarse.app.Sensors
@@ -211,12 +212,31 @@ private fun placement(tiles: CarMap.View) = object : Placement {
     override fun y(lat: Double) = tiles.y(lat)
 }
 
+/** The range walk's map: a dot in its colour for each place asked, and the repeater when it shares its position. */
+@Composable
+fun WalkMap(dots: List<Pair<CarMap.Geo, Color>>, repeater: Pair<String, CarMap.Geo>?, follow: Boolean, modifier: Modifier) {
+    val points = repeater?.let { (name, at) -> listOf(MapPoint("repeater", name, PKind.REPEATER, at.lat, at.lon)) }.orEmpty()
+    // The spots only make the map hold every dot; no cells are drawn from them.
+    val spots = dots.map { History.Spot(0, (it.first.lat * 1e6).toInt(), (it.first.lon * 1e6).toInt(), 0) }
+    MapArea(points, points, null, {}, modifier, spots, trail = dots.map { it.first }, follow = follow, cells = false, showRoute = false, dots = dots)
+}
+
+/**
+ * The map of a message's journey: the stops with a known position, numbered like the list under it, and the way
+ * between them. [ends] are the sender and the recipient.
+ */
+@Composable
+fun JourneyMap(stops: List<Pair<String, CarMap.Geo>>, ends: Set<String>, lines: List<Triple<CarMap.Geo, CarMap.Geo, JourneyRules.Line>>, modifier: Modifier) {
+    val points = stops.map { (name, at) -> MapPoint(name, name, if (name in ends) PKind.PERSON else PKind.REPEATER, at.lat, at.lon) }
+    MapArea(points, points, null, {}, modifier, emptyList(), legs = lines)
+}
+
 /** The map: roads from the downloaded file or the internet, otherwise the plain grid. */
 @Composable
-private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier, spots: List<History.Spot>, trail: List<CarMap.Geo> = emptyList(), follow: Boolean = false, cells: Boolean = true, showRoute: Boolean = true) {
+private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String?, onSelect: (String?) -> Unit, modifier: Modifier, spots: List<History.Spot>, trail: List<CarMap.Geo> = emptyList(), follow: Boolean = false, cells: Boolean = true, showRoute: Boolean = true, dots: List<Pair<CarMap.Geo, Color>> = emptyList(), legs: List<Triple<CarMap.Geo, CarMap.Geo, JourneyRules.Line>> = emptyList()) {
     val offline by OfflineMap.state.collectAsState()
     if (offline.installed == null && !offline.onlineOn) {
-        MapCanvas(all, shown, selected, onSelect, modifier, spots, trail = trail, cells = cells, showRoute = showRoute)
+        MapCanvas(all, shown, selected, onSelect, modifier, spots, trail = trail, cells = cells, showRoute = showRoute, dots = dots, legs = legs)
         return
     }
     val reach = with(LocalDensity.current) { 40.dp.toPx() }
@@ -245,9 +265,9 @@ private fun MapArea(all: List<MapPoint>, shown: List<MapPoint>, selected: String
     Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).onSizeChanged { box = it }) {
         AndroidView({ tiles.map.view }, Modifier.fillMaxSize())
         val camera = tiles.camera
-        if (showing && camera != null) MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, camera, tiles.map.credit(), trail = trail, cells = cells, showRoute = showRoute)
+        if (showing && camera != null) MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, camera, tiles.map.credit(), trail = trail, cells = cells, showRoute = showRoute, dots = dots, legs = legs)
         // No tiles (yet): the plain grid covers the empty map view.
-        else MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, inBox = true, trail = trail, cells = cells, showRoute = showRoute)
+        else MapCanvas(all, shown, selected, onSelect, Modifier.fillMaxSize(), spots, inBox = true, trail = trail, cells = cells, showRoute = showRoute, dots = dots, legs = legs)
     }
 }
 
@@ -284,6 +304,10 @@ private fun MapCanvas(
     /** The war driving layers can be switched off one by one, so the map underneath can be read. */
     cells: Boolean = true,
     showRoute: Boolean = true,
+    /** The range walk's dots. */
+    dots: List<Pair<CarMap.Geo, Color>> = emptyList(),
+    /** The parts of a message's journey. */
+    legs: List<Triple<CarMap.Geo, CarMap.Geo, JourneyRules.Line>> = emptyList(),
 ) {
     val measurer = rememberTextMeasurer()
     val cs = MaterialTheme.colorScheme
@@ -363,6 +387,24 @@ private fun MapCanvas(
                     CarMap.Quality.SILENT -> drawPath(hex, cs.outline.copy(alpha = 0.8f), style = edge)
                 }
             }
+        }
+        // A message's journey: solid for radio, blue dots for the internet, grey dashes past stops with no position.
+        for ((from, to, kind) in legs) {
+            val a = Offset(place.x(from.lon), place.y(from.lat)); val b = Offset(place.x(to.lon), place.y(to.lat))
+            val dash = when (kind) {
+                JourneyRules.Line.RADIO -> null
+                JourneyRules.Line.INTERNET -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(1f, 9.dp.toPx()))
+                JourneyRules.Line.UNKNOWN_BETWEEN -> androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 8.dp.toPx()))
+            }
+            val colour = when (kind) { JourneyRules.Line.RADIO -> primary; JourneyRules.Line.INTERNET -> Color(0xFF3F72D0); JourneyRules.Line.UNKNOWN_BETWEEN -> muted }
+            drawLine(cs.surface.copy(alpha = 0.8f), a, b, 7.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(colour, a, b, (if (kind == JourneyRules.Line.INTERNET) 5 else 4).dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round, dash)
+        }
+        // The range walk: a dot where the repeater was asked, with a white edge so it stands out on any map.
+        for ((g, colour) in dots) {
+            val c = Offset(place.x(g.lon), place.y(g.lat))
+            drawCircle(Color.White, 8.dp.toPx(), c)
+            drawCircle(colour, 6.5.dp.toPx(), c)
         }
         // A friend who shares roughly is somewhere inside a circle, not at its centre.
         for (p in all) {

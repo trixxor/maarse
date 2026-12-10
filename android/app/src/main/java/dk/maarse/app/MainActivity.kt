@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
             nav.home(Tab.MAP)
             nav.go(Screen.Page(dk.maarse.app.ui.MePage.WARDRIVING))
         }
+        // The "Are you OK?" warning was tapped.
+        if (i?.getStringExtra("open") == "checkin") {
+            nav.home(Tab.CHATS)
+            nav.go(Screen.Page(dk.maarse.app.ui.MePage.X_OK))
+        }
         when (val c = i?.getStringExtra("conv")) {
             null -> {}
             "alerts" -> { nav.home(Tab.NETWORK); nav.go(Screen.Net(NetPage.ALERTS)) }

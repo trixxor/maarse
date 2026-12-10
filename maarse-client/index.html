@@ -1186,6 +1186,52 @@
   .xp-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
   .xp-bar input[type=range] { flex: 1 1 220px; min-width: 0; accent-color: var(--accent); }
   .xp-bar progress { width: 220px; accent-color: var(--accent); }
+  .xp-tabs { flex-wrap: wrap; }
+  .sg { max-width: 640px; }
+  .sg-lead { font-size: 17px; }
+  .sg-btn { font-size: 18px; font-weight: 600; padding: 14px 26px; min-width: 200px; }
+  .sg-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+  .sg-pick { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .sg-pick > .sg-btn { align-self: flex-start; }
+  .sg button.xp-row { width: 100%; text-align: left; font-size: 16px; cursor: pointer; }
+  .sg-search { width: 100%; font-size: 16px; padding: 10px; }
+  .sg-for { font-size: 17px; margin: 10px 0 4px; }
+  .sg-live { text-align: center; padding: 8px 0; }
+  .sg-head { font-size: 30px; font-weight: 700; margin: 8px 0; }
+  .sg-warmer { color: #1d9e57; }
+  .sg-colder { color: #3f72d0; }
+  .sg-big { font-size: 72px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .sg-big.old { opacity: .4; }
+  .sg-meter { height: 34px; border-radius: 17px; background: var(--raised); border: 1px solid var(--line); overflow: hidden; text-align: left; }
+  .sg-meter > div { height: 100%; transition: width .4s; }
+  .sg-meter > .good { background: #1d9e57; } .sg-meter > .fair { background: #e8b500; } .sg-meter > .poor { background: #d33a2c; }
+  .sg-meter.small { height: 14px; flex: 1; }
+  .sg-way { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
+  .sg-way > span:first-child { width: 12ch; text-align: left; }
+  .sg-word { font-size: 17px; font-weight: 600; margin: 8px 0; }
+  .sg-best { font-size: 17px; }
+  .sg-check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+  .ci-ok { font-size: 26px; padding: 22px 40px; min-width: 260px; justify-content: center; text-align: center; }
+  .ci-actions { align-items: center; }
+  .ci-red { color: #d33a2c; }
+  .ci-honest { margin: 16px 0 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+  .ci-honest p { margin: 4px 0 0; }
+  #ci-overlay { position: fixed; inset: 0; z-index: 96; background: rgba(0, 0, 0, .75); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .ci-card { background: var(--bg); color: var(--ink); border: 3px solid #d33a2c; border-radius: 18px; padding: 24px; max-width: 420px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .ci-card p { margin: 0; }
+  #ci-bar { flex: none; display: flex; justify-content: center; gap: 8px; padding: 5px; background: var(--signal-soft); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #ci-bar button { border-radius: 999px; font-variant-numeric: tabular-nums; }
+  .jn-list { list-style: none; padding: 0; margin: 10px 0; }
+  .jn-stop { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raised); }
+  .jn-num { font-weight: 800; color: var(--accent); }
+  .jn-leg { padding: 6px 0 6px 34px; }
+  .jn-leg.jn-net { color: #3f72d0; }
+  .jn-pin { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+  .sg-map { margin: 10px 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .sg-mgl { height: 340px; }
+  .sg-legend { display: flex; gap: 16px; flex-wrap: wrap; }
+  .sg-legend span { display: inline-flex; gap: 6px; align-items: center; }
+  .sg-legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
   .xp-read { font-family: var(--mono); font-size: 12.5px; min-height: 1.4em; margin: 6px 0; }
   .xp-ax { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--muted); margin-top: 3px; }
   .xp-clock { font: 600 18px var(--mono); font-variant-numeric: tabular-nums; min-width: 11ch; }
@@ -1455,7 +1501,7 @@ ol.words3 li { height: 1.5em; }
         <button class="si" id="btn-connect" data-view="connect"><svg class="i"><use href="#i-host"/></svg><span>How this computer connects</span></button>
         <button class="si adv" id="btn-settings" data-view="connections" disabled title="Internet link, VPN and MQTT on maarse-host"><svg class="i"><use href="#i-globe"/></svg><span>Internet and sharing</span></button>
         <h3 class="grp adv">Tools</h3>
-        <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools that only read from the radio: spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Spectrum, recordings and battery</small></span></button>
+        <button class="si adv" id="btn-experimental" data-view="experimental" disabled title="New tools to try out: antenna aiming, range walk, fox hunt, spectrum and recordings"><svg class="i"><use href="#i-range"/></svg><span>Experimental<small>Antenna, range, fox hunt, spectrum</small></span></button>
         <button class="si adv" id="btn-wardriving" data-view="wardriving" title="Record where your radio hears the network, and share it"><svg class="i"><use href="#i-pin"/></svg><span>War driving</span></button>
         <button class="si adv" id="btn-mcgw" data-view="mcgateway" disabled title="A Wi-Fi radio that reaches MeshCore for this computer"><svg class="i"><use href="#i-radio"/></svg><span>MeshCore gateway</span></button>
         <button class="si adv" id="btn-sharepages" data-view="sharepages" disabled title="Pages this computer shares with the network (only as repeater or anchor)"><svg class="i"><use href="#i-globe"/></svg><span>Your pages</span></button>
@@ -2675,6 +2721,7 @@ function setConnected(on, name) {
   for (const id of ["btn-ws", "btn-serial", "btn-ble"]) $(id).disabled = on;
   updateComposer();
   wdConnected(on);
+  sigConnected(on);
 }
 
 // ---------- events from the node ----------
@@ -2925,7 +2972,7 @@ function onEvent(ev) {
       break;
     case "fileLimit": limitAnswer(ev); break;
     case "error": {
-      if (pingOnError(ev)) break;
+      if (pingOnError(ev) || sigOnError(ev) || jnOnError(ev)) break;
       if (state.view === "account") { acct.err = ev.text; renderChat(); }
       if (alerts.reqs.delete(ev.req)) { alerts.status = "Not issued: " + ev.text; if (state.view === "alerts") renderChat(); break; }
       if (ev.req === 0 && limitWaiters.length) limitAnswer(null); // the firmware does not know 0x14
@@ -2938,14 +2985,15 @@ function onEvent(ev) {
     }
     case "trace": {
       if (pingOnTrace(ev)) { state.traceReq.delete(ev.req); break; }
+      if (sigOnTrace(ev) || jnOnTrace(ev)) break;
       const dest = state.traceReq.get(ev.req) || ev.dest; state.traceReq.delete(ev.req);
       if (state.traceAt?.[dest]) { (state.bbRtt ||= {})[dest] = Date.now() - state.traceAt[dest]; delete state.traceAt[dest]; if (state.view === "network") renderChat(); }
       state.traces.unshift({ ...ev, dest, at: new Date() }); state.traces.length = Math.min(state.traces.length, 10);
       if (state.view === "diag") renderChat();
       break;
     }
-    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent, ev.radio); break;
-    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); fwOnScan(ev); break;
+    case "scanStarted": scanOnStarted(ev.sent); wdOnScanStarted(ev.sent, ev.radio); sigOnScanStarted(ev.sent, ev.radio); break;
+    case "scanAnswer": scanOnAnswer(ev); wdOnScanAnswer(ev); fwOnScan(ev); sigOnScanAnswer(ev); break;
     case "neighbors":
       if (ev.part === 0) state.neighborsNext = [];
       state.neighborsNext.push(...ev.items);
@@ -7194,11 +7242,1066 @@ const SR = (() => {
 })();
 // </sweeprec>
 
+// ---------- antenna aiming, range walk and fox hunt (Settings > Experimental) ----------
+// <signal-tools>
+// The rules of the three tools, without the page: the same as SignalTools.kt in the Android app.
+// Only commands every radio already knows are used. A repeater or anchor is asked with a scan (heard in direct reach
+// only, never passed on); any other radio with a trace route, which needs a route first (one search of the network).
+// A scan goes out about every 10 s (the node refuses more), on a walk at most every 15 s and only after moving, so
+// that a repeater's budget of answers (30 saved up, one more every 15 s) is not used up. docs/user/signal-tools.md.
+const SIG = { EVERY_MS: 10500, WAIT_MS: 9000, SEARCH_MS: 45000, RETRY_MS: 5000, LIMIT_MS: 600000,
+              WALK_EVERY_MS: 15000, WALK_MOVE_M: 30, WALK_LIMIT_MS: 7200000, SF: 9 };
+const sigClamp = v => Math.min(1, Math.max(0, v));
+// The weakest signal a spreading factor can still be read at (dB), as in maarse-core/src/router.rs (weak_snr_for_sf).
+const sigFloor = sf => ({ 5: -5, 6: -5, 7: -8, 8: -10, 9: -13, 10: -15, 11: -18 })[sf] ?? (sf >= 12 ? -20 : -13);
+const sigPct = (snr, sf) => { const f = sigFloor(sf); return Math.round(100 * sigClamp((snr - f) / (10 - f))); };
+const sigWord = pct => pct >= 70 ? "Very good" : pct >= 45 ? "Good" : pct >= 22 ? "Weak" : "Very weak";
+// For finding a radio the meter must keep rising close by, where the SNR no longer does: the strength in dBm takes over.
+function sigNearPct(snr, rssi, sf) {
+  const f = sigFloor(sf);
+  if (snr < 5) return Math.round(60 * sigClamp((snr - f) / (5 - f)));
+  return Math.round(60 + 40 * sigClamp(rssi ? (rssi + 95) / 55 : (snr - 5) / 8));
+}
+const sigBeepMs = pct => 1600 - 14 * pct;
+const sigTrend = (before, now) => before === null ? "first" : now - before >= 6 ? "warmer" : before - now >= 6 ? "colder" : "same";
+const sigMetres = (a, b) => {
+  const rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+};
+const sigDistance = m => m < 1000 ? Math.round(m) + " m" : (m / 1000).toFixed(1) + " km";
+
+// A live meter for one radio (antenna aiming and fox hunt). tick() says what to send, the on…() calls take what came
+// back. method: "scan" for a repeater or anchor, "trace" for any other radio.
+function sigMeter(kind, target, method, now) {
+  const s = { kind, target, method, phase: method === "trace" ? "search" : "run", startedAt: now, nextAt: now, asked: null,
+              reading: null, best: null, trend: "first", misses: 0, asks: 0, answers: 0, sf: SIG.SF, mute: false, refused: false, error: "" };
+  const live = () => s.phase === "run" || s.phase === "search";
+  function take(down, up, rssi, at) {
+    s.asked.done = true;
+    s.answers++; s.misses = 0; s.mute = false;
+    const pct = s.kind === "fox" ? sigNearPct(down, rssi, s.sf) : sigPct(up === null ? down : Math.min(down, up), s.sf);
+    s.trend = sigTrend(s.reading ? s.reading.pct : null, pct);
+    s.reading = { pct, down, up, rssi, at };
+    if (up !== null && (s.best === null || pct > s.best)) s.best = pct;
+  }
+  // What the list of repeaters just measured counts as the first reading, so no second question is needed for it.
+  s.seed = (hit, askedAt) => { s.asked = { at: askedAt, done: false }; take(hit.snr, hit.up, hit.rssi || 0, askedAt); s.nextAt = askedAt + SIG.EVERY_MS; };
+  s.tick = now => {
+    if (!live()) return null;
+    if (now - s.startedAt >= SIG.LIMIT_MS) { s.phase = "timeup"; return null; }
+    const a = s.asked;
+    if (a && !a.done) {
+      if (now - a.at < (s.phase === "search" ? SIG.SEARCH_MS : SIG.WAIT_MS)) return null;
+      a.done = true;
+      if (s.phase === "search") { s.phase = "notfound"; return null; }
+      if (s.method === "scan" && a.sent === undefined) s.mute = true;   // the node did not even say it asked
+      else { s.misses++; s.trend = "none"; }
+    }
+    if (now < s.nextAt) return null;
+    s.asked = { at: now, done: false };
+    s.nextAt = now + SIG.EVERY_MS;
+    s.asks++;
+    // The first trace asks a host to look for the way over the radio; after that the way it found is used.
+    return s.method === "scan" ? { type: "scan" } : { type: "trace", via: s.phase === "search" ? 1 : 0 };
+  };
+  s.onScanStarted = (sent, now, radio) => {
+    if (radio?.sf) s.sf = radio.sf;
+    if (s.method !== "scan" || !s.asked || s.asked.done) return;
+    s.asked.sent = sent; s.mute = false; s.refused = !sent;
+    if (!sent) { s.asked.done = true; s.nextAt = now + SIG.RETRY_MS; }
+  };
+  s.onAnswer = (addr, snr, up, rssi, now) => {
+    if (s.method !== "scan" || addr !== s.target || !live() || !s.asked || now - s.asked.at > SIG.WAIT_MS) return;
+    take(snr, up, rssi || 0, now);
+  };
+  s.onTrace = (path, out, back, now) => {
+    if (!s.asked || !live()) return;
+    if (path.length || !out.length || !back.length) { s.asked.done = true; s.phase = "relayed"; return; }
+    s.phase = "run";
+    take(back[back.length - 1], out[out.length - 1], 0, now);
+  };
+  s.onError = text => { s.phase = "error"; s.error = text; if (s.asked) s.asked.done = true; };
+  return s;
+}
+
+// A range walk: a dot for every place where the repeater was asked, green, yellow or red.
+function sigWalk(target, alias, now) {
+  const w = { target, alias, phase: "run", startedAt: now, nextAt: now, asked: null, last: null, dots: [], sf: SIG.SF, mute: false, refused: false };
+  const dot = (q, at, extra) => w.dots.push({ lat: w.asked.pos.lat, lon: w.asked.pos.lon, at, q, snr: null, up: null, rssi: null, ...extra });
+  w.tick = (now, pos) => {
+    if (w.phase !== "run") return null;
+    const a = w.asked;
+    if (a && !a.done) {
+      if (now - a.at < SIG.WAIT_MS) return null;
+      if (a.sent) dot("red", a.at); else w.mute = true;
+      a.done = true;
+    }
+    if (now - w.startedAt >= SIG.WALK_LIMIT_MS) { w.phase = "timeup"; return null; }
+    if (!pos || now < w.nextAt || (w.last && sigMetres(w.last, pos) < SIG.WALK_MOVE_M)) return null;
+    w.asked = { at: now, pos: { lat: pos.lat, lon: pos.lon }, done: false };
+    w.nextAt = now + SIG.WALK_EVERY_MS;
+    return { type: "scan", alias: w.alias };
+  };
+  w.onScanStarted = (sent, now, radio) => {
+    if (radio?.sf) w.sf = radio.sf;
+    if (!w.asked || w.asked.done) return;
+    w.asked.sent = sent; w.mute = false; w.refused = !sent;
+    if (sent) w.last = w.asked.pos;
+    else { w.asked.done = true; w.nextAt = now + SIG.RETRY_MS; }
+  };
+  w.onAnswer = (addr, snr, up, rssi, now) => {
+    if (addr !== w.target || w.phase !== "run" || !w.asked || w.asked.done || now - w.asked.at > SIG.WAIT_MS) return;
+    // Green only when both directions are comfortably readable.
+    const q = up !== null && Math.min(snr, up) >= sigFloor(w.sf) + 5 ? "green" : "yellow";
+    dot(q, w.asked.at, { snr, up, rssi: rssi || null });
+    w.last = w.asked.pos; w.asked.done = true; w.mute = false;
+  };
+  return w;
+}
+// Counts, and the furthest green dot: from the repeater when it shares its position, otherwise from the first dot.
+function sigWalkSummary(dots, repeater) {
+  const sum = { green: 0, yellow: 0, red: 0, far: null, fromRepeater: !!repeater };
+  const base = repeater || dots[0];
+  for (const d of dots) {
+    sum[d.q]++;
+    if (d.q === "green") sum.far = Math.max(sum.far ?? 0, sigMetres(base, d));
+  }
+  return sum;
+}
+function sigWalkCsv(target, dots) {
+  const rows = dots.map(d => [new Date(d.at).toISOString().replace(/\.\d+Z$/, "Z"), target, d.lat, d.lon, d.q, d.snr ?? "", d.up ?? "", d.rssi ?? ""].join(","));
+  return ["time_iso,repeater,lat,lon,result,we_hear_it_snr_db,it_hears_us_snr_db,rssi_dbm", ...rows].join("\n") + "\n";
+}
+// </signal-tools>
+
+const sig = { active: "", s: null, timer: 0, beep: 0, audio: null, roots: {}, shown: {}, foundAt: 0, search: "", detailsOpen: false,
+              target: { aim: "", walk: "", fox: "" }, walk: null, problem: "", gps: null, watch: null, polled: 0, walkSaved: false,
+              map: null, mapStarting: false, marker: null, mapDots: "" };
+const SIG_KINDS = ["aim", "walk", "fox"];
+const sigSound = kind => store.get("sg-sound-" + kind, kind === "fox");
+const sigFixed = a => { const n = state.nodeInfo.get(a); return !!n && n.role >= 1 && n.role <= 3; };
+// Why a tool cannot be used now, or "". Aiming also works for a radio elsewhere (somebody holds this screen on the roof).
+function sigBlocked(kind) {
+  if (!transport) return "Connect to your radio first.";
+  if (wd.active) return "Stop war driving first: it uses the radio the same way.";
+  if (kind !== "aim" && !wdCanDrive()) return "This needs a radio that goes with you: connect it to this computer over USB or Bluetooth, or open Må:rse on the computer the radio is plugged into.";
+  return "";
+}
+
+function sigStop() {
+  clearInterval(sig.timer); clearTimeout(sig.beep); sig.timer = 0; sig.beep = 0;
+  if (sig.watch !== null) { navigator.geolocation?.clearWatch(sig.watch); sig.watch = null; }
+  if (sig.walk && sig.walk.phase === "run") sig.walk.phase = "stopped";
+  sig.active = ""; sig.gps = null;
+}
+// Stops and leaves the meter, so the page is back at its start.
+function sigReset() { sigStop(); sig.s = null; sig.problem = ""; }
+function sigConnected(on) {
+  if (sig.active && (!on || sigBlocked(sig.active))) { sigReset(); sig.problem = "Stopped: the connection to the radio ended."; sigPaintAll(); }
+}
+function sigSend(action) {
+  if (!action || !transport) return;
+  if (action.type === "scan") transport.send(action.alias ? Cmd.scan(action.alias) : Cmd.scan());
+  else {
+    const req = state.nextReq++ & 0xffff;
+    sig.s.req = req;
+    transport.send(Cmd.traceRoute(req, sig.s.target, action.via));
+  }
+}
+// The radio's GPS first, otherwise this device's position, but only a good one: a PC often knows its place to the nearest town.
+function sigPosition(now = Date.now()) {
+  const r = wd.gps;
+  if (r && now - r.at <= 15000) return { lat: r.lat, lon: r.lon, from: "radio" };
+  const d = sig.gps;
+  if (d && now - d.at <= 15000 && d.acc <= 50) return { lat: d.lat, lon: d.lon, from: "device" };
+  return null;
+}
+function sigTick() {
+  if (!sig.active || !transport) return;
+  const now = Date.now();
+  if (sig.active === "walk") {
+    // The status is asked of the radio itself and uses no airtime.
+    if (now - sig.polled >= 3000) { sig.polled = now; transport.send(Cmd.getStats()); }
+    sigSend(sig.walk.tick(now, sigPosition(now)));
+    if (sig.walk.phase !== "run") sigStop();
+  } else if (!document.hidden) {   // nothing is sent while nobody looks
+    sigSend(sig.s.tick(now));
+    if (sig.s.phase !== "run" && sig.s.phase !== "search") sigStop();
+  }
+  sigPaintAll();
+}
+function sigBegin(kind) {
+  sig.active = kind; sig.problem = "";
+  sig.timer = setInterval(sigTick, 1000);
+}
+function sigStartMeter(kind, hit) {
+  const target = sig.target[kind];
+  sig.problem = sigBlocked(kind);
+  if (sig.problem || !target) return sigPaintAll();
+  sigStop();
+  const now = Date.now(), method = kind === "aim" || sigFixed(target) ? "scan" : "trace";
+  sig.s = sigMeter(kind, target, method, now);
+  if (hit && now - sig.foundAt < SIG.EVERY_MS) sig.s.seed(hit, sig.foundAt);
+  sigBegin(kind);
+  if (sigSound(kind)) sigBeepLoop();
+  sigTick();
+}
+function sigStartWalk() {
+  const target = sig.target.walk;
+  sig.problem = sigBlocked("walk");
+  if (sig.problem || !target) return sigPaintAll();
+  sigStop();
+  sig.walk = sigWalk(target, wdNewId(), Date.now());
+  sig.walkSaved = false;
+  if (navigator.geolocation) sig.watch = navigator.geolocation.watchPosition(
+    p => { sig.gps = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, at: Date.now() }; },
+    e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 2000 });
+  sig.polled = 0;
+  sigBegin("walk");
+  sigTick();
+}
+function sigBeepLoop() {
+  clearTimeout(sig.beep);
+  const s = sig.s;
+  if (!s || sig.active !== s.kind || !sigSound(s.kind)) return;
+  const r = s.reading, on = r && !s.misses && !document.hidden && s.phase === "run";
+  if (on) sigBeepOnce(r.pct);
+  sig.beep = setTimeout(sigBeepLoop, on ? sigBeepMs(r.pct) : 500);
+}
+function sigBeepOnce(pct) {
+  try {
+    sig.audio ??= new AudioContext();
+    sig.audio.resume?.();
+    const o = sig.audio.createOscillator(), g = sig.audio.createGain(), t0 = sig.audio.currentTime;
+    o.frequency.value = 500 + pct * 8;
+    g.gain.setValueAtTime(0.15, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+    o.connect(g).connect(sig.audio.destination); o.start(t0); o.stop(t0 + 0.1);
+  } catch { /* no sound on this computer */ }
+}
+
+// ----- what comes back from the radio -----
+const sigRunning = () => sig.active === "walk" ? sig.walk : sig.active ? sig.s : null;
+function sigOnScanStarted(sent, radio) {
+  const x = sigRunning();
+  if (x) { x.onScanStarted(sent, Date.now(), radio); sigPaintAll(); }
+}
+function sigOnScanAnswer(ev) {
+  sigRunning()?.onAnswer(ev.addr, ev.snr, ev.up, ev.rssi, Date.now());
+  sigPaintAll();
+}
+const sigIsTrace = req => sig.active && sig.s && sig.s.method === "trace" && sig.s.req === req;
+function sigOnTrace(ev) {
+  if (!sigIsTrace(ev.req)) return false;
+  sig.s.onTrace(ev.path, ev.out, ev.back, Date.now());
+  sigPaintAll();
+  return true;
+}
+function sigOnError(ev) {
+  if (!sigIsTrace(ev.req)) return false;
+  sig.s.onError(ev.text);
+  sigPaintAll();
+  return true;
+}
+
+// ----- the pages -----
+const sigName = a => el("b", { textContent: label(a), translate: false });
+const sigText = (text, cls = "") => el("p", { className: cls, textContent: text });
+const sigBig = (text, onclick, cls = "primary") => el("button", { type: "button", className: "sg-btn " + cls, textContent: text, onclick });
+function sigBar(pct, small) {
+  const fill = el("div", { className: pct >= 45 ? "good" : pct >= 22 ? "fair" : "poor" });
+  fill.style.width = Math.max(2, pct) + "%";
+  return el("div", { className: "sg-meter" + (small ? " small" : "") }, fill);
+}
+function sigFind() {
+  if (Date.now() - sig.foundAt < SIG.EVERY_MS || !transport) return;
+  sig.foundAt = Date.now();
+  scanStart();
+  sigPaintAll();
+}
+function sigPick(kind, addr) { sig.target[kind] = addr; sig.problem = ""; sigPaintAll(); }
+// What the chooser shows, for knowing when to draw it again.
+const sigChooserKey = () => [scanNearby.hits.map(h => h.addr + h.snr + h.up).join(), scanNearby.scanning, scanNearby.note,
+  Date.now() - sig.foundAt < SIG.EVERY_MS, state.nodeInfo.size + state.contacts.size];
+// The radios to choose between: the repeaters that just answered, and (not for aiming) radios already known.
+function sigChooser(kind) {
+  const box = el("div", { className: "sg-pick" });
+  const row = (addr, note, hit) => el("button", { type: "button", className: "xp-row",
+    onclick: () => { sigPick(kind, addr); if (kind === "aim") sigStartMeter("aim", hit); } },
+    el("div", { className: "grow" }, sigName(addr)), el("span", { className: "muted", textContent: note }));
+  const hits = sig.foundAt ? scanNearby.hits.filter(h => h.role >= 1 && h.role <= 3) : [];
+  if (kind !== "fox") {
+    const find = sigBig(scanNearby.scanning ? "Looking…" : "Find repeaters", sigFind);
+    find.disabled = !transport || wd.active || Date.now() - sig.foundAt < SIG.EVERY_MS;
+    box.append(find);
+    for (const h of hits) box.append(row(h.addr, sigWord(sigPct(h.up === null ? h.snr : Math.min(h.snr, h.up), SIG.SF)), h));
+    if (!scanNearby.scanning && sig.foundAt && !hits.length) box.append(sigText(scanNearby.note || "No repeater answered here.", "muted"));
+  }
+  if (kind !== "aim") {
+    const shown = new Set(kind === "walk" ? hits.map(h => h.addr) : []);
+    const known = [...new Set([...state.nodeInfo.keys(), ...state.contacts.keys()])]
+      .filter(a => a !== state.me && !shown.has(a) && (kind === "fox" || sigFixed(a)))
+      .map(a => ({ a, name: label(a) })).sort((p, q) => p.name.localeCompare(q.name));
+    if (kind === "fox") {
+      const list = el("div", { className: "xp-list" });
+      const fill = () => {
+        const want = sig.search.trim().toLowerCase();
+        const match = known.filter(k => !want || k.name.toLowerCase().includes(want) || k.a.startsWith(want));
+        list.replaceChildren(...match.slice(0, 30).map(k => row(k.a, sigFixed(k.a) ? "Repeater" : "Radio")));
+        if (!match.length) list.append(sigText("No radio with that name. It must have been heard before.", "muted"));
+      };
+      const find = el("input", { type: "search", className: "sg-search", placeholder: "Search by name", value: sig.search });
+      find.oninput = () => { sig.search = find.value; fill(); };
+      fill();
+      box.append(find, list);
+    } else if (known.length) {
+      box.append(el("details", {}, el("summary", { textContent: "Other repeaters you know" }), el("div", { className: "xp-list" }, ...known.slice(0, 40).map(k => row(k.a, "")))));
+    }
+  }
+  return box;
+}
+function sigSoundSwitch(kind, text) {
+  const c = el("input", { type: "checkbox" });
+  c.checked = sigSound(kind);
+  c.onchange = () => { store.set("sg-sound-" + kind, c.checked); if (c.checked) sigBeepLoop(); else clearTimeout(sig.beep); };
+  return el("label", { className: "sg-check" }, c, el("span", { textContent: text }));
+}
+const SIG_TREND = { warmer: "Warmer", colder: "Colder", same: "About the same", first: "First reading", none: "No answer" };
+function sigMeterView(kind) {
+  const s = sig.s, box = el("div", { className: "sg-live" }), r = s.reading;
+  box.append(el("div", { className: "sg-for" }, sigName(s.target)));
+  if (s.phase === "search") box.append(sigText("Searching for the radio. This can take half a minute.", "sg-head"));
+  else if (s.phase === "notfound") box.append(sigText("No answer", "sg-head"), sigText("The radio is not in reach, is switched off, or was not found. Go somewhere else and try again."));
+  else if (s.phase === "relayed") box.append(sigText("Not in direct reach", "sg-head"), sigText("It answers through another radio. Go closer and try again."));
+  else if (s.phase === "error") box.append(sigText("That did not work", "sg-head"), sigText(s.error));
+  else if (kind === "fox") {
+    box.append(sigText(r ? SIG_TREND[s.trend] : s.misses ? "No answer" : "Listening…", "sg-head sg-" + s.trend));
+    if (r && !s.misses && r.pct >= 90) box.append(sigText("Very close. Look around you.", "ok"));
+  } else if (!r) box.append(sigText(s.misses ? "No answer" : "Listening…", "sg-head"));
+  if (r && (s.phase === "run" || s.phase === "timeup")) {
+    box.append(el("div", { className: "sg-big" + (s.misses ? " old" : ""), textContent: r.pct + " %", translate: false }), sigBar(r.pct), sigText(sigWord(r.pct), "sg-word"));
+    if (kind === "aim") {
+      const way = (text, snr) => el("div", { className: "sg-way" }, el("span", { textContent: text }),
+        snr === null ? el("span", { className: "muted", textContent: "not known yet" }) : sigBar(sigPct(snr, s.sf), true));
+      box.append(way("I hear it", r.down), way("It hears me", r.up),
+        el("p", { className: "sg-best", textContent: "Best so far: " + (s.best === null ? "–" : s.best + " %") }));
+    }
+  }
+  if (s.misses && s.phase === "run") box.append(sigText(s.misses === 1 ? "The last question got no answer. One may simply be lost." : "No answer for a while. You may be too far away.", "warn"));
+  if (s.mute) box.append(sigText("The radio does not reply. Is it still connected?", "warn"));
+  if (s.refused) box.append(sigText("The radio asked a moment ago, or has no LoRa to ask over. Trying again.", "muted"));
+  if (s.phase === "timeup") box.append(sigText("Stopped after 10 minutes to spare the radio channel. Press Start again to go on.", "warn"));
+  return box;
+}
+function sigAimFoxPaint(kind) {
+  const root = sig.roots[kind];
+  if (!root) return;
+  const s = sig.s && sig.s.kind === kind ? sig.s : null;
+  const running = !!s && sig.active === kind;
+  const again = !!s && s.phase === "notfound" && Date.now() - s.startedAt < 60000;
+  // Built again only when something shows differently: a button must not move away from under the finger.
+  const key = JSON.stringify([!!transport, wd.active, sig.problem, sig.target[kind], running, again,
+    s ? [s.phase, s.reading, s.best, s.trend, s.misses, s.mute, s.refused, s.error] : sigChooserKey()]);
+  if (sig.shown[kind] !== key) {
+    sig.shown[kind] = key;
+    const parts = [sigText(kind === "aim" ? "Pick the repeater your antenna should point at, then turn the antenna slowly."
+      : "Choose the radio you are looking for, press Start and walk: the meter shows if you get warmer or colder.", "sg-lead")];
+    const problem = sig.problem || (s ? "" : sigBlocked(kind));
+    if (problem) parts.push(sigText(problem, "warn"));
+    if (s) {
+      parts.push(sigMeterView(kind));
+      const bar = el("div", { className: "sg-actions" });
+      if (running) bar.append(sigBig("Stop", () => { sigReset(); sigPaintAll(); }, "danger"));
+      else {
+        const start = sigBig("Start again", () => sigStartMeter(kind));
+        // The node's own search for the way may still be running: it is not asked for again at once.
+        start.disabled = again;
+        bar.append(start, sigBig("Choose another", () => { sigReset(); sigPick(kind, ""); }, ""));
+      }
+      parts.push(bar, sigSoundSwitch(kind, kind === "aim" ? "Beep (faster means better)" : "Sound (faster means closer)"));
+      parts.push(sigText(kind === "aim" ? "Turn a little, then wait for the next number. A new one comes about every 10 seconds."
+        : "Walk a little, stop and wait for the next number. A new one comes about every 10 seconds.", "muted"));
+      parts.push(el("p", { className: "muted sg-next" }));
+      if (kind === "aim" && !wdCanDrive()) parts.push(sigText("This measures the radio of the computer you are connected to.", "muted"));
+      const r = s.reading;
+      parts.push(el("details", { open: sig.detailsOpen, ontoggle: e => { sig.detailsOpen = e.target.open; } }, el("summary", { textContent: "Details" }),
+        r ? el("p", { className: "muted" }, el("span", { textContent: `We hear it ${r.down} dB` }),
+          ...(r.up === null ? [] : [" · ", el("span", { textContent: `It hears us ${r.up} dB` })]), r.rssi ? ` · ${r.rssi} dBm` : "") : sigText("No reading yet.", "muted"),
+        sigText(`Asked ${s.asks} times, answered ${s.answers} times.`, "muted"),
+        sigText(s.method === "scan" ? "Asks with a scan: heard by radios in direct reach only and never passed on."
+          : "Asks with a trace route. The first one searches the network once for the way to the radio.", "muted")));
+    } else if (kind === "fox" && sig.target.fox) {
+      parts.push(el("div", { className: "sg-for" }, sigName(sig.target.fox)), el("div", { className: "sg-actions" },
+        sigBig("Start hunting", () => sigStartMeter("fox")), sigBig("Choose another", () => sigPick("fox", ""), "")));
+    } else parts.push(sigChooser(kind));
+    root.replaceChildren(...parts);
+  }
+  const next = root.querySelector(".sg-next");
+  if (next) next.textContent = running && s.phase === "run" ? `Next question in ${Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000))} s` : "";
+}
+
+// ----- range walk: the map and the saved walks -----
+const sigRepeaterAt = a => state.nodeInfo.get(a)?.position || KNOWN.list.find(k => k.addr === a) || null;
+const SIG_COLOURS = { green: "#1d9e57", yellow: "#e8b500", red: "#d33a2c" };
+const sigSavedWalks = () => store.get("rangeWalks", []);
+function sigSummaryText(sum) {
+  const far = sum.far === null ? "No green dot yet." : `Furthest green dot: ${sigDistance(sum.far)} from ${sum.fromRepeater ? "the repeater" : "where you started"}.`;
+  return `${far} ${sum.green} green, ${sum.yellow} yellow, ${sum.red} red.`;
+}
+function sigExport(walk) {
+  const stamp = new Date(walk.at).toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+  const a = el("a", { href: URL.createObjectURL(new Blob([sigWalkCsv(walk.target, walk.dots)], { type: "text/csv" })), download: `maarse-range-walk-${stamp}.csv` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const sigWalkRecord = () => ({ at: sig.walk.startedAt, target: sig.walk.target, name: label(sig.walk.target), dots: sig.walk.dots });
+function sigSaveWalk() {
+  const all = [sigWalkRecord(), ...sigSavedWalks().filter(w => w.at !== sig.walk.startedAt)];
+  store.set("rangeWalks", all.slice(0, 20));
+  sig.walkSaved = true;
+  sigPaintAll();
+}
+function sigShowWalk(rec) {
+  sigReset();
+  sig.walk = sigWalk(rec.target, "", rec.at);
+  sig.walk.dots = rec.dots; sig.walk.phase = "stopped"; sig.walkSaved = true; sig.target.walk = rec.target;
+  sigPaintAll();
+}
+async function sigMapStart(box) {
+  if (sig.map && sig.map.getContainer() === box) return;
+  if (sig.mapStarting) return;
+  if (sig.map) { try { sig.map.remove(); } catch {} sig.map = null; sig.marker = null; }
+  sig.mapStarting = true;
+  try {
+    await mapLoadLibs();
+    const src = mapWanted();
+    let style;
+    if (src === "none") style = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": cssVar("--raised") } }] };
+    else {
+      if (src === "local" && !MAPG.proto) maplibregl.addProtocol("pmtiles", (MAPG.proto = new pmtiles.Protocol()).tile);
+      style = await mapStyle(mapDark(), src);
+    }
+    const map = new maplibregl.Map({ container: box, style, center: [10.4, 56.1], zoom: 6, minZoom: 3, maxZoom: 18, attributionControl: false, dragRotate: false, pitchWithRotate: false });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    map.on("style.load", () => {
+      map.addSource("sg-dots", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "sg-dots", type: "circle", source: "sg-dots", paint: { "circle-radius": 7, "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff",
+        "circle-color": ["match", ["get", "q"], "green", SIG_COLOURS.green, "yellow", SIG_COLOURS.yellow, SIG_COLOURS.red] } });
+      sig.mapDots = "";
+      sigMapUpdate();
+    });
+    sig.map = map;
+  } catch (e) { console.warn("range walk map:", e); }
+  sig.mapStarting = false;
+}
+function sigMapUpdate() {
+  const map = sig.map, w = sig.walk;
+  if (!map || !map.getSource("sg-dots")) return;
+  const dots = w ? w.dots : [];
+  const at = w ? sigRepeaterAt(w.target) : null;
+  const stamp = (w ? w.startedAt + ":" + w.phase : "") + ":" + dots.length + ":" + (at ? at.lat + "," + at.lon : "");
+  if (sig.mapDots === stamp) return;
+  sig.mapDots = stamp;
+  map.resize();
+  map.getSource("sg-dots").setData({ type: "FeatureCollection", features: dots.map(d => ({ type: "Feature", geometry: { type: "Point", coordinates: [d.lon, d.lat] }, properties: { q: d.q } })) });
+  if (sig.marker) { sig.marker.remove(); sig.marker = null; }
+  if (at) sig.marker = new maplibregl.Marker({ color: cssVar("--accent") }).setLngLat([at.lon, at.lat]).addTo(map);
+  const points = [...dots, ...(at ? [at] : [])];
+  if (!points.length) return;
+  const last = dots[dots.length - 1];
+  if (w && w.phase === "run" && last) map.easeTo({ center: [last.lon, last.lat], zoom: Math.max(map.getZoom(), 15), duration: 500 });
+  else {
+    const b = new maplibregl.LngLatBounds();
+    for (const p of points) b.extend([p.lon, p.lat]);
+    map.fitBounds(b, { padding: 50, maxZoom: 16, duration: 0 });
+  }
+}
+function sigWalkPaint() {
+  const root = sig.roots.walk;
+  if (!root) return;
+  if (!root.firstChild) root.append(el("div"), el("div", { className: "sg-map" }, el("div", { className: "sg-mgl" })), el("div"));
+  const [head, mapWrap, foot] = root.children;
+  const w = sig.walk, running = sig.active === "walk", pos = running ? sigPosition() : null;
+  const noPos = running && !pos && Date.now() - w.startedAt > 8000;
+  mapWrap.hidden = !w;
+  if (w) { sigMapStart(mapWrap.firstChild); sigMapUpdate(); }
+  const key = JSON.stringify([!!transport, wd.active, sig.problem, sig.target.walk, running, w && [w.startedAt, w.dots.length, w.phase, w.mute], !!pos, noPos, sig.walkSaved,
+    sig.target.walk ? 0 : sigChooserKey(), sigSavedWalks().length]);
+  if (sig.shown.walk === key) return;
+  sig.shown.walk = key;
+  const top = [sigText("Choose a repeater, press Start and walk or drive: each dot shows if it could be reached there.", "sg-lead")];
+  const problem = sig.problem || (running ? "" : sigBlocked("walk"));
+  if (problem) top.push(sigText(problem, "warn"));
+  if (sig.target.walk) {
+    top.push(el("div", { className: "sg-for" }, sigName(sig.target.walk)));
+    const bar = el("div", { className: "sg-actions" });
+    if (running) bar.append(sigBig("Stop walk", () => { sigStop(); sigPaintAll(); }, "danger"));
+    else bar.append(sigBig("Start walk", sigStartWalk), sigBig("Choose another", () => { sig.walk = null; sigPick("walk", ""); }, ""));
+    top.push(bar);
+  } else top.push(sigChooser("walk"));
+  head.replaceChildren(...top);
+  const under = [];
+  if (w) {
+    under.push(el("div", { className: "sg-legend" }, ...[["green", "Reached"], ["yellow", "Weak"], ["red", "No answer"]].map(([q, text]) => {
+      const i = el("i"); i.style.background = SIG_COLOURS[q];
+      return el("span", {}, i, el("span", { textContent: text }));
+    })));
+    if (noPos) under.push(sigText("No position yet. A computer often cannot tell exactly where it is. Use a radio with GPS, or do the range walk with the Må:rse app on your phone.", "warn"));
+    else if (running && !pos) under.push(sigText("Waiting for a position…", "muted"));
+    if (w.mute) under.push(sigText("The radio does not reply. Is it still connected?", "warn"));
+    if (running) under.push(sigText("A new dot at most every 15 seconds, when you have moved 30 metres.", "muted"));
+    if (w.phase === "timeup") under.push(sigText("Stopped after 2 hours.", "warn"));
+    under.push(el("p", { className: "sg-word", textContent: sigSummaryText(sigWalkSummary(w.dots, sigRepeaterAt(w.target))) }));
+    if (!running && w.dots.length) {
+      const save = sigBig(sig.walkSaved ? "Saved" : "Save walk", sigSaveWalk, "");
+      save.disabled = sig.walkSaved;
+      under.push(el("div", { className: "sg-actions" }, save, sigBig("Export file", () => sigExport(sigWalkRecord()), "")));
+    }
+  }
+  const saved = sigSavedWalks();
+  if (saved.length && !running) under.push(el("details", {}, el("summary", { textContent: "Saved walks" }), el("div", { className: "xp-list" }, ...saved.map(rec =>
+    el("div", { className: "xp-row" }, el("div", { className: "grow" }, el("b", { textContent: rec.name, translate: false }), el("div", { className: "muted", textContent: new Date(rec.at).toLocaleString(), translate: false })),
+      el("button", { type: "button", className: "sm", textContent: "Show", onclick: () => sigShowWalk(rec) }),
+      el("button", { type: "button", className: "sm", textContent: "Export file", onclick: () => sigExport(rec) }),
+      el("button", { type: "button", className: "sm", textContent: "Delete", onclick: async () => {
+        if (!await askConfirm("Delete this walk?", "Delete", true)) return;
+        store.set("rangeWalks", sigSavedWalks().filter(x => x.at !== rec.at));
+        sigPaintAll();
+      } }))))));
+  foot.replaceChildren(...under);
+}
+function sigPaintAll() {
+  if (state.view !== "experimental" || !SIG_KINDS.includes(xp.tab)) return;
+  if (xp.tab === "walk") sigWalkPaint(); else sigAimFoxPaint(xp.tab);
+}
+function sigRender(wrap, kind) {
+  sig.roots[kind] ||= el("div", { className: "sg" });
+  wrap.append(sig.roots[kind]);
+  sigPaintAll();
+  if (kind === "walk") sig.map?.resize();
+}
+// While nothing runs the page still changes: the "Find repeaters" button wakes up again after 10 s.
+setInterval(() => { if (!sig.active) sigPaintAll(); }, 1000);
+
+// ---------- "Are you OK?" and a message's journey (Settings > Experimental) ----------
+// <trip-tools>
+// The rules without the page: the same as CheckInRules.kt and Journey.kt in the Android app.
+// docs/user/trip-tools.md.
+const CI = { CHOICES: [15, 30, 60, 120, 240], GRACE_MS: 300000, RESEND_MS: 300000, MAX_SENDS: 3 };
+const ciStart = (contact, everyMin, now, pos = null) => ({ contact, everyMin, startedAt: now, answeredAt: now, due: now + everyMin * 60000,
+  warnedAt: 0, alarmedAt: 0, sends: 0, lastSendAt: 0, delivered: false, pos });
+const ciPhase = t => t.alarmedAt ? "alarm" : t.warnedAt ? "warn" : "run";
+// What is to be done now: [trip, "warn" | "alarm" | ""]. waiting: the alarm is on its way, so it is not sent again.
+// A warning always comes before an alarm, also when the time was noticed very late.
+function ciTick(t, now, waiting = false) {
+  const phase = ciPhase(t);
+  if (phase === "run") return now >= t.due ? [{ ...t, warnedAt: now }, "warn"] : [t, ""];
+  if (phase === "warn") return now - t.warnedAt >= CI.GRACE_MS ? [{ ...t, alarmedAt: now }, "alarm"] : [t, ""];
+  const again = !t.delivered && !waiting && t.sends < CI.MAX_SENDS && (t.sends === 0 || now - t.lastSendAt >= CI.RESEND_MS);
+  return [t, again ? "alarm" : ""];
+}
+const ciSent = (t, now) => ({ ...t, sends: t.sends + 1, lastSendAt: now });
+const ciAnswer = (t, now) => ({ ...t, answeredAt: now, due: now + t.everyMin * 60000, warnedAt: 0, alarmedAt: 0, sends: 0, lastSendAt: 0, delivered: false });
+const ciInterval = (min, tx) => min < 60 ? tx("{0} min", min) : tx("{0} h", min / 60);
+function ciClock(at, now) {
+  const d = new Date(at), two = n => String(n).padStart(2, "0");
+  const time = two(d.getHours()) + ":" + two(d.getMinutes());
+  return now - at < 12 * 3600000 ? time : `${d.getDate()}/${d.getMonth() + 1} ${time}`;
+}
+const ciCoords = p => p.lat.toFixed(5) + ", " + p.lon.toFixed(5);
+function ciLeft(ms) {
+  const s = Math.ceil(Math.max(0, ms) / 1000), two = n => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+// The messages. tx translates a text and fills in {0}, {1}.
+const ciStartText = (min, tx) => tx("Are you OK? is on: I check in every {0}. If I miss it, you get an alarm. This is not an emergency service.", ciInterval(min, tx));
+const ciEndText = tx => tx("Are you OK? has ended. I am fine. No more check-ins.");
+const ciClearText = tx => tx("I am OK after all. Please ignore the alarm.");
+function ciAlarmText(t, now, tx) {
+  const since = ciClock(t.answeredAt, now);
+  return t.pos ? tx("ALARM: no answer to Are you OK? since {0}. Please check on me. Position {1} at {2}.", since, ciCoords(t.pos), ciClock(t.pos.at, now))
+    : tx("ALARM: no answer to Are you OK? since {0}. Please check on me. My position is not known.", since);
+}
+
+// A message's journey. INTERNET_SNR: the fixed signal value a host records for what comes over the internet.
+const JN = { INTERNET_SNR: 10, TIMEOUT_MS: 45000, AGAIN_MS: 10000 };
+// A node on the way, from its short number: named only when it fits exactly one node we know.
+function jnStop(id, nodes) {
+  const hex = id.toString(16).padStart(4, "0");
+  const match = [...new Map(nodes.filter(n => n.addr.startsWith(hex)).map(n => [n.addr, n])).values()];
+  return match.length === 1 ? { id: hex, addr: match[0].addr, name: match[0].name, geo: match[0].geo } : { id: hex, addr: null, name: null, geo: null };
+}
+// The trace answer as a way from me to the target. out: the signal at each receiving end on the way there (the
+// target's last), back: on the way home (ours last). ownRadio: our own node is a radio, so our first leg is no
+// internet leg.
+function jnBuild(me, target, path, out, back, nodes, ownRadio) {
+  const stops = [me, ...path.map(id => jnStop(id, nodes)), target], n = stops.length - 1;
+  // A list that does not have one value per leg cannot be laid on the legs.
+  const there = out.length === n ? out : null, home = back.length === n ? back : null;
+  const legs = Array.from({ length: n }, (_, i) => {
+    const o = there ? there[i] : null, b = home ? home[n - 1 - i] : null;
+    return { out: o, back: b, internet: o === JN.INTERNET_SNR && b === JN.INTERNET_SNR && !(i === 0 && ownRadio) };
+  });
+  return { stops, legs };
+}
+const jnWorst = leg => { const v = [leg.out, leg.back].filter(x => x !== null); return v.length ? Math.min(...v) : null; };
+// What to draw: from each stop with a known position to the next such stop.
+function jnLines(way) {
+  const placed = way.stops.map((s, i) => i).filter(i => way.stops[i].geo);
+  return placed.slice(1).map((b, k) => {
+    const a = placed[k];
+    return { from: way.stops[a].geo, to: way.stops[b].geo, kind: b - a > 1 ? "unknown" : way.legs[a].internet ? "internet" : "radio" };
+  });
+}
+// </trip-tools>
+
+// ----- "Are you OK?" in this browser -----
+// The check lives in this page: it needs the page open and the computer awake. It is kept in the browser, so a
+// reload goes on where it was.
+const ci = { contact: "", every: 60, msgs: [], hidden: "", raised: "", watch: null, gps: null, audio: null, root: null, shown: "", note: "" };
+const ciTrip = () => store.get("checkin", null);
+const ciKeep = trip => store.set("checkin", trip);
+const ciCan = trip => !!transport && !!state.me && state.me === trip.me;
+function ciSend(addr, text) {
+  const key = "dm:" + addr, req = state.nextReq++ & 0xffff;
+  const m = { mine: true, text, time: now(), status: "sending…", kind: "dm" };
+  state.pending.set(req, m);
+  conv(key).push(m);
+  transport.send(Cmd.sendDirect(req, addr, text));
+  renderSide();
+  if (state.active === key && state.view === "chat") renderChat();
+  return m;
+}
+const ciArrived = m => /delivered|mailbox/.test(m.status);
+function ciPosition(trip) {
+  const at = Date.now();
+  if (wd.gps && at - wd.gps.at <= 20000) return { ...trip, pos: { lat: wd.gps.lat, lon: wd.gps.lon, at } };
+  const g = ci.gps;
+  return g && g.at > (trip.pos?.at || 0) ? { ...trip, pos: g } : trip;
+}
+function ciFollow() {
+  if (ci.watch !== null || !navigator.geolocation) return;
+  ci.watch = navigator.geolocation.watchPosition(p => {
+    // A computer often knows its place only to the nearest town: such a fix is not passed on.
+    if (p.coords.accuracy <= 500) ci.gps = { lat: p.coords.latitude, lon: p.coords.longitude, at: Math.min(p.timestamp > 1e12 ? p.timestamp : Date.now(), Date.now()) };
+  }, e => log("Position: " + e.message), { enableHighAccuracy: true, maximumAge: 60000 });
+}
+function ciUnfollow() {
+  if (ci.watch !== null) { navigator.geolocation?.clearWatch(ci.watch); ci.watch = null; }
+  ci.gps = null;
+}
+function ciBeep() {
+  try {
+    ci.audio ??= new AudioContext();
+    ci.audio.resume?.();
+    const t0 = ci.audio.currentTime;
+    for (const [at, f] of [[0, 880], [0.25, 1175], [0.5, 880]]) {
+      const o = ci.audio.createOscillator(), g = ci.audio.createGain();
+      o.type = "square"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.5, t0 + at); g.gain.exponentialRampToValueAtTime(0.001, t0 + at + 0.2);
+      o.connect(g).connect(ci.audio.destination); o.start(t0 + at); o.stop(t0 + at + 0.22);
+    }
+  } catch { /* no sound on this computer */ }
+}
+function ciNotify(title, text) {
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(t(title), { body: text, tag: "checkin", requireInteraction: true, icon: "icon-192.png" });
+      n.onclick = () => { window.focus(); n.close(); };
+    }
+  } catch { /* shown on the page anyway */ }
+}
+function ciStartTrip() {
+  if (!transport || !state.me || !ci.contact || ciTrip()) return;
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  try { ci.audio ??= new AudioContext(); ci.audio.resume?.(); } catch { /* no sound */ }
+  ciFollow();
+  const trip = { ...ciStart(ci.contact, ci.every, Date.now()), me: state.me };
+  ciKeep(ciPosition(trip));
+  ci.msgs = []; ci.hidden = ""; ci.raised = "run";
+  ciSend(ci.contact, ciStartText(ci.every, t));
+  ciPaint();
+}
+function ciOk() {
+  let trip = ciTrip();
+  if (!trip) return;
+  // The alarm went out: the contact is told, now or when there is a connection again.
+  const sent = ciPhase(trip) === "alarm" && trip.sends > 0;
+  trip = ciAnswer(ciPosition(trip), Date.now());
+  if (sent) trip.clear = true;
+  ci.msgs = []; ci.hidden = ""; ci.raised = "run";
+  ciKeep(trip);
+  ciRun();
+}
+async function ciEnd() {
+  const trip = ciTrip();
+  if (!trip) return;
+  const can = ciCan(trip);
+  const ok = await askConfirm(can ? "End the trip? Your contact is told that you are fine."
+    : "No connection, so your contact cannot be told. End the trip anyway?", "End the trip", true);
+  if (!ok || !ciTrip()) return;
+  if (ciCan(trip)) ciSend(trip.contact, ciEndText(t));
+  ciKeep(null);
+  ci.msgs = []; ci.contact = ""; ci.raised = ""; ciUnfollow();
+  ciPaint();
+}
+// Looks at the clock; runs every second while a trip is on.
+function ciRun() {
+  let trip = ciTrip();
+  if (!trip) { if (ci.watch !== null) ciUnfollow(); ciPaint(); return; }
+  ciFollow();
+  trip = ciPosition(trip);
+  const at = Date.now();
+  if (trip.clear && ciCan(trip)) { ciSend(trip.contact, ciClearText(t)); delete trip.clear; }
+  if (ciPhase(trip) === "alarm" && ci.msgs.some(ciArrived)) trip.delivered = true;
+  let act;
+  [trip, act] = ciTick(trip, at, ci.msgs.some(m => m.status === "held"));
+  if (act === "alarm" && ciCan(trip)) {
+    ci.msgs.push(ciSend(trip.contact, ciAlarmText(trip, at, t)));
+    trip = ciSent(trip, at);
+  }
+  ciKeep(trip);
+  const phase = ciPhase(trip);
+  if (phase !== ci.raised) {
+    ci.raised = phase; ci.hidden = "";
+    if (phase === "warn") ciNotify("Are you OK?", t("Answer now, or {0} gets an alarm.", label(trip.contact)));
+    if (phase === "alarm") ciNotify("Are you OK?", t("The alarm has been sent"));
+  }
+  if (phase === "warn") ciBeep();
+  ciPaint();
+}
+function ciAlarmState(trip) {
+  if (!trip.sends) return "The alarm cannot be sent: there is no connection. It goes out as soon as there is.";
+  if (ci.msgs.some(m => /✓ delivered/.test(m.status))) return "The alarm has arrived.";
+  if (ci.msgs.some(m => /mailbox/.test(m.status)) || trip.delivered) return "The alarm is waiting for them in a post office.";
+  return "The alarm is sent, but nobody has confirmed it yet.";
+}
+
+// The people we can write to: those we know as people, have named, chosen as favourite or have a chat with.
+function tripPeople() {
+  const all = new Set([...state.contacts.keys(), ...state.nodeInfo.keys(), ...Object.keys(nicknames)]);
+  all.delete(state.me);
+  return [...all].filter(a => !ownAccount(a) && nodeKindOf(a) !== "Repeater" && nodeKindOf(a) !== "Backbone" && nodeKindOf(a) !== "Sensor" &&
+      (nodeKindOf(a) === "Person" || nicknames[a] || state.convs.has("dm:" + a) || isFav("u", a)))
+    .map(a => ({ a, name: label(a), rank: (isFav("u", a) ? 0 : 2) + (state.convs.has("dm:" + a) ? 0 : 1) }))
+    .sort((p, q) => p.rank - q.rank || p.name.localeCompare(q.name));
+}
+function tripPicker(holder, onPick) {
+  const known = tripPeople(), list = el("div", { className: "xp-list" });
+  const fill = () => {
+    const want = (holder.search || "").trim().toLowerCase();
+    const match = known.filter(k => !want || k.name.toLowerCase().includes(want) || k.a.startsWith(want));
+    list.replaceChildren(...match.slice(0, 30).map(k => el("button", { type: "button", className: "xp-row", onclick: () => onPick(k.a) },
+      el("div", { className: "grow" }, sigName(k.a)))));
+    if (!match.length) list.append(sigText("No contacts yet. Write to somebody first, or add them under Nodes.", "muted"));
+  };
+  const box = el("div", { className: "sg-pick" });
+  if (known.length > 8) {
+    const find = el("input", { type: "search", className: "sg-search", placeholder: "Search by name", value: holder.search || "" });
+    find.oninput = () => { holder.search = find.value; fill(); };
+    box.append(find);
+  }
+  fill();
+  box.append(list);
+  return box;
+}
+
+function ciPage() {
+  const trip = ciTrip(), at = Date.now();
+  const phase = trip ? ciPhase(trip) : "";
+  const parts = [];
+  if (!trip) {
+    parts.push(sigText("Going somewhere alone? Pick a person who gets an alarm if you stop answering.", "sg-lead"));
+    if (!transport) parts.push(sigText("Connect to your radio first.", "warn"));
+    if (!ci.contact) parts.push(el("h3", { textContent: "Who should get the alarm?" }), tripPicker(ci, a => { ci.contact = a; ciPaint(); }));
+    else {
+      const every = el("div", { className: "xp-tabs" }, ...CI.CHOICES.map(m =>
+        el("button", { type: "button", className: ci.every === m ? "on" : "", textContent: ciInterval(m, (k, v) => k.replace("{0}", v)), onclick: () => { ci.every = m; ciPaint(); } })));
+      const go = sigBig("Start", ciStartTrip);
+      go.disabled = !transport;
+      parts.push(el("div", { className: "sg-for" }, sigName(ci.contact)), el("h3", { textContent: "Ask me every" }), every,
+        el("div", { className: "sg-actions" }, go, sigBig("Choose another", () => { ci.contact = ""; ciPaint(); }, "")),
+        sigText("They are told when it starts and when it ends.", "muted"),
+        sigText("Keep this page open and the computer awake. For a trip away from the computer, use the Må:rse app on your phone.", "warn"));
+    }
+  } else {
+    if (phase === "run") parts.push(el("p", { className: "sg-lead", textContent: `It is on. ${label(trip.contact)} gets an alarm if you do not answer in time.` }),
+      el("div", { className: "sg-live" }, el("div", { className: "sg-big ci-left", textContent: ciLeft(trip.due - at), translate: false }),
+        el("p", { className: "muted", textContent: `Answer before ${ciClock(trip.due, at)}` })));
+    else if (phase === "warn") parts.push(el("div", { className: "sg-live" }, el("p", { className: "sg-head ci-red", textContent: "Are you OK?" }),
+      el("p", { className: "sg-lead", textContent: `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - at)}.` })));
+    else parts.push(el("div", { className: "sg-live" }, el("p", { className: "sg-head ci-red", textContent: "The alarm has been sent" }),
+      el("p", { className: "sg-lead", textContent: ciAlarmState(trip) })));
+    const ok = sigBig("I am OK", ciOk);
+    ok.classList.add("ci-ok");
+    parts.push(el("div", { className: "sg-actions ci-actions" }, ok, sigBig("End the trip", ciEnd, "")));
+    if (!ciCan(trip)) parts.push(sigText("No connection right now. Nothing can be sent until it is back.", "warn"));
+    parts.push(sigText("Keep this page open and the computer awake.", "warn"));
+    parts.push(sigText(trip.pos ? `Last position ${ciCoords(trip.pos)} at ${ciClock(trip.pos.at, at)}.` : "No position yet. The alarm is sent without one.", "muted"));
+  }
+  parts.push(el("div", { className: "ci-honest" }, el("b", { textContent: "This is not an emergency service." }),
+    el("p", { textContent: "It only works while this computer is on and awake, this page is open and a message can be sent. In danger, call the emergency number (112 in Europe)." })));
+  parts.push(el("details", {}, el("summary", { textContent: "Details" }),
+    sigText("The warning sounds on this computer. If you do not answer within 5 minutes, the alarm is sent as an ordinary message. Without a confirmation it is sent again, 3 times in all.", "muted"),
+    sigText("It runs on this device only: a trip started on your phone is not shown here.", "muted")));
+  return parts;
+}
+// The warning on top of whatever the page shows, and a small bar while a trip is on.
+function ciOverlay() {
+  const trip = ciTrip(), phase = trip ? ciPhase(trip) : "";
+  let over = $("ci-overlay"), bar = $("ci-bar");
+  if (phase !== "warn" && phase !== "alarm" || ci.hidden === phase) { over?.remove(); over = null; }
+  else {
+    if (!over || over.dataset.phase !== phase) {
+      over?.remove();
+      const ok = el("button", { type: "button", className: "primary sg-btn ci-ok", textContent: "I am OK", onclick: ciOk });
+      over = el("div", { id: "ci-overlay", role: "alertdialog", "aria-modal": "true" }, el("div", { className: "ci-card" },
+        el("p", { className: "sg-head ci-red", textContent: phase === "warn" ? "Are you OK?" : "The alarm has been sent" }),
+        el("p", { className: "ci-text" }), ok,
+        el("button", { type: "button", textContent: "Close", onclick: () => { ci.hidden = phase; ciOverlay(); } })));
+      over.dataset.phase = phase;
+      document.body.append(over);
+      ok.focus();
+    }
+    const words = phase === "warn" ? `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - Date.now())}.`
+      : `Tap I am OK to tell ${label(trip.contact)} that you are fine`;
+    const p = over.querySelector(".ci-text");
+    if (p.dataset.words !== words) { p.dataset.words = words; p.textContent = words; }
+  }
+  const onPage = state.view === "experimental" && xp.tab === "ok";
+  if (!trip || onPage || over) { bar?.remove(); return; }
+  if (!bar) {
+    bar = el("div", { id: "ci-bar" }, el("button", { type: "button", className: "ci-open", onclick: () => { xp.tab = "ok"; setView("experimental"); } }),
+      el("button", { type: "button", className: "primary", textContent: "I am OK", onclick: ciOk }));
+    $("strip").after(bar);
+  }
+  const open = bar.querySelector(".ci-open"), words = phase === "run" ? `Are you OK? ${ciLeft(trip.due - Date.now())}` : "Are you OK?";
+  if (open.dataset.words !== words) { open.dataset.words = words; open.textContent = words; }
+}
+function ciPaint() {
+  ciOverlay();
+  const root = ci.root;
+  if (!root || state.view !== "experimental" || xp.tab !== "ok") return;
+  const trip = ciTrip();
+  // Built again only when something shows differently: a button must not move away from under the finger.
+  const key = JSON.stringify([!!transport, trip && [ciPhase(trip), trip.contact, trip.due, trip.sends, trip.delivered, trip.pos?.at, ciCan(trip), ci.msgs.map(m => m.status)],
+    !trip && [ci.contact, ci.every, ci.contact ? 0 : state.nodeInfo.size + state.contacts.size]]);
+  if (ci.shown !== key) { ci.shown = key; root.replaceChildren(...ciPage()); }
+  else if (trip) {
+    const left = root.querySelector(".ci-left");
+    if (left) left.textContent = ciLeft(trip.due - Date.now());
+    if (ciPhase(trip) === "warn") root.querySelector(".sg-lead").textContent = `Tap the button, or ${label(trip.contact)} gets an alarm in ${ciLeft(trip.warnedAt + CI.GRACE_MS - Date.now())}.`;
+  }
+}
+setInterval(() => { if (ciTrip() || $("ci-bar") || $("ci-overlay")) ciRun(); }, 1000);
+window.addEventListener("beforeunload", e => { if (ciTrip()) { e.preventDefault(); e.returnValue = ""; } });
+
+// ----- a message's journey -----
+const jn = { target: "", test: false, view: null, search: "", root: null, map: null, mapStarting: false, markers: [], drawn: "", shown: "", timer: 0, detailsOpen: false };
+function jnNodes() {
+  const all = new Set([...state.contacts.keys(), ...state.nodeInfo.keys()]);
+  const mine = [...all].map(a => ({ addr: a, name: label(a), geo: state.nodeInfo.get(a)?.position || KNOWN.list.find(k => k.addr === a) || null }));
+  // Fixed repeaters the shared server knows a position for.
+  return mine.concat(KNOWN.list.filter(k => !all.has(k.addr)).map(k => ({ addr: k.addr, name: k.name || label(k.addr), geo: k })));
+}
+function jnOwnPosition() {
+  if (wd.gps) return wd.gps;
+  if (devGpsOn() && devGps.pos && Date.now() - devGps.pos.at < 120000) return devGps.pos;
+  const sh = state.sharing;
+  return sh && sh.prec > 0 && (sh.lat || sh.lon) ? { lat: sh.lat, lon: sh.lon } : null;
+}
+function jnReset() { clearTimeout(jn.timer); jn.view = null; }
+function jnLook() {
+  if (!transport || !jn.target || jn.view?.phase === "wait") return;
+  const testMsg = jn.test ? ciSend(jn.target, t("Test message from Må:rse. You do not need to answer.")) : null;
+  const req = state.nextReq++ & 0xffff;
+  const view = jn.view = { target: jn.target, phase: "wait", at: Date.now(), req, testMsg };
+  transport.send(Cmd.traceRoute(req, jn.target));
+  clearTimeout(jn.timer);
+  jn.timer = setTimeout(() => { if (jn.view === view && view.phase === "wait") { view.phase = "noanswer"; jnPaint(); } }, JN.TIMEOUT_MS);
+  jnPaint();
+}
+/** True if the trace answer was ours. */
+function jnOnTrace(ev) {
+  const v = jn.view;
+  if (!v || v.req !== ev.req) return false;
+  // An answer that comes after we gave up still counts.
+  clearTimeout(jn.timer);
+  const nodes = jnNodes(), known = nodes.find(n => n.addr === v.target);
+  v.way = jnBuild({ id: "", addr: state.me, name: null, geo: jnOwnPosition() }, { id: v.target.slice(0, 4), addr: v.target, name: label(v.target), geo: known?.geo || null },
+    ev.path, ev.out, ev.back, nodes, !(transport instanceof WsTransport));
+  v.sf = wd.radio?.sf || SIG.SF;
+  v.tookMs = Date.now() - v.at;
+  v.phase = "done";
+  jnPaint();
+  return true;
+}
+/** True if the error was ours. */
+function jnOnError(ev) {
+  const v = jn.view;
+  if (!v || v.req !== ev.req) return false;
+  clearTimeout(jn.timer);
+  v.phase = "error"; v.error = ev.text;
+  jnPaint();
+  return true;
+}
+const jnStopName = (way, i) => i === 0 ? "You" : way.stops[i].name || "Unknown stop";
+const jnLegText = (leg, sf) => leg.internet ? "over the internet" : jnWorst(leg) === null ? "by radio, signal not known" : "by radio: " + sigWord(sigPct(jnWorst(leg), sf));
+const JN_COLOURS = { radio: "#1d9e57", internet: "#3f72d0", unknown: "#8a938d" };
+async function jnMapStart(box) {
+  if (jn.map && jn.map.getContainer() === box) return;
+  if (jn.mapStarting) return;
+  if (jn.map) { try { jn.map.remove(); } catch {} jn.map = null; }
+  jn.mapStarting = true;
+  try {
+    await mapLoadLibs();
+    const src = mapWanted();
+    let style;
+    if (src === "none") style = { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": cssVar("--raised") } }] };
+    else {
+      if (src === "local" && !MAPG.proto) maplibregl.addProtocol("pmtiles", (MAPG.proto = new pmtiles.Protocol()).tile);
+      style = await mapStyle(mapDark(), src);
+    }
+    const map = new maplibregl.Map({ container: box, style, center: [10.4, 56.1], zoom: 6, minZoom: 3, maxZoom: 18, attributionControl: false, dragRotate: false, pitchWithRotate: false });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+    map.on("style.load", () => {
+      map.addSource("jn", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      for (const [kind, dash] of [["radio", null], ["internet", [0.2, 2]], ["unknown", [2, 1.5]]]) {
+        map.addLayer({ id: "jn-" + kind, type: "line", source: "jn", filter: ["==", ["get", "kind"], kind], layout: { "line-cap": "round" },
+          paint: { "line-color": JN_COLOURS[kind], "line-width": 5, ...(dash ? { "line-dasharray": dash } : {}) } });
+      }
+      jn.drawn = "";
+      jnMapUpdate();
+    });
+    jn.map = map;
+  } catch (e) { console.warn("journey map:", e); }
+  jn.mapStarting = false;
+}
+function jnMapUpdate() {
+  const map = jn.map, way = jn.view?.way;
+  if (!map || !map.getSource("jn") || !way) return;
+  const stamp = String(jn.view.at);
+  if (jn.drawn === stamp) return;
+  jn.drawn = stamp;
+  map.resize();
+  map.getSource("jn").setData({ type: "FeatureCollection", features: jnLines(way).map(l => ({ type: "Feature", properties: { kind: l.kind },
+    geometry: { type: "LineString", coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] } })) });
+  for (const m of jn.markers) m.remove();
+  jn.markers = [];
+  const bounds = new maplibregl.LngLatBounds();
+  way.stops.forEach((s, i) => {
+    if (!s.geo) return;
+    const pin = el("div", { className: "jn-pin", textContent: String(i + 1), translate: false, title: i === 0 ? "You" : s.name || "Unknown stop" });
+    jn.markers.push(new maplibregl.Marker({ element: pin }).setLngLat([s.geo.lon, s.geo.lat]).addTo(map));
+    bounds.extend([s.geo.lon, s.geo.lat]);
+  });
+  if (jn.markers.length) map.fitBounds(bounds, { padding: 50, maxZoom: 15, duration: 0 });
+}
+function jnResult() {
+  const v = jn.view, parts = [];
+  if (!v) return parts;
+  if (v.phase === "wait") parts.push(sigText("This can take half a minute.", "muted"));
+  else if (v.phase === "noanswer") parts.push(sigText("No answer", "sg-head"),
+    sigText("They may be switched off or out of reach right now. A message can still wait for them in a post office."));
+  else if (v.phase === "error") parts.push(sigText("That did not work", "sg-head"), sigText(v.error));
+  else {
+    const way = v.way, between = way.stops.length - 2;
+    parts.push(sigText(between === 0 ? "Straight to them" : between === 1 ? "Through 1 stop" : `Through ${between} stops`, "sg-head"));
+    const internet = way.legs.filter(l => l.internet).length;
+    if (internet === way.legs.length) parts.push(sigText("The whole way goes over the internet."));
+    else if (internet) parts.push(sigText("Part of the way goes over the internet."));
+    const radio = way.legs.filter(l => !l.internet).map(jnWorst).filter(x => x !== null);
+    if (radio.length) parts.push(sigText("Weakest radio part: " + sigWord(sigPct(Math.min(...radio), v.sf)), "sg-word"));
+  }
+  return parts;
+}
+function jnListing() {
+  const v = jn.view, way = v?.way;
+  if (!way) return [];
+  const placed = way.stops.filter(s => s.geo).length, missing = way.stops.length - placed, parts = [];
+  if (placed < 2) parts.push(sigText("Too few positions are known to draw a map.", "muted"));
+  else if (missing) parts.push(sigText(missing === 1 ? "1 stop has no known position and is not on the map." : `${missing} stops have no known position and are not on the map.`, "muted"));
+  const list = el("ol", { className: "jn-list" });
+  way.stops.forEach((s, i) => {
+    const name = el("b", { textContent: jnStopName(way, i) });
+    if (i && s.name) name.setAttribute("translate", "no");
+    list.append(el("li", { className: "jn-stop" }, el("span", { className: "jn-num", textContent: String(i + 1), translate: false }),
+      el("div", {}, name, ...(s.geo ? [] : [el("div", { className: "muted", textContent: "Position not known" })]))));
+    const leg = way.legs[i];
+    if (leg) list.append(el("li", { className: "jn-leg" + (leg.internet ? " jn-net" : "") }, el("span", { textContent: "↓ " }), el("span", { textContent: jnLegText(leg, v.sf) })));
+  });
+  parts.push(list);
+  return parts;
+}
+function jnDetails() {
+  const way = jn.view?.way;
+  const db = x => x === null ? "–" : x + " dB";
+  return el("details", { open: jn.detailsOpen, ontoggle: e => { jn.detailsOpen = e.target.open; } }, el("summary", { textContent: "Details" }),
+    sigText("One small test packet is sent each time you tap. The first look at a contact may also search the network once for the way. Nothing appears in their chat.", "muted"),
+    sigText("This is the way right now. The next message can go another way, and mail kept in a post office takes another path.", "muted"),
+    sigText("A part is shown as internet when both ways report exactly +10 dB, the fixed value for internet links. A very good radio link can by chance read the same.", "muted"),
+    ...(way ? way.legs.map((l, i) => el("p", { className: "muted", textContent: `${i + 1} → ${i + 2}: ${db(l.out)} / ${db(l.back)}  (${way.stops[i + 1].id})`, translate: false })) : []),
+    ...(way ? [sigText(`Answer after ${(jn.view.tookMs / 1000).toFixed(1)} s`, "muted")] : []));
+}
+const jnTestState = status => /✓ delivered/.test(status) ? "delivered" : /mailbox/.test(status) ? "waiting in a post office" : status.startsWith("error") ? "not sent" : "sent, not confirmed yet";
+function jnPaint() {
+  const root = jn.root;
+  if (!root || state.view !== "experimental" || xp.tab !== "journey") return;
+  if (!root.firstChild) root.append(el("div"), el("div", { className: "sg-map" }, el("div", { className: "sg-mgl" })), el("div"));
+  const [head, mapWrap, foot] = root.children;
+  const v = jn.view && jn.view.target === jn.target ? jn.view : null;
+  const waiting = v?.phase === "wait";
+  // After no answer the node's own search may still be running: not asked again at once.
+  const wait = !v ? 0 : v.at + (v.phase === "noanswer" ? 60000 : JN.AGAIN_MS) - Date.now();
+  const placed = v?.way ? v.way.stops.filter(s => s.geo).length : 0;
+  mapWrap.hidden = placed < 2;
+  if (placed >= 2) { jnMapStart(mapWrap.firstChild); jnMapUpdate(); }
+  const key = JSON.stringify([!!transport, jn.target, v && [v.phase, v.at, v.testMsg?.status], wait > 0, jn.target ? 0 : state.nodeInfo.size + state.contacts.size]);
+  if (jn.shown === key) return;
+  jn.shown = key;
+  const top = [sigText("See which way a message to someone takes right now.", "sg-lead")];
+  if (!transport) top.push(sigText("Connect to your radio first.", "warn"));
+  if (!jn.target) top.push(el("h3", { textContent: "Who?" }), tripPicker(jn, a => { jnReset(); jn.target = a; jnPaint(); }));
+  else {
+    const go = sigBig(waiting ? "Looking for the way…" : "Show the way", jnLook);
+    go.disabled = !transport || waiting || wait > 0;
+    const test = el("input", { type: "checkbox" });
+    test.checked = jn.test;
+    test.onchange = () => { jn.test = test.checked; };
+    top.push(el("div", { className: "sg-for" }, sigName(jn.target)),
+      el("div", { className: "sg-actions" }, go, sigBig("Choose another", () => { jnReset(); jn.target = ""; jnPaint(); }, "")),
+      el("label", { className: "sg-check" }, test, el("span", { textContent: "Also send them a short test message they can read" })),
+      ...jnResult());
+  }
+  head.replaceChildren(...top);
+  const under = v ? jnListing() : [];
+  if (v?.testMsg) under.push(sigText("Test message: " + jnTestState(v.testMsg.status), "muted"));
+  if (jn.target) under.push(jnDetails());
+  foot.replaceChildren(...under);
+}
+setInterval(jnPaint, 1000);
+
+function tripRender(wrap, tab) {
+  if (tab === "ok") {
+    ci.root ||= el("div", { className: "sg" });
+    ci.shown = "";
+    wrap.append(ci.root);
+    ciPaint();
+  } else {
+    jn.root ||= el("div", { className: "sg" });
+    knownRefresh();
+    wrap.append(jn.root);
+    jnPaint();
+    jn.map?.resize();
+  }
+}
+
 // ---------- experimental tools: spectrum, recordings (maarse-core/src/sweeprec.rs, docs/protocol-spec.md) ----------
 // Settings > Experimental. These tools only read from the radio. The radio hears no messages while it sweeps.
 const XP_BAND = { label: "EU 863–870", startKhz: 863000, stepKhz: 110, count: 64 };
 const XP_MARSE_KHZ = 869525;
-const xp = { tab: "spectrum", rows: [], live: false, rec: null, recs: store.get("xpRecs", []), openId: null, dom: {}, msg: "",
+const xp = { tab: "aim", rows: [], live: false, rec: null, recs: store.get("xpRecs", []), openId: null, dom: {}, msg: "",
              remote: { target: "", dur: store.get("xpRemDur", 300), st: null, msg: "", timer: null } };
 const XP_MSR_MIME = "application/x-maarse-msr";
 const xpDbm = raw => raw >= 248 ? null : -raw / 2;
@@ -7255,7 +8358,7 @@ function xpFinishRec() {
   xp.tab = "recordings"; xp.openId = id; xp.msg = `Saved ${name} (${xpSize(bytes.length)}, ${elapsed >= 60 ? Math.round(elapsed / 60) + " min" : elapsed + " s"}).`;
   renderChat();
 }
-function xpLeave() { xpCancelRec(); xpStopLive(); xp.rows = []; clearTimeout(xp.remote.timer); }
+function xpLeave() { sigReset(); xpCancelRec(); xpStopLive(); xp.rows = []; clearTimeout(xp.remote.timer); }
 
 // ---- A recording made by a radio (this one, or a repeater reached over LoRa) ----
 function xpRecSend(inner) {
@@ -7401,16 +8504,16 @@ function xpDrawLive() {
 
 // ----- the page -----
 function renderExperimental(box) {
-  $("chat-title").textContent = "Experimental"; $("chat-sub").textContent = "New tools that only read from the radio";
+  $("chat-title").textContent = "Experimental"; $("chat-sub").textContent = "New tools to try out";
   const wrap = el("div", { className: "xp" }); box.append(wrap);
   if (!SR) { wrap.append(el("p", { textContent: "This page needs a newer maarse-client." })); return; }
-  wrap.append(el("p", { className: "muted", textContent: "These tools are new. They only read from the radio and never change how messages are sent. Numbers can be rough." }));
+  wrap.append(el("p", { className: "muted", textContent: "These tools are new. They never change how messages are sent. Numbers can be rough." }));
   const tabs = el("div", { className: "xp-tabs" });
-  for (const [k, label] of [["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
-    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { xp.tab = k; xp.msg = ""; if (k === "battery") askBattery(); renderChat(); } }));
+  for (const [k, label] of [["ok", "Are you OK?"], ["journey", "A message's journey"], ["aim", "Antenna aiming"], ["walk", "Range walk"], ["fox", "Fox hunt"], ["spectrum", "Spectrum"], ["remote", "Record on a radio"], ["recordings", `Recordings (${xp.recs.length})`], ["battery", "Battery"]]) {
+    tabs.append(el("button", { className: xp.tab === k ? "on" : "", textContent: label, onclick: () => { if (k !== xp.tab) sigReset(); xp.tab = k; xp.msg = ""; if (k === "battery") askBattery(); renderChat(); } }));
   }
   wrap.append(tabs);
-  if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
+  if (xp.tab === "ok" || xp.tab === "journey") tripRender(wrap, xp.tab); else if (SIG_KINDS.includes(xp.tab)) sigRender(wrap, xp.tab); else if (xp.tab === "spectrum") xpSpectrumTab(wrap); else if (xp.tab === "remote") xpRemoteTab(wrap); else if (xp.tab === "battery") xpBatteryTab(wrap); else xpRecordingsTab(wrap);
 }
 // Battery of the radio: what the radio itself says (the WisMesh Tag gives the time left and what draws current,
 // see maarse-core/src/battery.rs). The Android app shows the same.

@@ -165,4 +165,25 @@ class GameModelTest {
         assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 5, 6, 13))
         assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 84, 84, 13))
     }
+
+    @Test
+    fun backgammonPointsAndPlurals() {
+        // A 128 x 200 board at (10, 20): one point is 10 wide, the bar 8.
+        fun at(x: Float, y: Float) = GameBoards.pointAt(x, y, 10f, 20f, 128f, 200f)
+        assertEquals(13, at(15f, 30f))
+        assertEquals(18, at(65f, 30f))
+        assertEquals(0, at(72f, 30f))
+        assertEquals(19, at(79f, 30f))
+        assertEquals(24, at(130f, 30f))
+        assertEquals(12, at(15f, 200f))
+        assertEquals(7, at(65f, 200f))
+        assertEquals(25, at(72f, 200f))
+        assertEquals(6, at(79f, 200f))
+        assertEquals(1, at(130f, 200f))
+        assertNull(at(9f, 100f))
+        assertNull(at(50f, 221f))
+        assertEquals("1 tile", GameBoards.plural(1, "1 tile", "{0} tiles"))
+        assertEquals("{0} tiles", GameBoards.plural(2, "1 tile", "{0} tiles"))
+        assertEquals("{0} tiles", GameBoards.plural(0, "1 tile", "{0} tiles"))
+    }
 }

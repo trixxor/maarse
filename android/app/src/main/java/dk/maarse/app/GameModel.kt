@@ -225,6 +225,22 @@ object GameBoards {
         return (cy / height * n).toInt().coerceIn(0, n - 1) * n + (cx / width * n).toInt().coerceIn(0, n - 1)
     }
 
+    /**
+     * The backgammon point under a screen point, or null outside the board. The board is two rows of 13 columns (six points, the bar
+     * which is 0.8 of a point wide, six points): the top row is 13..24, the bottom row 12..1. The bar answers 0 (top) or 25 (bottom).
+     * The web client does the same with the element under the pointer.
+     */
+    fun pointAt(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Int? {
+        if (x < left || y < top || x >= left + width || y >= top + height) return null
+        val u = (x - left) / width * 12.8f
+        val col = if (u < 6f) u.toInt() else if (u < 6.8f) 6 else ((u - 0.8f).toInt() + 1).coerceAtMost(12)
+        val topRow = y - top < height / 2f
+        return if (topRow) (if (col < 6) 13 + col else if (col == 6) 0 else 19 + (col - 7)) else (if (col < 6) 12 - col else if (col == 6) 25 else 6 - (col - 7))
+    }
+
+    /** One text for one thing and another for several ("1 tile", "2 tiles"); the texts are translated as whole sentences. */
+    fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+
     /** The slot whose centre is nearest to [x]. */
     fun slotAt(centres: List<Float>, x: Float): Int = centres.indices.minByOrNull { Math.abs(centres[it] - x) } ?: 0
 

@@ -47,6 +47,15 @@ notification. The redirect hint: a device that receives a message while the
 user last sent from a sibling (within the hour) tells the contact's device
 to write to that sibling (`REDIRECT`).
 
+Files follow too (built 2026-12-11, received files only): when a device has
+received a whole file from a contact, it sends a copy to each sibling that it
+reaches over the internet (TCP), after a note `SIBLING_FILE` (op 13: contact
+address, file ID) so that the sibling shows the file in the conversation with
+the contact, not with its own person. A device never copies a file that came
+from a sibling, and pages are not copied. Siblings that can only be reached over
+LoRa get no copy (a file copy is not worth the airtime). Files that the user
+sends are not yet copied to the user's other devices.
+
 **Radios** take part as the LoRa modem of a phone node, not as devices
 with their own account logic: the app bridges the radio over Bluetooth to
 the phone's maarse-host (`--modem-tcp`, the serial modem protocol with a key),

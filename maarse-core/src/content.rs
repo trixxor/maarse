@@ -120,6 +120,10 @@ pub mod person {
     /// contact could not be opened: if it is acknowledged, the session works
     /// and the packet is ignored. Nothing to do on receipt.
     pub const SESSION_PROBE: u8 = 12;
+    /// To a sibling, just before a file offer: the file that follows is a copy of one
+    /// we received from `peer` (16 bytes address, then the file ID, u64 LE). The
+    /// sibling shows it in the conversation with `peer`, not with itself.
+    pub const SIBLING_FILE: u8 = 13;
 }
 
 /// MIME for a `maarse://` page: Må:rse markup (UTF-8), compressed with

@@ -2627,6 +2627,19 @@ impl Node {
         mime: content::Small,
         name: content::Small,
     ) -> Result<(u64, u16), (u8, &'static str)> {
+        self.send_file_bytes_noted(dest, data, mime, name, None)
+    }
+
+    /// As [`Self::send_file_bytes`]. With `copy_of` the file is a copy for one of our own devices of a file
+    /// received from that contact: the device is told first, so it shows the file in that conversation.
+    pub(crate) fn send_file_bytes_noted(
+        &mut self,
+        dest: Address,
+        data: Vec<u8>,
+        mime: content::Small,
+        name: content::Small,
+        copy_of: Option<Address>,
+    ) -> Result<(u64, u16), (u8, &'static str)> {
         let size = data.len() as u32;
         let chunks = data.len().div_ceil(CHUNK_DATA).max(1);
         if chunks > u16::MAX as usize {
@@ -2649,6 +2662,12 @@ impl Node {
             name,
         };
         let plain = offer.encode();
+        if let Some(peer) = copy_of {
+            let mut note = vec![content::PERSON, content::person::SIBLING_FILE];
+            note.extend_from_slice(&peer.0);
+            note.extend_from_slice(&file_id.to_le_bytes());
+            let _ = self.send_sealed(dest, &note, Pending::Control);
+        }
         self.send_sealed(dest, &plain, Pending::FileOffer(file_id))
             .map_err(|e| (error_code::UNKNOWN_DEST, e))?;
         self.out_files.insert(
@@ -2992,8 +3011,12 @@ impl Node {
             let _ = self.send_sealed(sender, &content::file_cancel(file_id, true), Pending::Control);
             return;
         }
-        // A file from a device of a person shows in the person's conversation.
-        let from = self.person_peer(&from);
+        // A file from a device of a person shows in the person's conversation. A copy from our own
+        // device shows in the conversation with the contact it came from.
+        let from = match self.sibling_file_peer(&sender, offer.file_id) {
+            Some(peer) => peer,
+            None => self.person_peer(&from),
+        };
         self.broadcast(&Event::FileIncoming {
             file_id: offer.file_id,
             from,
@@ -3358,6 +3381,10 @@ impl Node {
             outgoing: false,
             text: text(name.as_bytes()),
         });
+        // A file from a contact (not a copy from our own device, and not a page): our other devices get it too.
+        if !self.is_sibling(&sender) && !pages::is_page_file(&f.offer.mime, &f.offer.name) {
+            self.person_file_copy(f.from, &f.offer.mime, &f.offer.name, &data);
+        }
     }
 
     // ---------- file limits and file mailbox (see filebox.rs) ----------
@@ -5580,6 +5607,38 @@ pub(super) mod file_interop_tests {
         let used = seal::seal_chunk(&offer.key, 1, 0, data, &mut sealed).unwrap();
         node.on_chunk(&sealed[..used]);
         assert!(!node.in_files.contains_key(&1));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A file our other device received from a contact is copied to us: it shows in the conversation with
+    /// that contact, not with the person we are ourselves, and is not copied on from here.
+    #[test]
+    fn a_file_copy_from_our_other_device_shows_with_the_contact() {
+        let dir = std::env::temp_dir().join(format!("maarse-file-copy-{}", std::process::id()));
+        let mut node = Node::new(&cfg(dir.clone())).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        node.clients.insert(1, tx);
+        let (sibling, contact) = (Address([5; 16]), Address([6; 16]));
+        node.link_with_sibling_for_test(sibling);
+        assert!(node.is_sibling(&sibling) && !node.is_sibling(&contact) && !node.is_sibling(&node.addr.clone()));
+
+        let data = b"a small picture".to_vec();
+        let (_, offer) = Outgoing::new(41, [9; 32], node.addr, &data, b"image/png", b"p.png", 0).unwrap();
+        // Without the note the file would show as from ourselves; a stranger's note is ignored.
+        let mut note = contact.0.to_vec();
+        note.extend_from_slice(&41u64.to_le_bytes());
+        node.on_person(contact, content::person::SIBLING_FILE, &note);
+        assert_eq!(node.sibling_file_peer(&sibling, 41), None);
+        node.on_person(sibling, content::person::SIBLING_FILE, &note);
+        assert_eq!(node.sibling_file_peer(&sibling, 41), Some(contact));
+        assert_eq!(node.sibling_file_peer(&contact, 41), None);
+
+        node.on_file_offer(sibling, offer.clone());
+        let evs: Vec<Event> = rx.try_iter().filter_map(|f| Event::decode(&f[2..]).ok()).collect();
+        assert!(
+            evs.iter().any(|e| matches!(e, Event::FileIncoming { from, file_id: 41, .. } if *from == contact)),
+            "the copy should show as a file from the contact"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 

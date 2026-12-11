@@ -139,6 +139,35 @@ try:
     assert fa[1:17] == C and fb[1:17] == C, "shown as from C"
     print("2. C -> person: both A and B have it, from C")
 
+    # 2a. C sends a picture to the person: it arrives on one device and the
+    #     other gets a copy, shown as a file from C (not from the person).
+    pic = bytes((i * 7) % 256 for i in range(3000))
+    c.send(frame(0x06, struct.pack("<H", 40), M, struct.pack("<I", len(pic)), bytes([9]), b"image/png", b"pic.png"))
+    for o in range(0, len(pic), 240):
+        c.send(frame(0x07, struct.pack("<H", 40), struct.pack("<I", o), pic[o:o + 240]))
+    c.send(frame(0x08, struct.pack("<H", 40)))
+    def got_file(cl, who):
+        inc = cl.wait(lambda f: f[0] == 0x89, secs=60, what=who + " FileIncoming")
+        assert inc[9:25] == C, who + " shows the file as from " + inc[9:25].hex()[:8]
+        fid = inc[1:9]
+        data = b""
+        end = time.time() + 60
+        while time.time() < end:
+            cl.pump(0.3)
+            for f in list(cl.events):
+                if f[0] == 0x8a and f[1:9] == fid:
+                    data += f[13:]
+                    cl.events.remove(f)
+                if f[0] == 0x8c and f[1:9] == fid:
+                    cl.events.remove(f)
+                    assert f[9] == 1, who + " file not ok"
+                    return data
+        raise AssertionError(who + " never finished the file")
+    da = got_file(a, "A")
+    db = got_file(b, "B")
+    assert da == pic and db == pic, "the picture differs"
+    print("2a. C -> person: a picture arrives on A and B, both from C")
+
     # 3. A answers C.
     a.send(frame(0x02, struct.pack("<H", 10), C, "Hi from the PC".encode()))
     fc = c.wait(lambda f: direct(f, "Hi from the PC"), what="C got the answer")

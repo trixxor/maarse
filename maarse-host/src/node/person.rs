@@ -136,6 +136,8 @@ pub(super) struct Persons {
     last_fetch: Option<Instant>,
     /// When the user last sent from a sibling (its sent copies tell us).
     sibling_active: HashMap<Address, Instant>,
+    /// Files a sibling is sending us as copies: (file ID, the contact it came from, when told).
+    sibling_files: Vec<(u64, Address, Instant)>,
     /// When the user last sent from this device.
     my_active: Option<Instant>,
     /// Contacts told to write to a sibling, and when (at most every 10 min).
@@ -205,6 +207,7 @@ impl Persons {
             seen_siblings: Vec::new(),
             last_fetch: None,
             sibling_active: HashMap::new(),
+            sibling_files: Vec::new(),
             my_active: None,
             hinted: HashMap::new(),
             sync_since: fs::read_to_string(dir.join("person-sync.txt")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0),
@@ -1105,6 +1108,39 @@ impl Node {
         }
     }
 
+    /// `a` is another device of our person (on our signed list, not revoked).
+    pub(super) fn is_sibling(&self, a: &Address) -> bool {
+        *a != self.addr && self.persons.me.as_ref().is_some_and(|m| m.list.active().any(|x| x == *a))
+    }
+
+    /// The contact a file offered by our sibling `sender` was received from, if the sibling said so
+    /// first (see [`op::SIBLING_FILE`]).
+    pub(super) fn sibling_file_peer(&self, sender: &Address, file_id: u64) -> Option<Address> {
+        if !self.is_sibling(sender) {
+            return None;
+        }
+        self.persons.sibling_files.iter().find(|f| f.0 == file_id).map(|f| f.1)
+    }
+
+    /// We received a whole file from `peer`: our other devices get a copy, so it shows on every device
+    /// of the person. Only to devices that can be reached over the internet; over LoRa a file copy would
+    /// take the channel for something that is not urgent.
+    pub(super) fn person_file_copy(&mut self, peer: Address, mime: &[u8], name: &[u8], data: &[u8]) {
+        let Some(m) = &self.persons.me else { return };
+        let siblings: Vec<Address> = m.siblings(&self.addr).collect();
+        for s in siblings {
+            if self.path_kind(&s) != super::PathKind::Tcp {
+                self.log(format!("file copy to our device {} waits: not reachable over the internet", short(&s)));
+                continue;
+            }
+            let (Ok(mime), Ok(name)) = (content::Small::from_slice(mime), content::Small::from_slice(name)) else { return };
+            match self.send_file_bytes_noted(s, data.to_vec(), mime, name, Some(peer)) {
+                Ok(_) => self.log(format!("copy of a file from {} on its way to our device {}", short(&peer), short(&s))),
+                Err((_, e)) => self.log(format!("file copy to our device {} not sent: {e}", short(&s))),
+            }
+        }
+    }
+
     fn sibling_copy(&mut self, kind: u8, peer: Address, msg: &[u8]) {
         let Some(m) = &self.persons.me else { return };
         let siblings: Vec<Address> = m.siblings(&self.addr).collect();
@@ -1184,6 +1220,19 @@ impl Node {
             }
             op::LIST => self.on_list(from, data),
             op::SIBLING => self.on_sibling(from, data),
+            op::SIBLING_FILE if data.len() >= 24 => {
+                if self.is_sibling(&from) {
+                    if let Some(peer) = Address::from_slice(&data[..16]) {
+                        let id = u64::from_le_bytes(data[16..24].try_into().unwrap_or_default());
+                        let list = &mut self.persons.sibling_files;
+                        list.retain(|f| f.2.elapsed() < Duration::from_secs(3600));
+                        if list.len() >= 32 {
+                            list.remove(0);
+                        }
+                        list.push((id, peer, Instant::now()));
+                    }
+                }
+            }
             op::SYNC_REQUEST if data.len() >= 4 => {
                 if self.persons.me.as_ref().is_some_and(|m| m.list.active().any(|a| a == from) && from != self.addr) {
                     self.on_sync_request(from, u32::from_le_bytes([data[0], data[1], data[2], data[3]]));
@@ -1379,6 +1428,15 @@ impl Node {
 
 #[cfg(test)]
 impl Node {
+    /// Makes this node a linked device that has `sibling` as its other device (for tests in node.rs).
+    pub(super) fn link_with_sibling_for_test(&mut self, sibling: Address) {
+        let master = Identity::from_secret_bytes(&[1; 64]);
+        let entries = [DeviceEntry { addr: self.addr, revoked: false }, DeviceEntry { addr: sibling, revoked: false }];
+        let list = DeviceList::issue(&master, 1, &entries).unwrap();
+        let cert = DeviceCert::issue(&master, &self.addr, 0);
+        self.persons.me = Some(Member { master: None, cert, list, inbox: None, old_inbox: None });
+    }
+
     /// Makes this node a linked device holding `inbox` (for tests in node.rs).
     pub(super) fn link_for_test(&mut self, inbox: InboxChain) {
         let master = Identity::from_secret_bytes(&[1; 64]);

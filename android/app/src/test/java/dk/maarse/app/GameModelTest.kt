@@ -132,7 +132,7 @@ class GameModelTest {
         assertNull(GameBoards.wordsPremium('.'))
         assertEquals("Choose the letter the blank stands for, then tap a square.", GameBoards.wordsHint(true, null, true))
         assertEquals("Now tap a square.", GameBoards.wordsHint(true, "Z", true))
-        assertEquals("Tap one of your tiles, then a square.", GameBoards.wordsHint(false, null, false))
+        assertEquals("Drag a tile onto the board, or tap a tile and then a square.", GameBoards.wordsHint(false, null, false))
     }
 
     @Test
@@ -141,5 +141,49 @@ class GameModelTest {
             {"game":"four","name":"F","rules":"r","first_choice":false}]}""")
         assertEquals(listOf("test" to "Test"), r.catalog[0].choices)
         assertNull(r.catalog[1].choices)
+    }
+
+    @Test
+    fun dragAndDropHelpers() {
+        // A 300 x 300 board at (10, 20), 13 squares: each is 23.07 px.
+        assertEquals(0, GameBoards.squareAt(11f, 21f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertEquals(12 * 13 + 12, GameBoards.squareAt(309f, 319f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertNull(GameBoards.squareAt(9f, 100f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertNull(GameBoards.squareAt(100f, 320f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        // Zoomed 2x and moved left and up by 150: the point (160, 170) lies at content (0 + (160-10+150)/2, (170-20+150)/2) = (150, 150): the middle square.
+        assertEquals(6 * 13 + 6, GameBoards.squareAt(160f, 170f, 10f, 20f, 300f, 300f, 2f, -150f, -150f, 13))
+        assertEquals(listOf("A", "B", "C"), GameBoards.rackArrange(emptyList(), listOf("A", "B", "C")))
+        assertEquals(listOf("C", "A", "B"), GameBoards.rackArrange(listOf("C", "A"), listOf("A", "B", "C")))
+        assertEquals(listOf("C", "B", "D"), GameBoards.rackArrange(listOf("C", "A", "B"), listOf("B", "C", "D")))
+        assertEquals(listOf("A", "B", "A"), GameBoards.rackArrange(listOf("A"), listOf("B", "A", "A")))
+        assertEquals(listOf("B", "C", "A"), GameBoards.rackReorder(listOf("A", "B", "C"), 0, 2))
+        assertEquals(listOf("C", "A", "B"), GameBoards.rackReorder(listOf("A", "B", "C"), 2, 0))
+        assertEquals(listOf("B", "C", "A"), GameBoards.rackReorder(listOf("A", "B", "C"), 0, 9))
+        assertEquals(1, GameBoards.slotAt(listOf(10f, 50f, 90f), 40f))
+        assertEquals(listOf("6.7.A", "6.8.B*"), GameBoards.wordsMovePart(listOf("6.6.A", "6.8.B*"), 6 * 13 + 6, 6 * 13 + 7, 13))
+        assertEquals(listOf("6.6.A", "7.0.B*"), GameBoards.wordsMovePart(listOf("6.6.A", "6.8.B*"), 6 * 13 + 8, 7 * 13, 13))
+        assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 5, 6, 13))
+        assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 84, 84, 13))
+    }
+
+    @Test
+    fun backgammonPointsAndPlurals() {
+        // A 128 x 200 board at (10, 20): one point is 10 wide, the bar 8.
+        fun at(x: Float, y: Float) = GameBoards.pointAt(x, y, 10f, 20f, 128f, 200f)
+        assertEquals(13, at(15f, 30f))
+        assertEquals(18, at(65f, 30f))
+        assertEquals(0, at(72f, 30f))
+        assertEquals(19, at(79f, 30f))
+        assertEquals(24, at(130f, 30f))
+        assertEquals(12, at(15f, 200f))
+        assertEquals(7, at(65f, 200f))
+        assertEquals(25, at(72f, 200f))
+        assertEquals(6, at(79f, 200f))
+        assertEquals(1, at(130f, 200f))
+        assertNull(at(9f, 100f))
+        assertNull(at(50f, 221f))
+        assertEquals("1 tile", GameBoards.plural(1, "1 tile", "{0} tiles"))
+        assertEquals("{0} tiles", GameBoards.plural(2, "1 tile", "{0} tiles"))
+        assertEquals("{0} tiles", GameBoards.plural(0, "1 tile", "{0} tiles"))
     }
 }

@@ -885,114 +885,217 @@
   .dlg .foot { display: flex; justify-content: flex-end; }
 
   #pwa-update { }
-  #gm-strip { display: grid; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); max-height: 132px; overflow-y: auto; flex: none; }
+  #gm-strip { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); max-height: 170px; overflow-y: auto; flex: none; }
   #gm-strip[hidden] { display: none; }
-  .gm-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px 4px 10px; background: var(--raised); }
+  .gm-row { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 16px; padding: 6px 8px 6px 8px; background: var(--raised); box-shadow: var(--shadow); }
   .gm-row.mine { border-color: var(--accent); background: var(--accent-soft); }
-  .gm-row .grow { flex: 1; min-width: 0; display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: baseline; }
+  .gm-row .grow { flex: 1; min-width: 0; display: grid; gap: 3px; justify-items: start; }
+  .gm-row .grow b { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gm-row .gm-chip { padding: 2px 10px; font-size: 12px; text-align: left; }
+  .gm-row > button { min-height: 44px; border-radius: 12px; }
+  /* Games: shared look. Tokens from the app; tiles have their own light/dark pair. */
+  :root { --gm-tile: #fbfcfb; --gm-tile-edge: #aebcb5; --gm-tile-ink: #14201b; --gm-sq: #e6ede9; --gm-grid: #c9d5cf; --gm-w3: #1f6f5c; --gm-w3t: #ffffff; --gm-w2: #a4d0c1; --gm-w2t: #0d3b2f; --gm-l3: #2b7ba3; --gm-l3t: #ffffff; --gm-l2: #cde3ef; --gm-l2t: #1a5778; --gm-bl: #e6eee9; --gm-bd: #9dbcae; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; --gm-ease: cubic-bezier(.2, .8, .2, 1); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #dbe5e0; --gm-bd: #8fae9f; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; } }
+  :root[data-theme="dark"] { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #dbe5e0; --gm-bd: #8fae9f; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; }
   .gm-game, .gm-pick { display: grid; gap: 10px; }
   .gm-play { display: inline-flex; align-items: center; gap: 6px; }
   @media (max-width: 760px) { .gm-play span { display: none; } }
   .gm-game p, .gm-game ol { margin: 0; }
-  .gm-status { font-weight: 700; font-size: 17px; }
-  .gm-status.mine { color: var(--accent); }
-  .gm-four { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; max-width: 420px; justify-self: center; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
-  .gm-four button { display: grid; gap: 4px; padding: 2px; border: 0; background: none; border-radius: 8px; min-width: 0; }
+  .gm-bar { display: flex; align-items: center; gap: 4px; min-height: 52px; }
+  .gm-game .gm-bar button { min-width: 48px; min-height: 48px; padding: 0; border: 0; background: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+  .gm-game .gm-bar button:hover:not(:disabled) { background: var(--accent-soft); }
+  .gm-bar .gm-ttl { flex: 1; min-width: 0; display: grid; }
+  .gm-bar .gm-ttl b { font-size: 17px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gm-bar .gm-ttl span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gm-menu { position: absolute; right: 8px; top: 52px; z-index: 5; min-width: 200px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; display: grid; }
+  .gm-game .gm-menu button { border: 0; background: none; text-align: left; justify-content: flex-start; min-height: 48px; padding: 0 12px; border-radius: 10px; width: 100%; }
+  .gm-game .gm-menu button:hover { background: var(--accent-soft); }
+  .gm-menu button.danger { color: var(--warn); }
+  .gm-menuscrim { position: fixed; inset: 0; z-index: 4; }
+  .gm-info { background: var(--accent-soft); border-radius: 14px; padding: 10px 14px; font-size: 14px; }
+  .gm-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+  .gm-side { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 12px 6px 6px; border-radius: 99px; background: var(--panel); border: 2px solid transparent; transition: border-color .25s, background .25s; }
+  .gm-side.on { border-color: var(--accent); background: var(--accent-soft); }
+  .gm-side .gm-nm { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .gm-side .gm-sc { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; min-width: 1ch; flex: none; text-align: right; }
+  .gm-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 650; font-size: 13px; flex: none; }
+  .gm-chipbox { display: flex; justify-content: center; }
+  .gm-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 99px; font-weight: 650; font-size: 14px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); max-width: 100%; }
+  .gm-chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .gm-chip.mine { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .gm-chip.mine i { background: var(--accent-ink); }
+  .gm-chip.wait { background: var(--signal-soft); color: var(--signal); border-color: transparent; }
+  .gm-chip.wait i { background: var(--signal); }
+  .gm-chip.won { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .gm-chip.won i { background: var(--accent); }
+  .gm-chipbox .gm-chip { white-space: normal; text-align: center; line-height: 1.25; }
+  .gm-vsbox { display: grid; gap: 8px; }
+  .gm-meta { text-align: center; font-size: 13px; color: var(--muted); }
+  /* Four in a row */
+  .gm-fourwrap { width: min(100%, 560px, calc((100dvh - 300px) * 1.1)); justify-self: center; display: grid; gap: 4px; margin-block: auto; }
+  .gm-fourwrap { margin-block: auto 0; }
+  .gm-dlg .gm-fourwrap + .gm-legend { margin-bottom: auto; }
+  .gm-four { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; width: 100%; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); border: 1px solid var(--line); border-radius: 18px; padding: 8px; box-shadow: var(--shadow); }
+  .gm-four button { display: grid; gap: 5px; padding: 2px; border: 0; background: none; border-radius: 12px; min-width: 0; position: relative; align-content: start; cursor: pointer; }
   .gm-four button:disabled { opacity: 1; cursor: default; }
-  .gm-four button:not(:disabled):hover { background: var(--accent-soft); }
-  .gm-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--line); background: var(--raised); box-sizing: border-box; }
-  .gm-cell.m { background: var(--accent); border-color: var(--accent); }
-  .gm-cell.t { background: var(--signal); border-color: var(--signal); }
-  .gm-cell.last { box-shadow: 0 0 0 2px var(--ink); }
-  .gm-cell.win { box-shadow: 0 0 0 4px var(--ink); }
-  .gm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; }
-  .gm-legend .gm-cell { width: 14px; flex: none; }
-  .gm-score { font-size: 22px; font-weight: 700; text-align: center; }
-  .gm-rounds { padding-left: 22px; }
-  .gm-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .gm-choices button { min-height: 56px; font-size: 16px; font-weight: 600; }
+  .gm-four button:not(:disabled):hover, .gm-four button:not(:disabled):focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .gm-tips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 0 8px; height: 14px; }
+  .gm-tips i { justify-self: center; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 9px solid var(--accent); opacity: 0; transition: opacity .2s; }
+  .gm-tips i.on { opacity: .75; }
+  .gm-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; box-sizing: border-box; background: var(--bg); box-shadow: inset 0 3px 5px rgba(0, 0, 0, .28); }
+  .gm-cell.m { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 60%, color-mix(in srgb, var(--accent) 80%, #000)); box-shadow: 0 2px 3px rgba(0, 0, 0, .3), inset 0 -3px 4px rgba(0, 0, 0, .2); }
+  .gm-cell.t { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ink) 55%, #fff), var(--ink) 62%, color-mix(in srgb, var(--ink) 80%, #000)); box-shadow: 0 2px 3px rgba(0, 0, 0, .3), inset 0 -3px 4px rgba(0, 0, 0, .2); }
+  .gm-cell.last { outline: 3px solid var(--accent-ink); outline-offset: -5px; }
+  .gm-cell.win { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 7px var(--accent); }
+  .gm-cell.t.win { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--ink); }
+  .gm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
+  .gm-legend .gm-cell { width: 14px; flex: none; box-shadow: none; }
+  .gm-rounds { list-style: none; padding: 0; display: grid; gap: 6px; }
+  .gm-rounds li { display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 12px; padding: 6px 10px; font-size: 14px; }
+  .gm-rounds svg, .gm-choices svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .gm-rounds .res { margin-left: auto; font-weight: 650; }
+  .gm-rounds .res.w { color: var(--accent); }
+  .gm-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .gm-choices button { min-height: 110px; font-size: 16px; font-weight: 650; display: grid; place-items: center; align-content: center; gap: 6px; border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); }
+  .gm-choices button svg { width: 44px; height: 44px; color: var(--accent); stroke-width: 1.6; }
+  .gm-choices button:hover:not(:disabled) { background: var(--accent-soft); }
+  .gm-choices button:active:not(:disabled) { transform: scale(.97); }
+  .gm-pick .opt { border-radius: 16px; padding: 12px; gap: 8px; background: var(--panel); }
+  .gm-kh { display: flex; gap: 12px; align-items: center; }
+  .gm-kh h4 { font-size: 16px; }
+  .gm-gi { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .gm-gi svg { width: 28px; height: 28px; fill: currentColor; stroke: none; }
+  .gm-gi svg.ln { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   /* Chess and Backgammon use the whole width of a phone. */
   .dlg.gm-dlg { margin-top: 12px; max-height: calc(100vh - 24px); padding: 12px 10px; max-width: min(600px, calc(100vw - 8px)); width: 600px; }
   .gm-game button.gm-sq, .gm-game button.gm-pt { padding: 0; border: 0; border-radius: 0; min-width: 0; min-height: 0; }
   .gm-game button.gm-sq:disabled, .gm-game button.gm-pt:disabled { opacity: 1; cursor: default; }
-  .gm-chess { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 560px; justify-self: center; border: 2px solid #6b4a2f; }
-  .gm-game button.gm-sq { position: relative; aspect-ratio: 1; background: #ead9b5; display: block; }
-  .gm-game button.gm-sq.dark { background: #a97c53; }
-  .gm-game button.gm-sq.last { background: #dccd6a; }
-  .gm-game button.gm-sq.check { background: #d9534f; }
-  .gm-game button.gm-sq.sel { background: #6fb36f; }
-  .gm-sq svg { position: absolute; inset: 3%; width: 94%; height: 94%; stroke-linejoin: round; pointer-events: none; }
-  .gm-sq svg.w { fill: #fff; stroke: #1c1c1c; stroke-width: 2; }
-  .gm-sq svg.b { fill: #1c1c1c; stroke: #f4f4f4; stroke-width: 1.3; }
-  .gm-sq.to::after { content: ""; position: absolute; left: 35%; top: 35%; width: 30%; height: 30%; border-radius: 50%; background: rgba(20, 90, 20, .65); }
-  .gm-sq.to.take::after { left: 3%; top: 3%; width: 94%; height: 94%; box-sizing: border-box; background: none; border: 4px solid rgba(20, 90, 20, .75); }
+  .gm-chess { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 560px; justify-self: center; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+  .gm-game button.gm-sq { position: relative; aspect-ratio: 1; background: var(--gm-bl); display: block; }
+  .gm-game button.gm-sq.dark { background: var(--gm-bd); }
+  .gm-game button.gm-sq.last { background: color-mix(in srgb, var(--accent) 34%, var(--gm-bl)); }
+  .gm-game button.gm-sq.dark.last { background: color-mix(in srgb, var(--accent) 38%, var(--gm-bd)); }
+  .gm-game button.gm-sq.check { background: radial-gradient(circle, color-mix(in srgb, var(--warn) 85%, var(--gm-bl)) 0, color-mix(in srgb, var(--warn) 45%, var(--gm-bd)) 78%); }
+  .gm-game button.gm-sq.sel { background: color-mix(in srgb, var(--accent) 62%, var(--gm-bl)); box-shadow: inset 0 0 0 3px var(--accent); }
+  .gm-sq[data-f]::before, .gm-sq[data-r]::after { position: absolute; font-size: clamp(7px, 1.9vw, 10px); font-weight: 700; opacity: .65; pointer-events: none; color: #0f1513; line-height: 1; }
+  .gm-sq[data-f]::before { content: attr(data-f); right: 4%; bottom: 3%; }
+  .gm-sq[data-r]::after { content: attr(data-r); left: 5%; top: 4%; }
+  .gm-sq svg { position: absolute; inset: 4% 4% 2%; width: 92%; height: 94%; stroke-linejoin: round; pointer-events: none; overflow: visible; filter: drop-shadow(0 1.5px 1.2px rgba(0, 0, 0, .38)); }
+  .gm-game svg.pc path { stroke-width: 1.15; }
+  svg.pc.w path { fill: url(#gm-gw); stroke: var(--gm-pw-edge); }
+  svg.pc.b path { fill: url(#gm-gb); stroke: var(--gm-pb-edge); }
+  svg.pc path.dt { fill: none; stroke: var(--gm-pw-edge); stroke-linecap: round; stroke-width: 1.6; }
+  svg.pc.b path.dt { stroke: var(--gm-pb-edge); }
+  .gm-sq.can { touch-action: none; cursor: grab; }
+  .gm-game button.gm-sq.lifted svg { opacity: .28; }
+  .gm-sq.to::before, .gm-sq.lit::before { content: ""; position: absolute; left: 36%; top: 36%; width: 28%; height: 28%; border-radius: 50%; background: color-mix(in srgb, var(--accent) 80%, transparent); right: auto; bottom: auto; opacity: 1; }
+  .gm-sq.to.take::before, .gm-sq.lit.occ::before { left: 4%; top: 4%; width: 92%; height: 92%; box-sizing: border-box; background: none; border: 4px solid color-mix(in srgb, var(--accent) 85%, transparent); }
+  .gm-game button.gm-sq.drop { box-shadow: inset 0 0 0 3px var(--accent); background: color-mix(in srgb, var(--accent) 50%, var(--gm-bl)); }
+  .gm-ghost.pcg { background: none; box-shadow: none; transition: none; transform: translate(-50%, -50%) scale(1.18); filter: drop-shadow(0 8px 6px rgba(0, 0, 0, .4)); }
+  .gm-ghost.pcg svg { width: 100%; height: 100%; }
+  .gm-ghost.pcg .gm-man { width: 100%; height: 100%; max-width: none; }
   .gm-promo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 300px; justify-self: center; width: 100%; }
-  .gm-game .gm-promo button { aspect-ratio: 1; position: relative; background: #ead9b5; }
-  .gm-promo svg { position: absolute; inset: 8%; width: 84%; height: 84%; fill: #fff; stroke: #1c1c1c; stroke-width: 2; }
-  .gm-promo svg.b { fill: #1c1c1c; stroke: #f4f4f4; stroke-width: 1.3; }
+  .gm-game .gm-promo button { aspect-ratio: 1; position: relative; background: var(--gm-bl); border-radius: 12px; box-shadow: var(--shadow); }
+  .gm-promo svg { position: absolute; inset: 8%; width: 84%; height: 84%; }
   .gm-check { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 40px; }
-  .gm-words { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 1px; width: 100%; max-width: 560px; justify-self: center; background: #5d4b3a; border: 2px solid #5d4b3a; border-radius: 6px; }
-  .gm-game button.gm-wc { position: relative; aspect-ratio: 1; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: #efe6d2; color: #2b2118; font-weight: 700; font-size: clamp(11px, 3.6vw, 18px); display: flex; align-items: center; justify-content: center; }
+  /* Tilewords */
+  .gm-words { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 1px; width: 100%; max-width: 560px; justify-self: center; background: var(--gm-grid); border: 1px solid var(--gm-grid); border-radius: 12px; overflow: hidden; }
+  .gm-game button.gm-wc { position: relative; aspect-ratio: 1; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: var(--gm-sq); color: var(--muted); font-weight: 700; font-size: clamp(11px, 3.6vw, 18px); display: flex; align-items: center; justify-content: center; }
   .gm-game button.gm-wc:disabled { opacity: 1; cursor: default; }
-  .gm-game button.gm-wc.pw2 { background: #e9a898; } .gm-game button.gm-wc.pw3 { background: #cc5a43; color: #fff; } .gm-game button.gm-wc.pl2 { background: #b7d6e6; } .gm-game button.gm-wc.pl3 { background: #4b86ad; color: #fff; }
-  .gm-wc .pn { font-size: clamp(7px, 2vw, 10px); font-weight: 700; opacity: .85; }
-  .gm-wc .star { font-size: clamp(11px, 3.4vw, 17px); color: #8a3a2a; }
-  .gm-game button.gm-wc.tile, .gm-game button.gm-rt { background: #f6d98a; box-shadow: inset 0 -2px 0 #c49a3c; color: #2b2118; }
-  .gm-wc.tile.blank span { color: #8a5a00; }
-  .gm-game button.gm-wc.tile.new { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff0b8; }
-  .gm-game button.gm-wc.tile.last { box-shadow: inset 0 0 0 2px #8a3a2a; }
-  .gm-wc i, .gm-rt i { position: absolute; right: 8%; bottom: 2%; font-style: normal; font-size: clamp(6px, 1.8vw, 9px); font-weight: 600; }
-  .gm-rack { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; max-width: 560px; justify-self: center; }
-  .gm-game button.gm-rt { position: relative; width: 100%; aspect-ratio: .88; height: auto; padding: 0; min-width: 0; border: 2px solid #c49a3c; border-radius: 6px; font-size: clamp(22px, 7vw, 34px); font-weight: 700; }
-  .gm-game button.gm-rt.sel { outline: 3px solid var(--accent); transform: translateY(-4px); }
-  .gm-rt i { font-size: 12px; right: 4px; bottom: 2px; }
-  .gm-zoom { position: relative; overflow: hidden; width: 100%; max-width: 560px; justify-self: center; aspect-ratio: 1; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .gm-game button.gm-wc.pl2 { background: var(--gm-l2); color: var(--gm-l2t); }
+  .gm-game button.gm-wc.pl3 { background: var(--gm-l3); color: var(--gm-l3t); }
+  .gm-game button.gm-wc.pw2 { background: var(--gm-w2); color: var(--gm-w2t); }
+  .gm-game button.gm-wc.pw3 { background: var(--gm-w3); color: var(--gm-w3t); }
+  .gm-wc.pw3 .pn, .gm-wc.pw2 .pn { font-weight: 800; }
+  .gm-wc .pn { font-size: clamp(7px, 2vw, 10px); font-weight: 700; letter-spacing: .02em; }
+  .gm-wc .star { font-size: clamp(11px, 3.4vw, 17px); color: var(--accent); }
+  .gm-game button.gm-wc.drop, .gm-rack .slot.drop { box-shadow: inset 0 0 0 3px var(--accent); background: var(--accent-soft); }
+  .gm-game button.gm-wc.tile, .gm-game button.gm-rt { background: var(--gm-tile); color: var(--gm-tile-ink); }
+  .gm-game button.gm-wc.tile { box-shadow: inset 0 -3px 0 var(--gm-tile-edge), inset 0 1px 0 rgba(255, 255, 255, .5); border-radius: 3px; }
+  .gm-wc.tile.blank span { color: var(--accent); }
+  .gm-game button.gm-wc.tile.new { background: var(--gm-tile); color: var(--gm-tile-ink); outline: 2px dashed var(--accent); outline-offset: -3px; box-shadow: 0 3px 8px rgba(0, 0, 0, .3); z-index: 1; }
+  .gm-game button.gm-wc.tile.last { box-shadow: inset 0 -3px 0 var(--gm-tile-edge), inset 0 0 0 2px var(--accent); }
+  .gm-wc i, .gm-rt i { position: absolute; right: 9%; bottom: 5%; font-style: normal; font-size: clamp(6px, 1.7vw, 8px); font-weight: 700; line-height: 1; opacity: .8; }
+  .gm-wc.tile span { transform: translate(-6%, -6%); font-size: .92em; }
+  .gm-rack { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; width: 100%; max-width: 560px; justify-self: center; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border-radius: 16px; padding: 8px; box-shadow: inset 0 2px 4px rgba(0, 0, 0, .12); touch-action: none; }
+  .gm-rack .slot { aspect-ratio: .9; border-radius: 9px; background: color-mix(in srgb, var(--accent) 10%, transparent); display: grid; }
+  .gm-game button.gm-rt { position: relative; width: 100%; height: 100%; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 9px; font-size: clamp(22px, 7vw, 34px); font-weight: 700; box-shadow: 0 3px 0 var(--gm-tile-edge), 0 5px 8px rgba(0, 0, 0, .18); touch-action: none; cursor: grab; transition: transform .15s var(--gm-ease); }
+  .gm-game button.gm-rt.sel { outline: 3px solid var(--accent); transform: translateY(-5px); }
+  .gm-game button.gm-rt.lifted, .gm-game button.gm-wc.lifted { opacity: .25; }
+  .gm-rt i { font-size: 12px; right: 5px; bottom: 3px; }
+  .gm-ghost { position: fixed; z-index: 200; pointer-events: none; border-radius: 9px; background: var(--gm-tile); color: var(--gm-tile-ink); display: grid; place-items: center; font-weight: 700; box-shadow: 0 10px 22px rgba(0, 0, 0, .4), 0 0 0 2px var(--accent); transform: translate(-50%, -50%) scale(1.08); transition: width .1s, height .1s, font-size .1s; }
+  .gm-ghost i { position: absolute; right: 6%; bottom: 3%; font-style: normal; font-size: 11px; font-weight: 600; }
+  .gm-tools { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 560px; justify-self: center; min-height: 40px; }
+  .gm-tools .gm-hint { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+  .gm-tools .gm-hint.warn { color: var(--warn); }
+  .gm-tools .gm-hint.ok { color: var(--ink); font-weight: 600; }
+  .gm-zoom { position: relative; overflow: hidden; width: 100%; max-width: 560px; justify-self: center; aspect-ratio: 1; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 12px; box-shadow: var(--shadow); }
   .gm-zoom > * { transform-origin: 0 0; }
-  .gm-zoom .gm-words { max-width: none; width: 100%; height: 100%; box-sizing: border-box; border-radius: 0; border-width: 1px; grid-template-rows: repeat(var(--n), 1fr); }
+  .gm-zoom .gm-words { max-width: none; width: 100%; height: 100%; box-sizing: border-box; border-radius: 0; border-width: 0; grid-template-rows: repeat(var(--n), 1fr); }
   .gm-zoom .gm-wc { aspect-ratio: auto; font-size: clamp(14px, 5vw, 24px); }
   .gm-zoom .gm-wc .pn { font-size: clamp(9px, 2.8vw, 13px); }
-  .gm-zoom .gm-wc i { font-size: clamp(8px, 2.4vw, 11px); }
-  .gm-top { display: flex; gap: 6px; align-items: center; }
-  .gm-top .gm-status { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; }
-  .gm-top button { min-height: 44px; min-width: 44px; padding: 0 10px; }
-  .gm-top .gm-x { display: none; }
+  .gm-zoom .gm-wc i { font-size: clamp(7px, 2.1vw, 10px); }
   .gm-how { font-size: 13px; }
   .gm-bottom { display: grid; gap: 6px; margin-top: auto; }
-  .gm-bottom .row { display: flex; gap: 4px; margin: 0; }
-  .gm-bottom .row button { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 2px; font-size: 14px; }
+  .gm-bottom.tight { margin-top: 0; }
+  .gm-letters { justify-content: center; }
+  .gm-wc.new { touch-action: none; cursor: grab; }
+  .gm-bottom .row { display: flex; gap: 6px; margin: 0; }
+  .gm-game .gm-bottom .row button, .gm-game .gm-tools button, .gm-game button.gm-rt, .gm-game .gm-letters button { text-align: center; justify-content: center; }
+  .gm-bottom .row button { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 4px; font-size: 14px; border-radius: 14px; }
   .gm-bottom .row button.primary { flex: 2.2 1 0; font-size: 16px; font-weight: 700; }
+  .gm-dlg .gm-body { display: grid; gap: 10px; align-content: start; }
+  .dlg.gm-dlg { padding: 8px 12px 12px; position: relative; }
+  .dlg.gm-dlg > h3, .dlg.gm-dlg > .row:last-child { display: none; }
   @media (max-width: 760px) {
-    .dlg.gm-dlg { position: fixed; inset: 0; margin: 0; width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 6px 0 0; gap: 4px; display: flex; flex-direction: column; overflow-y: auto; box-shadow: none; }
-    .dlg.gm-dlg > h3, .dlg.gm-dlg > .row:last-child { display: none; }
-    .gm-dlg .gm-game { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
-    .gm-dlg .gm-game > p, .gm-dlg .gm-game > .gm-top, .gm-dlg .gm-game > details { margin-left: 8px; margin-right: 8px; }
-    .gm-dlg .gm-zoom, .gm-dlg .gm-chess, .gm-dlg .gm-bg, .gm-dlg .gm-rack { max-width: none; }
+    .dlg.gm-dlg { position: fixed; inset: 0; margin: 0; width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 4px 8px 0; gap: 6px; display: flex; flex-direction: column; overflow-y: auto; box-shadow: none; }
+    .gm-dlg .gm-game { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+    .gm-dlg .gm-body { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+    .gm-dlg .gm-zoom, .gm-dlg .gm-chess, .gm-dlg .gm-bg, .gm-dlg .gm-rack, .gm-dlg .gm-tools { max-width: none; }
     .gm-dlg .gm-chess, .gm-dlg .gm-bg { border-left: 0; border-right: 0; border-radius: 0; }
-    .gm-dlg .gm-bottom { padding: 0 4px 6px; }
-    .gm-top .gm-x { display: inline-flex; align-items: center; justify-content: center; }
+    .gm-dlg .gm-bottom { padding: 0 0 8px; }
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .gm-cell.fresh { animation: gm-drop .5s cubic-bezier(.45, 0, .85, .55) both; }
+    .gm-game button.gm-wc.tile.new, .gm-game button.gm-wc.settle { animation: gm-settle .22s var(--gm-ease); }
+    .gm-chip.mine i { animation: gm-pulse 1.8s ease-in-out infinite; }
+    .gm-game .gm-body { animation: gm-in .25s var(--gm-ease); }
+  }
+  @keyframes gm-drop { from { transform: translateY(calc(var(--fall) * -112%)); } 70% { transform: translateY(0); } 84% { transform: translateY(-9%); } to { transform: translateY(0); } }
+  @keyframes gm-settle { from { transform: scale(1.18); } to { transform: scale(1); } }
+  @keyframes gm-pulse { 50% { opacity: .35; } }
+  @keyframes gm-in { from { opacity: .4; } }
   .gm-letters { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
-  .gm-bg { display: grid; grid-template-columns: repeat(6, 1fr) 1.1fr repeat(6, 1fr); grid-template-rows: 150px 150px; row-gap: 14px; width: 100%; max-width: 560px; justify-self: center; background: #2f6b4f; border: 3px solid #6b4a2f; border-radius: 6px; padding: 0 2px; }
-  .gm-game button.gm-pt { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; background: none; }
+  .gm-bg { display: grid; grid-template-columns: repeat(6, 1fr) 1.1fr repeat(6, 1fr); grid-template-rows: repeat(2, min(calc((100vw - 24px) * .41), 228px)); row-gap: 12px; width: 100%; max-width: 560px; justify-self: center; background: var(--gm-sq); border: 1px solid var(--line); border-radius: 14px; padding: 6px 4px; box-shadow: var(--shadow); box-sizing: border-box; }
+  .gm-game button.gm-pt { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; background: none; border-radius: 8px; padding: 3px 0; }
   .gm-game button.gm-pt.low { flex-direction: column-reverse; }
-  .gm-pt::before { content: ""; position: absolute; inset: 0 7% 8% 7%; background: #d9b98a; clip-path: polygon(0 0, 100% 0, 50% 100%); }
-  .gm-pt.odd::before { background: #9c5a38; }
-  .gm-pt.low::before { inset: 8% 7% 0 7%; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-  .gm-game button.gm-pt.mid { background: #6b4a2f; }
+  .gm-pt::before { content: ""; position: absolute; inset: 0 8% 6% 8%; background: linear-gradient(to bottom, color-mix(in srgb, var(--ink) 36%, var(--panel)), color-mix(in srgb, var(--ink) 20%, var(--panel))); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .gm-pt.odd::before { background: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 50%, var(--panel)), color-mix(in srgb, var(--accent) 26%, var(--panel))); }
+  .gm-pt.low::before { inset: 6% 8% 0 8%; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: linear-gradient(to top, color-mix(in srgb, var(--ink) 36%, var(--panel)), color-mix(in srgb, var(--ink) 20%, var(--panel))); }
+  .gm-pt.odd.low::before { background: linear-gradient(to top, color-mix(in srgb, var(--accent) 50%, var(--panel)), color-mix(in srgb, var(--accent) 26%, var(--panel))); }
+  .gm-game button.gm-pt.mid { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
   .gm-pt.mid::before { display: none; }
-  .gm-man { position: relative; display: grid; place-items: center; width: 92%; max-width: 28px; aspect-ratio: 1; border-radius: 50%; border: 2px solid; box-sizing: border-box; font: 700 12px/1 sans-serif; flex: none; }
-  .gm-man.m { background: #fff; border-color: #222; color: #111; }
-  .gm-man.t { background: #1c1c1c; border-color: #ddd; color: #fff; }
-  .gm-game button.gm-pt.can .gm-man.top { box-shadow: 0 0 0 3px #ffd84d; }
-  .gm-game button.gm-pt.sel { background: rgba(255, 216, 77, .45); }
-  .gm-game button.gm-pt.to { background: rgba(120, 255, 140, .45); }
-  .gm-game button.gm-pt.moved { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }
-  .gm-dice { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; }
-  .gm-die { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); width: 38px; height: 38px; padding: 5px; box-sizing: border-box; background: #fff; border: 2px solid #222; border-radius: 8px; }
-  .gm-die i { width: 7px; height: 7px; border-radius: 50%; place-self: center; }
-  .gm-die i.on { background: #111; }
-  .gm-die.used { opacity: .3; }
-  .gm-off { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+  .gm-man { position: relative; z-index: 1; display: grid; place-items: center; width: 90%; aspect-ratio: 1; border-radius: 50%; box-sizing: border-box; font: 700 12px/1 sans-serif; flex: none; margin: 1px 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .35), 0 3px 4px rgba(0, 0, 0, .25), inset 0 -3px 4px rgba(0, 0, 0, .2); }
+  .gm-man::after { content: ""; position: absolute; inset: 22%; border-radius: 50%; border: 1.5px solid rgba(0, 0, 0, .18); box-shadow: 0 1px 0 rgba(255, 255, 255, .25); pointer-events: none; }
+  .gm-man.m { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 60%, color-mix(in srgb, var(--accent) 80%, #000)); color: var(--accent-ink); }
+  .gm-man.t { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ink) 55%, #fff), var(--ink) 62%, color-mix(in srgb, var(--ink) 80%, #000)); color: var(--bg); }
+  .gm-man.top:not(:empty)::after { display: none; }
+  .gm-game button.gm-pt.can .gm-man.top { box-shadow: 0 0 0 2px var(--gm-sq), 0 0 0 4px var(--accent), 0 3px 5px rgba(0, 0, 0, .3); }
+  .gm-game button.gm-pt.can { touch-action: none; cursor: grab; }
+  .gm-game button.gm-pt.lifted .gm-man.top { opacity: .3; }
+  .gm-game button.gm-pt.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .gm-game button.gm-pt.to, .gm-game button.gm-pt.lit { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .gm-game button.gm-pt.drop, .gm-off.drop { background: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: inset 0 0 0 3px var(--accent); }
+  .gm-game button.gm-pt.moved { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 35%, transparent); }
+  .gm-dice { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .gm-die { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); width: 44px; height: 44px; padding: 7px; box-sizing: border-box; background: linear-gradient(145deg, #fff, color-mix(in srgb, var(--gm-tile) 78%, #8a9a92)); border-radius: 11px; box-shadow: 0 3px 0 var(--gm-tile-edge), 0 6px 9px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .8); }
+  .gm-die i { width: 8px; height: 8px; border-radius: 50%; place-self: center; }
+  .gm-die i.on { background: radial-gradient(circle at 35% 30%, #4a5a53, var(--gm-tile-ink) 70%); box-shadow: inset 0 1px 1px rgba(0, 0, 0, .5), 0 1px 0 rgba(255, 255, 255, .6); }
+  .gm-die.used { opacity: .3; box-shadow: 0 1px 0 var(--gm-tile-edge); }
+  @media (prefers-reduced-motion: no-preference) { .gm-die.roll { animation: gm-roll .55s var(--gm-ease) both; animation-delay: calc(var(--k, 0) * 90ms); } }
+  @keyframes gm-roll { 0% { transform: translateY(-30px) rotate(-300deg) scale(.8); opacity: 0; } 55% { transform: translateY(0) rotate(20deg) scale(1.08); opacity: 1; } 78% { transform: translateY(-5px) rotate(-8deg); } 100% { transform: none; } }
+  .gm-off { display: flex; gap: 10px; justify-content: space-between; align-items: center; border-radius: 10px; padding: 2px 6px; }
+  .gm-off.lit { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
   .gm-game .gm-off button.to { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
   #update-box { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
   #update-box .card { background: var(--raised); color: var(--ink); border-radius: 12px; padding: 16px; max-width: 640px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; gap: 10px; }
@@ -13425,7 +13528,7 @@ $("messages").addEventListener("scroll", () => { if (state.view === "chat" && $(
 // The rules and the protocol are in Rust (maarse-hostrules/src/games), reached
 // through the host (POST /api/games), which also keeps the games. This page
 // draws them and sends their messages. The Android app does the same (GamesUi.kt).
-var gm = { games: [], catalog: [], ready: false, waiting: [], chain: Promise.resolve(), open: null, box: null, error: "" };
+var gm = { games: [], catalog: [], ready: false, waiting: [], chain: Promise.resolve(), open: null, box: null, error: "", orders: {}, dropSeen: {}, info: false, menu: false, dragAt: 0 };
 function isGameText(text) { return / \[mg1:[A-Za-z0-9_-]{8,}\]$/.test(text || ""); }
 // What people read: the line without the game's bytes.
 function gmShown(text) { return isGameText(text) ? text.replace(/ \[mg1:[A-Za-z0-9_-]+\]$/, "").replace(" (Needs Games in Må:rse.)", "") : text; }
@@ -13494,10 +13597,11 @@ function gmStrip() {
   box.hidden = !games.length; box.replaceChildren();
   // Running games first, then the finished ones.
   for (const g of [...games.filter(g => !g.finished), ...games.filter(g => g.finished)]) {
-    const row = el("div", { className: "gm-row" + (gmMine(g) ? " mine" : "") },
-      el("div", { className: "grow" }, el("b", { textContent: g.name }), el("span", { className: "muted", textContent: gmStatus(g), translate: false })),
-      el("button", { type: "button", className: gmMine(g) ? "primary" : "", textContent: "Open", onclick: () => gmOpen(g) }));
-    if (g.finished) row.append(el("button", { type: "button", title: "Remove from the list", ariaLabel: "Remove from the list", textContent: "×", onclick: () => gmCall({ op: "remove", peer: g.peer, id: g.id }).catch(() => {}) }));
+    const row = el("div", { className: "gm-row" + (gmMine(g) && !g.finished ? " mine" : "") },
+      gmIcon(g.game),
+      el("div", { className: "grow" }, el("b", { textContent: g.name }), el("span", { className: "gm-chip " + gmChipKind(g), role: "status" }, el("i"), el("span", { textContent: gmStatus(g), translate: false }))),
+      el("button", { type: "button", className: gmMine(g) && !g.finished ? "primary" : "", textContent: "Open", onclick: () => gmOpen(g) }));
+    if (g.finished) row.append(el("button", { type: "button", className: "ghost", title: "Remove from the list", ariaLabel: "Remove from the list", textContent: "\u00d7", onclick: () => gmCall({ op: "remove", peer: g.peer, id: g.id }).catch(() => {}) }));
     box.append(row);
   }
 }
@@ -13508,7 +13612,6 @@ function gmRedraw(changed) {
   if (gm.box && gm.box.isConnected) gmDraw();
 }
 
-const GM_FULL = ["chess", "backgammon", "words"];
 
 // Pinch, double-tap and drag for a board; clicks inside still land where the finger is, also when zoomed.
 function gmZoomable(inner) {
@@ -13554,16 +13657,17 @@ function gmOpen(g) {
   gm.open = { peer: g.peer, id: g.id }; gm.error = "";
   gm.box = el("div", { className: "gm-game" });
   gm.ui = null; gm.zoom = { z: 1, x: 0, y: 0 }; gm.lastTap = null;
+  gm.info = false; gm.menu = false;
   gm.close = editDialog(g.name, gm.box);
-  if (GM_FULL.includes(g.game)) gm.box.parentElement.classList.add("gm-dlg");
+  gm.box.parentElement.classList.add("gm-dlg");
   gmDraw();
 }
 
 const GM_RPS = [["r", "Rock"], ["p", "Paper"], ["s", "Scissors"]];
 const gmRpsName = c => (GM_RPS.find(x => x[0] === c) || ["", ""])[1];
 function gmChoices(onPick, list) {
-  if (list) return el("div", { className: "gm-choices" }, ...list.map(c => el("button", { type: "button", textContent: c.name, onclick: () => onPick(c.key) })));
-  return el("div", { className: "gm-choices" }, ...GM_RPS.map(([c, n]) => el("button", { type: "button", textContent: n, onclick: () => onPick(c) })));
+  if (list) return el("div", { className: "gm-choices", style: "grid-template-columns:1fr" }, ...list.map(c => el("button", { type: "button", style: "min-height:56px", textContent: c.name, onclick: () => onPick(c.key) })));
+  return el("div", { className: "gm-choices" }, ...GM_RPS.map(([c, n]) => el("button", { type: "button", onclick: () => onPick(c) }, gmRpsIcon(c), el("span", { textContent: n }))));
 }
 
 // Chess and Backgammon: what is picked but not yet sent. The shared rules say
@@ -13583,22 +13687,34 @@ async function gmPreview(g, parts) {
   gmDraw();
 }
 
-// Our own chess pieces, drawn the same way as in the Android app (GamesUi.kt).
-const GM_PIECES = {
-  p: "M22.5 9a6.5 6.5 0 0 1 3.8 11.8c2.7 1.4 4.2 4 4.2 6.7h-3c.5 4 2.5 6.3 5.5 7.8V40H12v-4.700c3-1.5 5-3.8 5.5-7.8h-3c0-2.7 1.5-5.3 4.2-6.7A6.5 6.5 0 0 1 22.5 9z",
-  r: "M10 7h6v4h3.5V7h6v4H29V7h6v11l-4 3v11l4 3v5H10v-5l4-3V21l-4-3z",
-  n: "M13 40v-4c0-7 8-9 9-15l-6 4c-3 2-8 0-8-3.5 0-4 6-7 8-11.5l1-6 5 4.500c8 1 13 9 13 19V40z",
-  b: "M22.5 4a3.2 3.2 0 0 1 1.8 5.8c4.4 3 7.700 7.700 7.700 12.7 0 3.5-1.800 6-4.2 7.5l1 4 5.700 2V40H10.5v-4l5.700-2 1-4c-2.4-1.5-4.2-4-4.2-7.5 0-5 3.3-9.700 7.700-12.7A3.2 3.2 0 0 1 22.5 4z",
-  q: "M6 13l8 9 2-14 6.5 13L29 8l2 14 8-9-5 19 1.5 3v5h-26v-5l1.5-3z",
-  k: "M20.5 3h4v4h4v4h-4v4c4-3 13-3 13 5 0 5-4.5 8-6 12l1.5 3v5h-21v-5l1.5-3c-1.5-4-6-7-6-12 0-8 9-8 13-5v-4h-4V7h4z",
+// Our own chess pieces, drawn for Må:rse: a base, a body and a head per piece, filled with a soft gradient
+// (defined once in gmDefs) so they have depth. The Android app draws the same shapes (GamesUi.kt).
+const GM_BASE = "M10 35h25a2.500 2.500 0 0 1 0 5H10a2.500 2.500 0 0 1 0-5z";
+const GM_PARTS = {
+  p: [GM_BASE, "M17.500 22c0 6-2.500 9-4.500 13h19c-2-4-4.500-7-4.500-13z", "M15.250 19h14.500a1.750 1.750 0 0 1 0 3.500h-14.500a1.750 1.750 0 0 1 0-3.500z", "M22.500 8a5.500 5.500 0 1 1 0 11 5.500 5.500 0 0 1 0-11z"],
+  r: [GM_BASE, "M15 35l1-14h13l1 14z", "M12.500 9h5v3.500h3V9h4v3.500h3V9h5v10.500a2 2 0 0 1-2 2h-16a2 2 0 0 1-2-2z"],
+  b: [GM_BASE, "M16 35l1.500-5h10l1.500 5z", "M22.500 11c5.500 3.500 8.500 8 8.500 12.500 0 3-1.500 5.500-3 7h-11c-1.500-1.500-3-4-3-7 0-4.500 3-9 8.500-12.500z", "M22.500 6.500a2.800 2.800 0 1 1 0 5.600 2.800 2.800 0 0 1 0-5.600z"],
+  q: [GM_BASE, "M14.500 35l-1.500-13h19l-1.500 13z", "M12 23L9.500 11l6 6.500 1-9.500 4 8.500 1.500-10.500 1.500 10.500 4-8.500 1 9.500 6-6.500L33 23z", "M9.500 8.800a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z", "M35.500 8.800a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z", "M22.500 3.500a1.800 1.800 0 1 1 0 3.600 1.800 1.800 0 0 1 0-3.600z"],
+  k: [GM_BASE, "M14.500 35l-1.500-13c0-4 3.500-7 9.500-7s9.500 3 9.500 7l-1.500 13z", "M20.500 3.500h4v3.500H28v4h-3.500v4h-4v-4H17V7h3.500z"],
+  n: [GM_BASE, "M14 35c0-9 2-14 7-17.500-2 0-4 1.200-5.500 3.500l-5-2.500c.500-4 5-8 9.500-10.500l.500-4 4 3c8-.500 14 6 14 15.500 0 5-.500 9-1 12.500z"],
 };
+const GM_DETAIL = { b: "M21 20.500l3.500-5.500", n: "M24 10.500l.01 0M29 14.500l-2 2" };
+// The gradients the pieces are filled with; one hidden copy for the whole page.
+function gmDefs() {
+  if (document.getElementById("gm-defs")) return;
+  const d = document.createElement("div"); d.id = "gm-defs"; d.setAttribute("aria-hidden", "true");
+  d.innerHTML = '<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="gm-gw" x1="0" x2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#eef3f0"/><stop offset="1" stop-color="#c4d0ca"/></linearGradient>'
+    + '<linearGradient id="gm-gb" x1="0" x2="1"><stop offset="0" stop-color="#5f716a"/><stop offset=".5" stop-color="#2a3631"/><stop offset="1" stop-color="#0f1513"/></linearGradient></defs></svg>';
+  document.body.append(d);
+}
 function gmPiece(c) {
+  gmDefs();
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 45 45"); svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("class", c === c.toUpperCase() ? "w" : "b");
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", GM_PIECES[c.toLowerCase()]);
-  svg.append(path);
+  svg.setAttribute("class", "pc " + (c === c.toUpperCase() ? "w" : "b"));
+  const k = c.toLowerCase();
+  for (const d of GM_PARTS[k]) { const path = document.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", d); svg.append(path); }
+  if (GM_DETAIL[k]) { const path = document.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", GM_DETAIL[k]); path.setAttribute("class", "dt"); svg.append(path); }
   return svg;
 }
 const GM_CHESS_END = {
@@ -13606,9 +13722,9 @@ const GM_CHESS_END = {
   fifty: "50 moves without a capture or a pawn move. A draw.", material: "Too few pieces to checkmate. A draw.", agreed: "A draw by agreement.",
 };
 
-function gmDie(n, used) {
+function gmDie(n, used, roll = -1) {
   const on = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]][n];
-  return el("span", { className: "gm-die" + (used ? " used" : ""), role: "img", "aria-label": String(n) }, ...[...Array(9).keys()].map(i => el("i", { className: on.includes(i) ? "on" : "" })));
+  return el("span", { className: "gm-die" + (used ? " used" : "") + (roll >= 0 ? " roll" : ""), style: roll >= 0 ? `--k:${roll}` : "", role: "img", "aria-label": String(n) }, ...[...Array(9).keys()].map(i => el("i", { className: on.includes(i) ? "on" : "" })));
 }
 // What the other side did last, or that we could not move.
 function gmLastTurn(g, last) {
@@ -13620,6 +13736,118 @@ function gmLastTurn(g, last) {
   return text ? [el("p", { className: "muted", textContent: text, translate: false })] : [];
 }
 
+// ---- shared look: icons, avatars, the pieces of the full-screen shell ----
+const GM_ICON = {
+  chess: () => `<svg viewBox="0 0 45 45" aria-hidden="true">${GM_PARTS.p.slice(1).map(d => `<path d="${d}"/>`).join("")}</svg>`,
+  backgammon: () => `<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 8 4l5 16M11 20l5-16 5 16"/></svg>`,
+  four: () => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="4"/><circle cx="17" cy="7" r="4" opacity=".4"/><circle cx="7" cy="17" r="4" opacity=".4"/><circle cx="17" cy="17" r="4"/></svg>`,
+  rps: () => `<svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 16 18 4M16 16 6 4"/></svg>`,
+  words: () => `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4" opacity=".25"/><text x="12" y="17.5" text-anchor="middle" font-size="15" font-weight="700" font-family="sans-serif">A</text></svg>`,
+};
+function gmIcon(game) { const s = el("span", { className: "gm-gi" }); s.innerHTML = (GM_ICON[game] || GM_ICON.four)(); return s; }
+const GM_RPS_SVG = {
+  r: `<path d="M5 14c0-4 2-8 7-8s7 3 7 7-2 6-7 6-7-1-7-5z"/><path d="M9 10c1-1 2-1 3 0M13 9c1-1 2-1 3 1"/>`,
+  p: `<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>`,
+  s: `<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 16 18 4M16 16 6 4"/>`,
+};
+function gmRpsIcon(c) { const s = el("span", { style: "display:inline-flex" }); s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${GM_RPS_SVG[c] || ""}</svg>`; return s.firstChild; }
+// The same colours as the Android avatars, picked from the address.
+const GM_AV = ["#3b6ea8", "#6b5b95", "#b5651d", "#2e7d8c", "#556b2f", "#9c4a6e", "#2f7d5b", "#7a5c2e"];
+// Singular or plural wording by count (the texts are translated as whole sentences).
+function gmPl(n, one, many, ...a) { return t(n === 1 ? one : many, ...a); }
+function gmHash(s) { let h = 0; for (const ch of s) h = (Math.imul(31, h) + ch.charCodeAt(0)) | 0; return h & 0x7fffffff; }
+function gmAvatar(key, title, me) {
+  const w = title.trim().replace(/^~/, "").split(/[ ·-]+/).filter(Boolean);
+  const ini = (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || "?")[0]).toUpperCase();
+  return el("span", { className: "gm-av", textContent: ini, translate: false, "aria-hidden": "true", style: me ? "background:var(--accent);color:var(--accent-ink)" : "background:" + GM_AV[gmHash(key) % 8] });
+}
+// Score of both sides, when the game has one.
+function gmScores(g) {
+  const b = g.board;
+  if (g.game === "words" && b.score) return [b.score[0], b.score[1]];
+  if (g.game === "rps" && b.rounds) return [b.mine, b.theirs];
+  return null;
+}
+function gmChipKind(g) { return gmMine(g) && !g.finished ? "mine" : g.status === "won" ? "won" : g.finished ? "done" : g.status === "waiting" || g.status === "offered" ? "wait" : "done"; }
+// Name and avatar of both players, the score and whose turn it is.
+function gmVersus(g, can) {
+  const who = label(g.peer), sc = gmScores(g), waiting = !g.finished && !can && (g.status === "waiting" || g.status === "offered");
+  const side = (name, key, score, on, me) => el("div", { className: "gm-side" + (me ? "" : " opp") + (on ? " on" : "") },
+    gmAvatar(key, name, me), el("span", { className: "gm-nm", textContent: name, translate: false }), ...(score === null ? [] : [el("b", { className: "gm-sc", textContent: String(score), translate: false })]));
+  return el("div", { className: "gm-vsbox" },
+    el("div", { className: "gm-vs" }, side(t("You"), state.me || "me", sc && sc[0], can && !g.finished, true), el("span", { className: "gm-meta", textContent: "vs" }), side(who, g.peer, sc && sc[1], waiting, false)),
+    el("div", { className: "gm-chipbox" }, el("span", { className: "gm-chip " + gmChipKind(g), role: "status" }, el("i"), el("span", { textContent: gmStatus(g), translate: false }))));
+}
+// Which cell of an n x n grid (screen rectangle) holds the point; null outside. Works zoomed, since the rectangle is the drawn one.
+function gmCellAt(rect, n, x, y) {
+  if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return null;
+  return Math.floor((y - rect.top) / rect.height * n) * n + Math.floor((x - rect.left) / rect.width * n);
+}
+// The slot (by x) nearest to a point.
+function gmSlotAt(rects, x) {
+  let best = 0, d = Infinity;
+  rects.forEach((r, i) => { const dd = Math.abs((r.left + r.right) / 2 - x); if (dd < d) { d = dd; best = i; } });
+  return best;
+}
+// The rack in the order the person chose: kept letters first (in their order), new ones after.
+function gmArrange(order, left) {
+  const pool = [...left], out = [];
+  for (const x of order || []) { const i = pool.indexOf(x); if (i >= 0) { out.push(x); pool.splice(i, 1); } }
+  return out.concat(pool);
+}
+function gmReorder(list, from, to) { const a = [...list]; const [x] = a.splice(from, 1); a.splice(Math.max(0, Math.min(a.length, to)), 0, x); return a; }
+// Drag a tile with the mouse or a finger. The lifted copy sits above a finger so it stays visible, snaps to the
+// square it would land on and that square lights up. o: { el, tile, value, grid, n, rack, canDrop(pos), onBoard(pos), onRack(slot) }
+// Chess and backgammon reuse it with o.ghost() (the lifted picture), o.targets (places to light), o.cells(pos), o.find(x, y), o.snap, o.ghostSize.
+function gmDragTile(e, o) {
+  if (e.button > 0 || e.isPrimary === false) return;
+  const x0 = e.clientX, y0 = e.clientY, lift = e.pointerType === "mouse" ? 0 : 54, id = e.pointerId;
+  const size = o.el.getBoundingClientRect();
+  let ghost = null, hit = null;
+  const clear = () => { document.querySelectorAll(".gm-game .drop").forEach(n => n.classList.remove("drop")); };
+  const unhint = () => document.querySelectorAll(".gm-game .lit").forEach(n => n.classList.remove("lit"));
+  const cellOf = pos => o.cells ? o.cells(pos) : o.grid.children[pos];
+  const find = (x, y) => {
+    if (o.find) return o.find(x, y - lift);
+    const cy = y - lift, pos = gmCellAt(o.grid.getBoundingClientRect(), o.n, x, cy);
+    if (pos !== null) return o.canDrop(pos) ? { pos } : null;
+    if (o.rack) {
+      const r = o.rack.getBoundingClientRect(), near = (px, py) => px >= r.left - 12 && px <= r.right + 12 && py >= r.top - 14 && py <= r.bottom + 14;
+      if (near(x, y) || near(x, cy)) return { slot: gmSlotAt([...o.rack.children].map(c => c.getBoundingClientRect()), x) };
+    }
+    return null;
+  };
+  const move = ev => {
+    if (ev.pointerId !== id) return;
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return;
+      ghost = o.ghost ? el("div", { className: "gm-ghost " + (o.ghostClass || "") }, o.ghost()) : el("div", { className: "gm-ghost" }, el("span", { textContent: o.tile === "?" ? "" : o.tile, translate: false }), el("i", { textContent: o.value, translate: false }));
+      document.body.append(ghost); o.el.classList.add("lifted");
+      for (const p of o.targets || []) cellOf(p)?.classList.add("lit");
+    }
+    ev.preventDefault();
+    hit = find(ev.clientX, ev.clientY); clear();
+    let w = o.ghostSize ? o.ghostSize.width : size.width, h = o.ghostSize ? o.ghostSize.height : size.height, cx = ev.clientX, cy = ev.clientY - lift;
+    if (hit?.pos !== undefined) {
+      const c = cellOf(hit.pos); c.classList.add("drop");
+      if (o.snap !== false) { const r = c.getBoundingClientRect(); w = r.width; h = r.height; cx = r.left + w / 2; cy = r.top + h / 2; }
+    } else if (hit?.slot !== undefined) o.rack.children[hit.slot]?.classList.add("drop");
+    Object.assign(ghost.style, { left: cx + "px", top: cy + "px", width: w + "px", height: h + "px", fontSize: Math.round(h * .62) + "px" });
+  };
+  const end = ev => {
+    if (ev.pointerId !== id) return;
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
+    if (!ghost) return;
+    ghost.remove(); o.el.classList.remove("lifted"); clear(); unhint();
+    gm.dragAt = performance.now();
+    if (ev.type === "pointercancel" || !hit) return gmDraw();
+    if (hit.pos !== undefined) o.onBoard(hit.pos); else o.onRack(hit.slot);
+  };
+  window.addEventListener("pointermove", move, { passive: false }); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+}
+const gmJustDragged = () => performance.now() - (gm.dragAt || 0) < 350;
+
+const gmKey = g => g.peer + g.id;
 // One board per game: (game, its board, may the person move, move).
 const GM_BOARDS = {
   chess(g, board, can, move) {
@@ -13629,19 +13857,24 @@ const GM_BOARDS = {
       if (found.length > 1) { ui.promo = found.map(m => m[2]); gmDraw(); }
       else gmPreview(g, [found[0][2]]);
     };
-    const grid = el("div", { className: "gm-chess" });
+    const grid = el("div", { className: "gm-chess", role: "group", ariaLabel: "Chess board" });
     for (let i = 0; i < 64; i++) {
       const c = b.cells[i], dark = (i % 8 + (i >> 3)) % 2;
       const to = ui.sel !== null && board.moves.some(m => m[0] === ui.sel && m[1] === i);
       const from = can && !ui.parts.length && board.moves.some(m => m[0] === i);
       const file = board.white ? i % 8 : 7 - i % 8, rank = board.white ? 8 - (i >> 3) : (i >> 3) + 1;
+      const targets = from ? board.moves.filter(m => m[0] === i).map(m => m[1]) : [];
       const sq = el("button", {
-        type: "button", ariaLabel: "abcdefgh"[file] + rank, "data-sq": "abcdefgh"[file] + rank, disabled: !to && !from,
-        className: "gm-sq" + (dark ? " dark" : "") + (b.last?.includes(i) ? " last" : "") + (b.check === i ? " check" : "") + (ui.sel === i ? " sel" : "") + (to ? " to" + (c !== "." ? " take" : "") : ""),
-        onclick: () => { if (to) choose(i); else { ui.sel = ui.sel === i ? null : i; ui.promo = null; gmDraw(); } },
+        type: "button", ariaLabel: "abcdefgh"[file] + rank + (c !== "." ? ", " + t((c === c.toUpperCase() ? "white " : "black ") + ({ p: "pawn", r: "rook", n: "knight", b: "bishop", q: "queen", k: "king" })[c.toLowerCase()]) : ""), "data-sq": "abcdefgh"[file] + rank, disabled: !to && !from,
+        className: "gm-sq" + (dark ? " dark" : "") + (from ? " can" : "") + (c !== "." ? " occ" : "") + (b.last?.includes(i) ? " last" : "") + (b.check === i ? " check" : "") + (ui.sel === i ? " sel" : "") + (to ? " to" + (c !== "." ? " take" : "") : ""),
+        onclick: () => { if (gmJustDragged()) return; if (to) choose(i); else { ui.sel = ui.sel === i ? null : i; ui.promo = null; gmDraw(); } },
       });
       sq.setAttribute("translate", "no");
+      if (i >= 56) sq.dataset.f = "abcdefgh"[file];
+      if (i % 8 === 0) sq.dataset.r = String(rank);
       if (c !== ".") sq.append(gmPiece(c));
+      if (from) sq.addEventListener("pointerdown", e => gmDragTile(e, { el: sq, grid, n: 8, ghost: () => gmPiece(c), ghostClass: "pcg", ghostSize: sq.getBoundingClientRect(), targets,
+        canDrop: p => targets.includes(p), onBoard: p => { ui.sel = i; choose(p); }, onRack: () => {} }));
       grid.append(sq);
     }
     const out = [el("p", { className: "muted", textContent: board.white ? "You play white." : "You play black." }), grid];
@@ -13661,7 +13894,7 @@ const GM_BOARDS = {
         el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts[0] + (ui.draw ? "=" : "")) }))));
     } else if (can) {
       if (board.offer) out.push(el("p", { textContent: t("{0} offers a draw. Accept it, or just move.", label(g.peer)), translate: false }), el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept draw", onclick: () => move("draw") }))));
-      out.push(el("p", { className: "muted", textContent: ui.sel === null ? "Tap a piece to see where it can go." : "Tap a marked square." }));
+      out.push(el("p", { className: "muted", textContent: ui.sel === null ? "Drag a piece, or tap it to see where it can go." : "Tap a marked square." }));
     } else if (board.offered) out.push(el("p", { className: "muted", textContent: "You offered a draw." }));
     return out;
   },
@@ -13678,10 +13911,21 @@ const GM_BOARDS = {
       const from = steps.some(s => s[0] === point);
       const btn = el("button", {
         type: "button", "data-point": String(point), disabled: !to && !from,
-        ariaLabel: point === 25 ? t("The bar") : t("Point {0}", point),
+        ariaLabel: (point === 25 ? t("The bar") : point === 0 ? t("The bar (their checkers)") : t("Point {0}", point)) + (mine ? ", " + t("{0} yours", mine) : "") + (theirs ? ", " + t("{0} theirs", theirs) : ""),
         className: "gm-pt" + (low ? " low" : "") + extra + (from ? " can" : "") + (ui.sel === point ? " sel" : "") + (to ? " to" : "") + (moved.has(point) && point < 25 ? " moved" : ""),
-        onclick: () => { if (to) choose(point); else { ui.sel = ui.sel === point ? null : point; gmDraw(); } },
+        onclick: () => { if (gmJustDragged()) return; if (to) choose(point); else { ui.sel = ui.sel === point ? null : point; gmDraw(); } },
       });
+      if (from) {
+        const targets = steps.filter(s => s[0] === point).map(s => s[2]);
+        btn.addEventListener("pointerdown", e => gmDragTile(e, { el: btn, ghost: () => el("span", { className: "gm-man m" }), ghostClass: "pcg", ghostSize: btn.querySelector(".gm-man.top")?.getBoundingClientRect() || { width: 30, height: 30 }, snap: false, targets,
+          cells: p => p === 0 ? document.querySelector(".gm-off") : document.querySelector(`.gm-bg [data-point="${p}"]`),
+          find: (x, y) => {
+            const at = document.elementFromPoint(x, y), pt = at?.closest(".gm-bg [data-point]");
+            if (pt) { const p = +pt.dataset.point; return p > 0 && p < 25 && targets.includes(p) ? { pos: p } : null; }
+            return at?.closest(".gm-off") && targets.includes(0) ? { pos: 0 } : null;
+          },
+          onBoard: p => { ui.sel = point; choose(p); }, onRack: () => {} }));
+      }
       for (const [n, cls] of [[mine, "m"], [theirs, "t"]]) {
         const shown = Math.min(n, 5);
         for (let i = 0; i < shown; i++) {
@@ -13693,7 +13937,7 @@ const GM_BOARDS = {
       return btn;
     };
     const point = (p, low) => spot(p, Math.max(b.points[p - 1], 0), Math.max(-b.points[p - 1], 0), low, p % 2 ? " odd" : "");
-    const grid = el("div", { className: "gm-bg" });
+    const grid = el("div", { className: "gm-bg", role: "group", ariaLabel: "Backgammon board" });
     // Top row 13-24, bottom row 12-1, the bar between the quarters. We move
     // from the top right round to our home at the bottom right.
     for (let p = 13; p <= 18; p++) grid.append(point(p, false));
@@ -13711,8 +13955,9 @@ const GM_BOARDS = {
     if (playing) {
       const left = [...b.left];
       const faces = board.dice[0] === board.dice[1] ? Array(4).fill(board.dice[0]) : board.dice;
-      out.push(el("div", { className: "gm-dice" }, el("span", { textContent: "Your dice:" }), ...faces.map(n => { const i = left.indexOf(n); if (i >= 0) left.splice(i, 1); return gmDie(n, i < 0); })));
-      out.push(el("p", { className: "muted", textContent: b.done ? "Press Send move." : ui.sel === null ? "Tap a checker with a yellow ring." : "Tap a green point." }));
+      const rk = gmKey(g) + faces.join(), roll = !ui.parts.length && gm.rolled !== rk; gm.rolled = rk;
+      out.push(el("div", { className: "gm-dice" }, el("span", { textContent: "Your dice:" }), ...faces.map((n, k) => { const i = left.indexOf(n); if (i >= 0) left.splice(i, 1); return gmDie(n, i < 0, roll ? k : -1); })));
+      out.push(el("p", { className: "muted", textContent: b.done ? "Press Send move." : ui.sel === null ? "Drag a checker with a ring, or tap it and then a lit point." : "Now tap a lit point." }));
       if (ui.parts.length || b.done) {
         const row = el("div", { className: "row" });
         if (ui.parts.length) row.append(el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }));
@@ -13721,115 +13966,153 @@ const GM_BOARDS = {
       }
     }
     if (board.accept) out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") }))));
-    out.push(el("p", { className: "hint", textContent: "Your checkers are white. Move them round to the bottom right, then take them off." }));
+    out.push(el("p", { className: "hint", textContent: "Your checkers are green. Move them round to the bottom right, then take them off." }));
     return out;
   },
   words(g, board, can, move) {
     const ui = gmUi(g), b = ui.pre || board;
     const mine = g.your_turn && !board.ending && !board.accept;
-    const who = label(g.peer), sz = board.size;
+    const who = label(g.peer), sz = board.size, ok = gmKey(g);
     const used = ui.parts.map(p => p.endsWith("*") ? "?" : p.split(".")[2]);
     const left = [...board.rack];
     for (const u of used) { const i = left.indexOf(u); if (i >= 0) left.splice(i, 1); }
+    const shown = gmArrange(gm.orders[ok], left); gm.orders[ok] = shown;
     const placed = new Set(ui.parts.length ? (b.placed || []) : []);
     ui.swap = ui.swap || [];
+    const place = (pos, idx) => {
+      const tile = shown[idx], letter = tile === "?" ? ui.as : tile;
+      if (!letter) { ui.sel = idx; ui.pendingPos = pos; return gmDraw(); }
+      ui.as = null; ui.pendingPos = null;
+      gmPreview(g, [...ui.parts, `${Math.floor(pos / sz)}.${pos % sz}.${letter}${tile === "?" ? "*" : ""}`]);
+    };
+    const without = pos => ui.parts.filter(p => { const [pr, pc] = p.split("."); return !(+pr * sz + +pc === pos); });
+    const moveTile = (from, to) => {
+      const i = ui.parts.findIndex(p => { const [pr, pc] = p.split("."); return +pr * sz + +pc === from; });
+      if (i < 0 || from === to) return gmDraw();
+      const np = `${Math.floor(to / sz)}.${to % sz}.` + ui.parts[i].split(".").slice(2).join(".");
+      gmPreview(g, ui.parts.map((p, j) => j === i ? np : p));
+    };
     const pickSq = pos => {
-      const r = Math.floor(pos / sz), c = pos % sz;
-      if (placed.has(pos)) return gmPreview(g, ui.parts.filter(p => { const [pr, pc] = p.split("."); return !(+pr === r && +pc === c); }));
+      if (gmJustDragged()) return;
+      if (placed.has(pos)) return gmPreview(g, without(pos));
       if (ui.sel === null || ui.sel === undefined) return;
-      const tile = left[ui.sel], letter = tile === "?" ? ui.as : tile;
-      if (!letter) return;
-      ui.as = null;
-      gmPreview(g, [...ui.parts, `${r}.${c}.${letter}${tile === "?" ? "*" : ""}`]);
+      place(pos, ui.sel);
     };
     const lastCells = new Set(!ui.parts.length && board.last ? board.last.cells : []);
-    const grid = el("div", { className: "gm-words", style: `--n:${sz}` });
+    const grid = el("div", { className: "gm-words", style: `--n:${sz}`, role: "grid", ariaLabel: "Tilewords board" });
     const names = { D: "2W", T: "3W", d: "2L", t: "3L" };
+    const longNames = { D: "double word", T: "triple word", d: "double letter", t: "triple letter" };
+    const rack = el("div", { className: "gm-rack", role: "group", ariaLabel: "Your tiles" });
     for (let pos = 0; pos < sz * sz; pos++) {
       const v = b.cells[pos], prem = board.premium[pos];
       const blank = v && v === v.toLowerCase() && v !== v.toUpperCase();
       const cls = "gm-wc" + (v ? " tile" + (blank ? " blank" : "") + (placed.has(pos) ? " new" : "") + (lastCells.has(pos) ? " last" : "") : prem !== "." ? " p" + (prem === prem.toUpperCase() ? "w" : "l") + (prem === "D" || prem === "d" ? "2" : "3") : "");
-      const btn = el("button", { type: "button", className: cls, disabled: !mine || (!!v && !placed.has(pos)), onclick: () => pickSq(pos), ariaLabel: v || undefined });
+      const where = t("Row {0}, column {1}", Math.floor(pos / sz) + 1, pos % sz + 1);
+      const what = v ? (pts => gmPl(pts, "letter {0}, 1 point", "letter {0}, {1} points", v.toUpperCase(), pts))(blank ? 0 : board.values[v.toUpperCase()] ?? 0) + (placed.has(pos) ? ", " + t("not sent yet") : lastCells.has(pos) ? ", " + t("last move") : "")
+        : pos === Math.floor(sz * sz / 2) ? t("start square") : prem !== "." ? t(longNames[prem]) : t("empty");
+      const btn = el("button", { type: "button", className: cls, disabled: !mine || (!!v && !placed.has(pos)), onclick: () => pickSq(pos), ariaLabel: where + ", " + what, "data-pos": String(pos) });
+      btn.setAttribute("translate", "no");
       if (v) btn.append(el("span", { textContent: v.toUpperCase() }), el("i", { textContent: blank ? "" : String(board.values[v.toUpperCase()] ?? "") }));
-      else if (pos === Math.floor(sz * sz / 2)) btn.append(el("span", { className: "star", textContent: "\u2605" }));
+      else if (pos === Math.floor(sz * sz / 2)) btn.append(el("span", { className: "star", textContent: "★" }));
       else if (prem !== ".") btn.append(el("span", { className: "pn", textContent: names[prem] }));
+      if (mine && placed.has(pos)) btn.addEventListener("pointerdown", e => {
+        e.stopPropagation();
+        gmDragTile(e, { el: btn, tile: v.toUpperCase(), value: blank ? "" : String(board.values[v.toUpperCase()] ?? ""), grid, n: sz, rack,
+          canDrop: p => p === pos || !b.cells[p], onBoard: p => moveTile(pos, p), onRack: () => gmPreview(g, without(pos)) });
+      });
       grid.append(btn);
     }
-    const out = [
-      el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", board.score[0], board.score[1], who) + " \u00b7 " + t("Bags: {0} / {1}", board.bag[0], board.bag[1]), translate: false, style: "font-size:17px" }),
-      gmZoomable(grid),
-    ];
+    const out = [gmZoomable(grid), el("div", { className: "gm-meta", textContent: t("Bags: {0} / {1}", board.bag[0], board.bag[1]), translate: false })];
     const lp = board.last;
     if (lp && !ui.parts.length) {
       const name = lp.mine ? "You" : who;
-      const text = lp.kind === "play" ? t("{0} played {1} for {2} points.", name, lp.words.map(w => w[0]).join(", "), lp.points)
-        : lp.kind === "swap" ? t("{0} swapped {1} tiles.", name, lp.count) : t("{0} passed.", name);
-      out.push(el("p", { className: "muted", textContent: text, translate: false }));
+      const text = lp.kind === "play" ? gmPl(lp.points, "{0} played {1} for 1 point.", "{0} played {1} for {2} points.", name, lp.words.map(w => w[0]).join(", "), lp.points)
+        : lp.kind === "swap" ? gmPl(lp.count, "{0} swapped 1 tile.", "{0} swapped {1} tiles.", name, lp.count) : t("{0} passed.", name);
+      out.push(el("p", { className: "gm-meta", textContent: text, translate: false }));
     }
     if (board.mismatch) out.push(el("p", { className: "warn", textContent: "Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list." }));
     if (board.waiting_tiles) out.push(el("p", { className: "muted", textContent: "Your tiles come after the first move." }));
     if (board.ending && !g.finished) out.push(el("p", { textContent: "The game is over. The tiles are being counted." }));
     if (g.finished && board.left) out.push(el("p", { textContent: t("Tiles left over: you {0} points, {1} {2} points.", board.left[0], who, board.left[1]), translate: false }));
-    if (board.accept) out.push(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") })));
+    if (board.accept) out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") }))));
     if (!mine) return out;
-    // Our tiles; the rack and the buttons sit at the bottom.
-    const bottom = el("div", { className: "gm-bottom" });
+    // Our tiles sit right under the board; the buttons follow.
     const swapping = ui.swapping;
-    const rack = el("div", { className: "gm-rack" });
-    left.forEach((tile, i) => {
-      const on = swapping ? ui.swap.includes(i) : ui.sel === i;
-      const btn = el("button", { type: "button", className: "gm-rt" + (on ? " sel" : "") + (tile === "?" ? " blank" : ""), "data-tile": tile, ariaLabel: tile === "?" ? t("Blank tile") : tile,
-        onclick: () => {
-          if (swapping) ui.swap = ui.swap.includes(i) ? ui.swap.filter(x => x !== i) : [...ui.swap, i];
-          else { ui.sel = ui.sel === i ? null : i; ui.as = null; }
-          gmDraw();
-        } });
-      btn.append(el("span", { textContent: tile === "?" ? "" : tile }), el("i", { textContent: tile === "?" ? "" : String(board.values[tile] ?? "") }));
-      rack.append(btn);
-    });
-    
-    const blankPicked = !swapping && ui.sel !== null && ui.sel !== undefined && left[ui.sel] === "?";
-    if (blankPicked) bottom.append(el("div", { className: "gm-letters" }, ...Object.keys(board.values).map(l => el("button", { type: "button", className: "sm" + (ui.as === l ? " primary" : ""), textContent: l, onclick: () => { ui.as = l; gmDraw(); } }))));
+    const blankPicked = !swapping && ui.sel !== null && ui.sel !== undefined && shown[ui.sel] === "?";
+    const slotOf = i => rack.children[i];
+    for (let i = 0; i < Math.max(7, shown.length); i++) {
+      const slot = el("div", { className: "slot" });
+      const tile = shown[i];
+      if (tile !== undefined) {
+        const on = swapping ? ui.swap.includes(i) : ui.sel === i;
+        const val = tile === "?" ? "" : String(board.values[tile] ?? "");
+        const btn = el("button", { type: "button", className: "gm-rt" + (on ? " sel" : "") + (tile === "?" ? " blank" : ""), "data-tile": tile, "aria-pressed": String(on),
+          ariaLabel: tile === "?" ? t("Blank tile") : gmPl(+val, "Tile {0}, 1 point", "Tile {0}, {1} points", tile, val),
+          onclick: () => {
+            if (gmJustDragged()) return;
+            if (swapping) ui.swap = ui.swap.includes(i) ? ui.swap.filter(x => x !== i) : [...ui.swap, i];
+            else { ui.sel = ui.sel === i ? null : i; ui.as = null; }
+            gmDraw();
+          } });
+        btn.setAttribute("translate", "no");
+        btn.append(el("span", { textContent: tile === "?" ? "" : tile }), el("i", { textContent: val }));
+        if (!swapping) btn.addEventListener("pointerdown", e => gmDragTile(e, { el: btn, tile, value: val, grid, n: sz, rack,
+          canDrop: p => !b.cells[p], onBoard: p => place(p, i),
+          onRack: s => { gm.orders[ok] = gmReorder(shown, i, Math.min(s, shown.length - 1)); ui.sel = null; gmDraw(); } }));
+        slot.append(btn);
+      }
+      rack.append(slot);
+    }
+    const hint = ui.parts.length ? el("div", { className: "gm-hint " + (b.valid ? "ok" : "warn"), translate: false, textContent: b.valid ? gmPl(b.points, "{0} = 1 point", "{0} = {1} points", b.words.map(w => w.word + " " + w.points).join(" + "), b.points) : (b.problem || "") })
+      : el("div", { className: "gm-hint", textContent: swapping ? "Tap the tiles to swap. They go back into your bag and you draw new ones." : blankPicked && !ui.as ? "Choose the letter the blank stands for, then tap a square." : ui.sel === null || ui.sel === undefined ? "Drag a tile onto the board, or tap a tile and then a square." : "Now tap a square." });
+    const tools = el("div", { className: "gm-tools" }, hint);
+    if (!swapping) tools.append(el("button", { type: "button", className: "sm", textContent: "Shuffle", onclick: () => {
+      const a = [...shown]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+      gm.orders[ok] = a; ui.sel = null; gmDraw();
+    } }));
+    out.push(tools, rack);
+    if (blankPicked) out.push(el("div", { className: "gm-letters" }, ...Object.keys(board.values).map(l => el("button", { type: "button", className: "sm" + (ui.as === l ? " primary" : ""), textContent: l, onclick: () => { ui.as = l; if (ui.pendingPos !== null && ui.pendingPos !== undefined) place(ui.pendingPos, ui.sel); else gmDraw(); } }))));
     const row = el("div", { className: "row" });
     if (swapping) {
-      bottom.append(el("p", { className: "muted", textContent: "Tap the tiles to swap. They go back into your bag and you draw new ones." }));
-      row.append(el("button", { type: "button", className: "primary", textContent: t("Swap {0} tiles", ui.swap.length), disabled: !ui.swap.length, translate: false,
-        onclick: () => move("swap:" + ui.swap.map(i => left[i]).join("")) }),
+      row.append(el("button", { type: "button", className: "primary", textContent: gmPl(ui.swap.length, "Swap 1 tile", "Swap {0} tiles", ui.swap.length), disabled: !ui.swap.length, translate: false,
+        onclick: () => move("swap:" + ui.swap.map(i => shown[i]).join("")) }),
         el("button", { type: "button", textContent: "Cancel", onclick: () => { ui.swapping = false; ui.swap = []; gmDraw(); } }));
+    } else if (ui.parts.length) {
+      row.append(el("button", { type: "button", className: "primary", textContent: "Send move", disabled: !b.valid, onclick: () => move(ui.parts.join(",")) }),
+        el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }),
+        el("button", { type: "button", textContent: "Clear", onclick: () => gmPreview(g, []) }));
     } else {
-      if (ui.parts.length) {
-        bottom.append(el("p", { className: b.valid ? "" : "warn", translate: false, textContent: b.valid ? t("{0} = {1} points", b.words.map(w => w.word + " " + w.points).join(" + "), b.points) : (b.problem || "") }));
-        row.append(el("button", { type: "button", className: "primary", textContent: "Send move", disabled: !b.valid, onclick: () => move(ui.parts.join(",")) }),
-          el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }),
-          el("button", { type: "button", textContent: "Clear", onclick: () => gmPreview(g, []) }));
-      } else {
-        bottom.append(el("p", { className: "muted", textContent: blankPicked && !ui.as ? "Choose the letter the blank stands for, then tap a square." : ui.sel === null || ui.sel === undefined ? "Tap one of your tiles, then a square." : "Now tap a square." }));
-        row.append(el("button", { type: "button", textContent: "Swap tiles", disabled: !board.can_swap, title: board.can_swap ? "" : "Too few tiles are left in your bag to swap", onclick: () => { ui.swapping = true; ui.sel = null; gmDraw(); } }),
-          el("button", { type: "button", textContent: "Pass", onclick: async () => { if (await askConfirm("Pass this turn?", "Pass", false)) move("pass"); } }));
-      }
+      row.append(el("button", { type: "button", textContent: "Swap tiles", disabled: !board.can_swap, title: board.can_swap ? "" : "Too few tiles are left in your bag to swap", onclick: () => { ui.swapping = true; ui.sel = null; gmDraw(); } }),
+        el("button", { type: "button", textContent: "Pass", onclick: async () => { if (await askConfirm("Pass this turn?", "Pass", false)) move("pass"); } }));
     }
-    bottom.append(rack, row);
-    out.push(bottom);
+    out.push(el("div", { className: "gm-bottom tight" }, row));
     return out;
   },
   four(g, b, can, move) {
-    const grid = el("div", { className: "gm-four" });
+    const k = gmKey(g), fresh = b.last !== null && gm.dropSeen[k] !== b.last;
+    gm.dropSeen[k] = b.last;
+    const grid = el("div", { className: "gm-four", role: "group", ariaLabel: "Four in a row board" }), tips = el("div", { className: "gm-tips", "aria-hidden": "true" });
     for (let c = 0; c < 7; c++) {
-      const col = el("button", { type: "button", ariaLabel: t("Column {0}", c + 1), disabled: !can || !b.open.includes(c), onclick: () => move(String(c)) });
+      const free = b.cells.split("").filter((v, i) => i % 7 === c && v === ".").length;
+      const col = el("button", { type: "button", ariaLabel: t("Column {0}, {1} free", c + 1, free), disabled: !can || !b.open.includes(c), onclick: () => move(String(c)) });
+      tips.append(el("i", { className: can && b.open.includes(c) ? "on" : "" }));
       for (let r = 0; r < 6; r++) {
-        const i = r * 7 + c, v = b.cells[i];
-        col.append(el("span", { className: "gm-cell" + (v === "m" ? " m" : v === "t" ? " t" : "") + (b.line?.includes(i) ? " win" : "") + (b.last === i ? " last" : "") }));
+        const i = r * 7 + c, v = b.cells[i], isLast = b.last === i;
+        col.append(el("span", { className: "gm-cell" + (v === "m" ? " m" : v === "t" ? " t" : "") + (b.line?.includes(i) ? " win" : "") + (isLast ? " last" : "") + (isLast && fresh ? " fresh" : ""),
+          style: isLast ? `--fall:${r + 1}` : "", role: "img", ariaLabel: t("Row {0}, column {1}", r + 1, c + 1) + ": " + (v === "m" ? t("you") : v === "t" ? label(g.peer) : t("empty")), translate: false }));
       }
       grid.append(col);
     }
-    return [el("div", { className: "gm-legend" }, el("span", { className: "gm-cell m" }), el("span", { textContent: "You" }), el("span", { className: "gm-cell t" }), el("span", { textContent: label(g.peer), translate: false })), grid];
+    return [el("div", { className: "gm-fourwrap" }, tips, grid, ...(can ? [el("p", { className: "gm-meta", textContent: "Tap a column to drop your disc." })] : [])), el("div", { className: "gm-legend" }, el("span", { className: "gm-cell m" }), el("span", { textContent: "You" }), el("span", { className: "gm-cell t" }), el("span", { textContent: label(g.peer), translate: false }))];
   },
   rps(g, b, can, move) {
     const who = label(g.peer);
-    const out = [el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", b.mine, b.theirs, who), translate: false })];
-    if (b.rounds.length) out.push(el("ol", { className: "gm-rounds" }, ...b.rounds.map(r => el("li", { textContent: t("You: {0}, {1}: {2}", t(gmRpsName(r.mine)), who, t(gmRpsName(r.theirs))) + " · " + (r.won > 0 ? t("your round") : r.won < 0 ? t("their round") : t("a draw")), translate: false }))));
-    if (b.chosen && !g.finished) out.push(el("p", { textContent: t("Your choice: {0}", t(gmRpsName(b.chosen))), translate: false }));
-    if (can) out.push(el("p", { textContent: "Choose. The other side cannot see it before choosing too." }), gmChoices(move));
+    const out = [];
+    if (b.rounds.length) out.push(el("ol", { className: "gm-rounds" }, ...b.rounds.map(r => el("li", {},
+      gmRpsIcon(r.mine), el("span", { textContent: t("You: {0}, {1}: {2}", t(gmRpsName(r.mine)), who, t(gmRpsName(r.theirs))), translate: false }), gmRpsIcon(r.theirs),
+      el("span", { className: "res" + (r.won > 0 ? " w" : ""), textContent: r.won > 0 ? t("your round") : r.won < 0 ? t("their round") : t("a draw"), translate: false })))));
+    if (b.chosen && !g.finished) out.push(el("p", { className: "gm-meta", textContent: t("Your choice: {0}", t(gmRpsName(b.chosen))), translate: false }));
+    if (can) out.push(el("p", { className: "gm-meta", textContent: "Choose. The other side cannot see it before choosing too." }), gmChoices(move));
     return out;
   },
 };
@@ -13839,36 +14122,41 @@ function gmDraw() {
   if (!g) { gm.close?.(); gm.box = null; return; }
   const act = (op, choice) => gmCall({ op, peer: g.peer, id: g.id, choice }).catch(() => gmDraw());
   const can = gmMine(g);
-  const full = GM_FULL.includes(g.game);
-  const status = el("p", { className: "gm-status" + (can ? " mine" : ""), textContent: gmStatus(g), translate: false });
-  const kids = full ? [
-    el("div", { className: "gm-top" }, el("button", { type: "button", className: "gm-x", ariaLabel: "Close", textContent: "\u2715", onclick: () => gm.close() }), status,
-      ...(!g.finished && g.status !== "invited" && g.status !== "offered" ? [el("button", { type: "button", className: "ghost", textContent: "Give up", onclick: async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); } })] : [])),
-    el("details", { className: "gm-how" }, el("summary", { textContent: "How to play" }), el("p", { className: "muted", textContent: g.rules })),
-    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
-  ] : [
-    el("p", { className: "muted", textContent: g.rules }),
-    status,
-    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
-  ];
-  if (g.status === "invited" && g.game === "four") kids.push(el("p", { textContent: "Tap a column to accept and make the first move." }));
-  if (g.status === "invited" && g.game === "chess") kids.push(el("p", { textContent: "Moving a piece accepts the game." }));
-  if (g.warning) kids.push(el("p", { className: "warn", textContent: g.warning }));
-  if (gm.error) kids.push(el("p", { className: "warn", textContent: gm.error }));
+  const playing = !g.finished && g.status !== "invited" && g.status !== "offered";
+  const who = label(g.peer);
+  const bar = el("div", { className: "gm-bar" },
+    el("button", { type: "button", ariaLabel: "Close", title: "Close", onclick: () => gm.close(), innerHTML: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>` }),
+    el("div", { className: "gm-ttl" }, el("b", { textContent: g.name }), el("span", { textContent: t("with {0}", who), translate: false })),
+    el("button", { type: "button", ariaLabel: "How to play", title: "How to play", "aria-pressed": String(!!gm.info), onclick: () => { gm.info = !gm.info; gmDraw(); }, innerHTML: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>` }),
+    el("button", { type: "button", ariaLabel: "More", title: "More", "aria-expanded": String(!!gm.menu), onclick: () => { gm.menu = !gm.menu; gmDraw(); }, innerHTML: `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/></svg>` }));
+  const items = [];
+  const item = (text, fn, cls) => items.push(el("button", { type: "button", role: "menuitem", className: cls || "", textContent: text, onclick: () => { gm.menu = false; fn(); } }));
+  if (playing) item("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); else gmDraw(); }, "danger");
+  if (g.status === "offered") item("Take it back", () => act("resign"));
+  if (g.send_again && g.status !== "elsewhere") item("Send again", () => act("again"));
+  item("How to play", () => { gm.info = true; gmDraw(); });
+  const kids = [bar, gmVersus(g, can)];
+  if (gm.menu) kids.push(el("div", { className: "gm-menuscrim", onclick: () => { gm.menu = false; gmDraw(); } }), el("div", { className: "gm-menu", role: "menu" }, ...items));
+  const body = el("div", { className: "gm-body" });
+  if (gm.info) body.append(el("div", { className: "gm-info", textContent: g.rules }));
+  body.append(...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)));
+  if (g.status === "invited" && g.game === "four") body.append(el("p", { className: "gm-meta", textContent: "Tap a column to accept and make the first move." }));
+  if (g.status === "invited" && g.game === "chess") body.append(el("p", { className: "gm-meta", textContent: "Moving a piece accepts the game." }));
+  if (g.warning) body.append(el("p", { className: "warn", textContent: g.warning }));
+  if (gm.error) body.append(el("p", { className: "warn", textContent: gm.error }));
   const row = el("div", { className: "row" });
   const btn = (text, fn, cls) => row.append(el("button", { type: "button", className: cls || "", textContent: text, onclick: fn }));
   if (g.status === "invited") btn("No thanks", () => act("decline"));
-  else if (g.status === "offered") btn("Take it back", () => act("resign"));
-  else if (!g.finished && !full) btn("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); });
-  if (g.send_again && g.status !== "elsewhere") btn("Send again", () => act("again"));
   if (g.finished) {
     btn("Play again", () => { gm.close(); gmPick(g.peer, g.game); }, "primary");
     btn("Remove from the list", () => act("remove"));
   }
-  if (row.children.length) kids.push(row);
-  if (g.send_again && !g.finished) kids.push(el("p", { className: "hint", textContent: "No answer for a long time? Send again, in case the message was lost." }));
+  if (row.children.length) body.append(el("div", { className: "gm-bottom" }, row));
+  if (g.send_again && !g.finished) body.append(el("p", { className: "hint", textContent: "No answer for a long time? Send again, in case the message was lost." }));
+  kids.push(body);
   gm.box.replaceChildren(...kids);
 }
+
 
 // Choose a game for this contact; `only` shows one of them (play again).
 async function gmPick(peer, only) {
@@ -13884,7 +14172,7 @@ async function gmPick(peer, only) {
   };
   if (!gm.catalog.length) { box.append(el("p", { textContent: gm.error })); return; }
   for (const kind of gm.catalog.filter(k => !only || k.game === only)) {
-    const card = el("div", { className: "opt" }, el("h4", { textContent: kind.name }), el("div", { className: "muted", textContent: kind.rules }));
+    const card = el("div", { className: "opt" }, el("div", { className: "gm-kh" }, gmIcon(kind.game), el("div", {}, el("h4", { textContent: kind.name }), el("div", { className: "muted", textContent: kind.rules }))));
     if (kind.choices) card.append(el("div", { textContent: kind.choices.length ? "Choose the language of the words." : "No word list is installed yet. Put a list for a language in the words folder of the Må:rse data folder (for example da.txt, one word per line)." }), gmChoices(c => start(kind, c), kind.choices), el("div", { className: "muted", style: "font-size:12px", textContent: "Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code." }));
     else if (kind.first_choice) card.append(el("div", { textContent: "Choose your first one. It stays hidden until they have chosen." }), gmChoices(c => start(kind, c)));
     else card.append(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Challenge", onclick: () => start(kind) })));

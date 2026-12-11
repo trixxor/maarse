@@ -70,7 +70,7 @@ val cargoNdk by tasks.registering(Exec::class) {
         listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } + listOf(
             "-P", "26",
             "-o", File(projectDir, "src/main/jniLibs").path,
-            "build", "-p", "maarse-android", "--release",
+            "build", "-p", "maarse-android", "--profile", "android",
         ),
     )
 }

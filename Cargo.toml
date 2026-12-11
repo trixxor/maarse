@@ -11,3 +11,13 @@ license = "MIT OR Apache-2.0"
 # The power-cut tests of the boot logic run many simulated starts.
 [profile.test.package.maarse-nrfboot]
 opt-level = 3
+
+# The Android app's native libraries (cargo ndk ... --profile android): built for size, because the
+# app is passed from phone to phone and every megabyte counts. The desktop and server release
+# builds do not use this profile. panic stays "unwind": host threads rely on a panic ending only that thread.
+[profile.android]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

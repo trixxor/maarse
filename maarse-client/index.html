@@ -9962,6 +9962,7 @@ function muBackground(v) {
 function renderMarkup(markup, base) {
   const st = pageSettings(markup);
   const root = el("div", { className: "page" + (st.grid ? " mu-grid" : "") });
+  root.setAttribute("translate", "no");   // the text of a page belongs to its author: never translate it into the app language
   const bg = muBackground(st.bg); if (bg) { root.style.background = bg; root.classList.add("mu-own", muIsLight(st.bg) ? "mu-light" : "mu-dark"); }
   const fg = muColour(st.fg); if (fg) { root.style.color = fg; root.style.setProperty("--mu-fg", fg); root.classList.add("mu-own"); }
   const ln = muColour(st.link); if (ln) root.style.setProperty("--mu-link", ln);

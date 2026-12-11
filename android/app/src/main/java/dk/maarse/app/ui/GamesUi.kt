@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1435,7 +1436,8 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
                     if (g.sendAgain && !g.finished && g.status != "elsewhere") OutlinedButton(onClick = { act("again", "") }, Modifier.heightIn(min = 48.dp)) { Text("Send again") }
                 }
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Above the system's navigation bar (three buttons or gesture line), or the buttons hide behind it.
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     g.warning?.let { Text(it, color = cs.error) }
                     error?.let { Text(it, color = cs.error) }
                     if (g.status == "invited") Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {

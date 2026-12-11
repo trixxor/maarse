@@ -201,7 +201,8 @@ private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -
                 if (m?.mine == true) DeliveryIcon(m.status, channel)
                 if (m == null) Text("No messages yet", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else RawText(
-                    (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
+                    if (!channel && dk.maarse.app.GameText.isGame(m.text)) gameEventLine(m.text, m.mine, friendlyName(Node.label(c.substringAfter(":"))))
+                    else (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -398,9 +399,9 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
     var error by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<Msg?>(null) }
-    var pickGame by remember(conv) { mutableStateOf(false) }
-    var pickOnly by remember(conv) { mutableStateOf<String?>(null) }
-    var openGame by remember(conv) { mutableStateOf<String?>(null) }
+    var pickGame by rememberSaveable(conv) { mutableStateOf(false) }
+    var pickOnly by rememberSaveable(conv) { mutableStateOf<String?>(null) }
+    var openGame by rememberSaveable(conv) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     DisposableEffect(conv) {
         Node.openConv = conv
@@ -446,7 +447,8 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
         }
         if (isDm && !ownAccount) {
             val peer = conv.substringAfter(":")
-            GameStrip(peer) { openGame = it }
+            val moveFailed = msgs.lastOrNull { it.mine && dk.maarse.app.GameText.isGame(it.text) }?.status?.let { it.startsWith("error") || it.startsWith("cancelled") } == true
+            GameStrip(peer, moveFailed) { openGame = it }
             if (pickGame) GamePicker(peer, pickOnly, onDone = { pickGame = false }) { pickGame = false; openGame = it }
             openGame?.let { id -> GameDialog(peer, id, onDone = { openGame = null }) { kind -> openGame = null; pickOnly = kind; pickGame = true } }
         }
@@ -467,6 +469,18 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 10.dp, vertical = 4.dp))
                         }
                     }
+                }
+                if (isDm && dk.maarse.app.GameText.isGame(m.text)) {
+                    // A game move is one small line in the conversation, not a bubble; the games themselves sit in the strip above.
+                    item(key = m.id) {
+                        GameEventLine(m.text, m.mine, m.status, conv.substringAfter(":")) {
+                            val peer = conv.substringAfter(":")
+                            val line = dk.maarse.app.GameText.shown(m.text)
+                            val g = dk.maarse.app.Games.games.value.filter { it.peer == peer && line.contains(it.name) }
+                            openGame = (g.firstOrNull { !it.finished } ?: g.firstOrNull())?.id
+                        }
+                    }
+                    return@forEach
                 }
                 item(key = m.id) {
                     Bubble(m, isDm, shown == m.id, m.id == lastOwn, area = scopes[m.id].orEmpty(), onSender = onContact,

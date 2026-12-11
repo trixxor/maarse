@@ -23,6 +23,15 @@ class GameModelTest {
     }
 
     @Test
+    fun gameMessagesAreEvents() {
+        assertEquals(GameEvent("play", "Tilewords"), GameText.event("Tilewords: my move [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("challenge", "Four in a row"), GameText.event("Shall we play Four in a row? (Needs Games in Må:rse.) [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("decline", "Chess"), GameText.event("Chess: no thanks [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("resign", "Chess"), GameText.event("Chess: I give up [mg1:AAEBAgME]"))
+        assertEquals(null, GameText.event("hello"))
+    }
+
+    @Test
     fun theCarReadsTheLineOnly() {
         val m = Msg(1, "dm:aa", false, "aa", "Rock, paper, scissors: my move [mg1:AQIBAgMEAQBhYmNkZWYB]", 5, "", 0, 0)
         val lines = CarInbox.conversation("dm:aa", "Bo", listOf(m), 1) { it }!!.lines
@@ -141,6 +150,42 @@ class GameModelTest {
             {"game":"four","name":"F","rules":"r","first_choice":false}]}""")
         assertEquals(listOf("test" to "Test"), r.catalog[0].choices)
         assertNull(r.catalog[1].choices)
+    }
+
+    @Test
+    fun liftIsAboutOneSquare() {
+        val d = 2.75f
+        // Tilewords on a 360 dp screen: a 15 x 15 board 344 dp wide, one square 22.9 dp; the lift is 32 dp (1.4 squares), not 54 dp (2.4).
+        val w = 344f * d; val cell = w / 15f
+        val lift = GameBoards.lift(cell, 32f * d, 56f * d)
+        assertEquals(32f * d, lift, 0.01f)
+        // The finger is on square row 8; the lifted tile is drawn and tested one lift higher: row 6 or 7, never 3 rows up.
+        val fingerY = 100f + 8.5f * cell
+        val row = GameBoards.squareAt(150f, fingerY - lift, 20f, 100f, w, w, 1f, 0f, 0f, 15)!! / 15
+        assertTrue("row $row", row in 6..7)
+        // Zoomed 2x: a square is twice as big on screen, the lift follows it (up to 56 dp).
+        assertEquals(cell * 2f, GameBoards.lift(cell * 2f, 32f * d, 56f * d), 0.01f)
+        assertEquals(56f * d, GameBoards.lift(cell * 4f, 32f * d, 56f * d), 0.01f)
+        // Chess: a 44 dp square gives a 44 dp lift; the piece shown over a square is the square the drop uses.
+        val c = 44f * d
+        val cl = GameBoards.lift(c, 36f * d, 56f * d)
+        assertEquals(44f * d, cl, 0.01f)
+        val fx = c * 3.5f; val fy = c * 5.5f + cl
+        assertEquals(5 * 8 + 3, GameBoards.squareAt(fx, fy - cl, 0f, 0f, c * 8, c * 8, 1f, 0f, 0f, 8))
+    }
+
+    @Test
+    fun fingerOnAZoomedSquare() {
+        // A square whose centre is at x = 500 on screen, 40 px wide unzoomed; the finger touches 10 px right of its centre.
+        assertEquals(510f, GameBoards.fingerAxis(500f, 30f, 40f, 1f), 0.01f)
+        // Zoomed 2x the same touch is 20 px right of the centre on screen.
+        assertEquals(520f, GameBoards.fingerAxis(500f, 30f, 40f, 2f), 0.01f)
+        // And the tile that is lifted above that finger lands in the square under the lifted tile, not three rows up.
+        val cell = 40f * 2f
+        val lift = GameBoards.lift(cell, 30f, 56f)
+        val finger = GameBoards.fingerAxis(300f, 25f, 40f, 2f)
+        assertEquals(2, ((finger - 100f) / cell).toInt())
+        assertEquals(1, ((finger - lift - 100f) / cell).toInt())
     }
 
     @Test

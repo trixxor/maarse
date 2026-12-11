@@ -25,8 +25,15 @@ class MainActivity : ComponentActivity() {
         // First start: the guide (how to connect, then the account).
         val first = !Node.prefs.onboarded && !Node.prefs.running
         nav = Nav(if (first) Screen.Welcome else Screen.Home)
-        handle(intent)
+        // After a restart of the activity (dark/light switch, rotation) the open screens come back.
+        savedInstanceState?.getString("nav")?.let { nav.restore(it) }
+        if (savedInstanceState == null) handle(intent)
         setContent { MaarseTheme { AppShell(nav) } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("nav", nav.save())
     }
 
     override fun onStart() {

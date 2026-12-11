@@ -43,7 +43,8 @@ async function open(port) {
   };
   await cdp("Runtime.enable");
   await cdp("Page.enable");
-  await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  const wide = !!process.env.GAMES_WIDE;
+  await cdp("Emulation.setDeviceMetricsOverride", wide ? { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false } : { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   if (process.env.GAMES_LIGHT) await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   const load = async () => {
     await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/` });
@@ -90,7 +91,7 @@ try {
   const giveUp = async (p) => { await p.ev(`document.querySelector('.gm-bar button[aria-label="More"]').click()`); await p.click("Give up"); await p.click("Give up"); };
   // Drags an element to a point with pointer events (what a mouse or a finger sends); returns what the ghost looked like mid-drag.
   const dragTo = (p, srcExpr, tx, ty, kind = "mouse") => p.ev(`(async () => {
-    const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2, ty = ${ty} + (${JSON.stringify(kind)} === "mouse" ? 0 : 54);
+    const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2, ty = ${ty} + (${JSON.stringify(kind)} === "mouse" ? 0 : gmLift(document.querySelector(".gm-words"), 13, 0));
     const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: ${JSON.stringify(kind)}, button: 0, clientX: x, clientY: y }));
     fire("pointerdown", sx, sy, src);
     let mid = null;
@@ -102,34 +103,36 @@ try {
   // Chess and backgammon: pick up a piece or checker (pointer events, a finger so the lift counts), move it to the
   // first lit target, take a picture while it is held, then let go. Returns what the board looked like mid-drag.
   const dragPiece = async (p, srcExpr, targetSel, shotName) => {
-    const mid = await p.ev(`(async () => {
+    const mid = await p.ev(`(async () => { try {
       const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2;
       const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: x, clientY: y }));
       fire("pointerdown", sx, sy, src);
       fire("pointermove", sx + 12, sy - 12, window);
       const tg = document.querySelector(${JSON.stringify(targetSel)}); if (!tg) return { error: "no lit target" };
-      const t = tg.getBoundingClientRect(), tx = t.left + t.width / 2, ty = t.top + t.height / 2 + 54;
+      const t = tg.getBoundingClientRect(), tx = t.left + t.width / 2, ty = t.top + t.height / 2 + gmLift(document.querySelector(".gm-chess"), 8, 0);
       for (let i = 1; i <= 6; i++) fire("pointermove", sx + (tx - sx) * i / 6, sy + (ty - sy) * i / 6, window);
       window.__drag = { tx, ty };
       return { ghost: !!document.querySelector(".gm-ghost"), drop: document.querySelectorAll(".gm-game .drop").length, lit: document.querySelectorAll(".gm-game .lit").length };
-    })()`);
+    } catch (e) { return { error: String(e) }; } })()`);
     if (shotName) await p.shot(shotName);
     await p.ev(`(async () => { window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: window.__drag.tx, clientY: window.__drag.ty })); await new Promise(r => setTimeout(r, 600)); })()`);
     return mid;
   };
   const cellXY = (pos) => `(() => { const r = document.querySelector('.gm-words button[data-pos="${pos}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
   // The order of the list is not fixed, so a game is opened by kind once there is more than one.
-  const open1 = async (p, game) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.until(`gm.games.some(g => ${game ? `g.game === "${game}"` : "true"})`, "the " + (game || "") + " game"); await p.ev(`gmOpen(gm.games.find(g => ${game ? `g.game === "${game}"` : "true"}))`); };
+  const open1 = async (p, game) => { await p.until(`document.querySelector("#gm-strip .gm-line")`, "the game above the messages"); await p.until(`gm.games.some(g => ${game ? `g.game === "${game}"` : "true"})`, "the " + (game || "") + " game"); await p.ev(`gmOpen(gm.games.find(g => ${game ? `g.game === "${game}"` : "true"}))`); };
 
   const challenge = async (p, name, listOpen) => {
     if (!listOpen) await p.ev(`document.querySelector(".gm-play").click()`);
-    await p.until(`document.querySelector(".gm-pick .opt")`, "the list of games");
-    await p.ev(`[...document.querySelectorAll(".gm-pick .opt")].find(o => o.querySelector("h4").textContent === ${JSON.stringify(name)}).querySelector("button").click()`);
+    await p.until(`document.querySelector(".gm-pick .gm-list > button")`, "the list of games");
+    await p.ev(`[...document.querySelectorAll(".gm-pick .gm-list > button")].find(o => o.querySelector(".tx b").textContent === ${JSON.stringify(name)}).click()`);
+    // Tilewords asks for the language in a second step; the first language is chosen.
+    if (name === "Tilewords") await p.click("Challenge");
   };
 
   // Four in a row.
   await a.ev(`document.querySelector(".gm-play").click()`);
-  await a.until(`document.querySelector(".gm-pick .opt")`, "the list of games");
+  await a.until(`document.querySelector(".gm-pick .gm-list > button")`, "the list of games");
   await a.shot("1-pick");
   await challenge(a, "Four in a row", true);
   await wait(a, "four", "offered");
@@ -164,6 +167,8 @@ try {
   // Rock, paper, scissors.
   await chat(a, B); await chat(b, A);
   await a.ev(`document.querySelector(".gm-play").click()`);
+  await a.until(`document.querySelector(".gm-pick .gm-list > button")`, "the list of games");
+  await a.ev(`[...document.querySelectorAll(".gm-pick .gm-list > button")].find(o => o.querySelector(".tx b").textContent === "Rock, paper, scissors").click()`);
   await a.click("Rock");
   await wait(b, "rps", "invited");
   await open1(b);
@@ -190,7 +195,7 @@ try {
   await chat(b, A);
   await sleep(800);
   if (await b.ev(`document.getElementById("messages").innerText.includes("[mg1:")`)) throw new Error("the game's bytes are shown in the chat");
-  if (!await b.ev(`document.getElementById("messages").innerText.includes("mit træk")`)) throw new Error("the game lines are not in Danish");
+  if (!await b.ev(`document.getElementById("messages").innerText.includes("spillede i")`)) throw new Error("the game lines are not in Danish");
   await b.shot("12-chat-danish");
   await open1(b);
   await b.shot("13-game-danish");
@@ -300,7 +305,7 @@ try {
     word = fitting(rack);
     if (word) break;
     if (attempt >= 2) throw new Error("no word from the rack " + rack + " after two swaps");
-    await a.click("Swap tiles");
+    await a.click("Swap");
     await a.ev(`[...document.querySelectorAll(".gm-rack button")].forEach(b => b.click())`);
     await a.click("Swap 7 tiles");
     await turnOf(b, "words");
@@ -348,7 +353,7 @@ try {
   await b.click("Pass"); await b.click("Pass");
   await turnOf(a, "words");
   await a.closeDialogs(); await openWords(a);
-  await a.click("Swap tiles");
+  await a.click("Swap");
   await a.ev(`document.querySelector(".gm-rack button").click()`);
   await a.click("Swap 1 tile");
   await turnOf(b, "words");

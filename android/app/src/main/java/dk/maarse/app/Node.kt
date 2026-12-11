@@ -146,8 +146,15 @@ object Node : LinkListener {
         runCatching { db.writableDatabase.delete("msg", "text = ? AND file IS NULL", arrayOf("📎 file (not kept in the history)")) }
     }
 
+    /** Device address to the person it claims to belong to (from announces). A person has no announce of its own. */
+    private val personOfDevice = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The name a device that claims to belong to this person calls itself (chats and games come from the person's address). */
+    private fun nameViaDevice(addr: String): String? =
+        personOfDevice.entries.firstOrNull { it.value == addr && nodes.value[it.key]?.name?.isNotEmpty() == true }?.let { nodes.value[it.key]?.name }
+
     fun label(addr: String): String =
-        if (addr == person.value?.person) tr("My other device") else nicknames.value[addr] ?: nodes.value[addr]?.name?.let { "~$it" } ?: shortAddr(addr)
+        if (addr == person.value?.person) tr("My other device") else nicknames.value[addr] ?: (nodes.value[addr]?.name ?: nameViaDevice(addr))?.let { "~$it" } ?: shortAddr(addr)
 
     fun convTitle(conv: String): String {
         val (k, a) = conv.split(":", limit = 2)
@@ -1265,6 +1272,7 @@ object Node : LinkListener {
             is Ev.Route -> heard(ev.dest) { it.copy(hops = ev.hops) }
             is Ev.NodeInfo -> heard(ev.addr) {
                 ev.caps?.let { Pages.noteCaps(ev.addr, it) }
+                ev.personAddr?.let { p -> personOfDevice[ev.addr] = p }
                 it.copy(hops = ev.hops, name = ev.name ?: it.name, mv = ev.mv ?: it.mv, usb = ev.usb ?: it.usb, lat = ev.lat ?: it.lat, lon = ev.lon ?: it.lon, role = ev.role ?: it.role, person = ev.person || it.person, prec = ev.prec ?: it.prec)
             }
             is Ev.Sent -> pending.remove(ev.req)?.let { setStatus(it, "sent", ev.msgId) }

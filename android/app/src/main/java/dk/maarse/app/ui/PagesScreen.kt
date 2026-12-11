@@ -187,7 +187,7 @@ private fun BrowserBar(cur: Pages.Url?, onExit: () -> Unit, @Suppress("UNUSED_PA
                 // Focus the field (keyboard up, whole address selected) when typing starts.
                 androidx.compose.runtime.LaunchedEffect(tapped) { if (tapped) runCatching { focus.requestFocus() } }
             } else Column(Modifier.weight(1f)) {
-                Text(title ?: full, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                RawText(title ?: full, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 if (cur != null) Text(Node.label(cur.addr) + if (cur.path == "index") "" else " / ${cur.path}", maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
@@ -285,7 +285,7 @@ private fun StartPage(@Suppress("UNUSED_PARAMETER") version: Int) {
             recent.forEach { (u, t) ->
                 Row(Modifier.fillMaxWidth().clickable { Pages.open(u.toString()) }.padding(vertical = 6.dp)) {
                     Column {
-                        Text(t.ifEmpty { u.path }, fontWeight = FontWeight.Medium)
+                        RawText(t.ifEmpty { u.path }, fontWeight = FontWeight.Medium)
                         Text(u.toString(), style = small, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
@@ -513,7 +513,7 @@ internal fun CodeBlock(t: String) {
         val widthPx = with(density) { (maxWidth - 20.dp).toPx() }
         val fitSp = with(density) { (widthPx / (longest * 0.75f)).toSp().value }
         val size = fitSp.coerceIn(6.5f, 13f)
-        Text(t, fontFamily = FontFamily.Monospace, fontSize = androidx.compose.ui.unit.TextUnit(size, androidx.compose.ui.unit.TextUnitType.Sp),
+        RawText(t, fontFamily = FontFamily.Monospace, fontSize = androidx.compose.ui.unit.TextUnit(size, androidx.compose.ui.unit.TextUnitType.Sp),
             lineHeight = androidx.compose.ui.unit.TextUnit(size * 1.25f, androidx.compose.ui.unit.TextUnitType.Sp),
             modifier = Modifier.horizontalScroll(rememberScrollState()).padding(10.dp), softWrap = false)
     }

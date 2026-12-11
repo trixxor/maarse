@@ -70,6 +70,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
@@ -96,6 +100,8 @@ import dk.maarse.app.Game
 import dk.maarse.app.GameBoards
 import dk.maarse.app.ChessTap
 import dk.maarse.app.GameKind
+import dk.maarse.app.GameText
+import dk.maarse.app.event
 import dk.maarse.app.Games
 import dk.maarse.app.Node
 import dk.maarse.app.tr
@@ -103,7 +109,10 @@ import org.json.JSONObject
 
 // The screens of the games; the same texts and steps as the web client's <games> section.
 
-private fun status(g: Game) = g.statusWords(Node.label(g.peer)) { text, who -> tr(text, who) }
+/** What the chat calls the other player: the name, or "Unnamed · b9aa" for a bare address. */
+private fun peerName(peer: String) = friendlyName(Node.label(peer))
+
+private fun status(g: Game) = g.statusWords(peerName(g.peer)) { text, who -> tr(text, who) }
 
 // ---- the shared look: small pieces used by the shell, the picker and the strip ----
 
@@ -152,11 +161,25 @@ private fun TurnChip(g: Game, modifier: Modifier = Modifier, small: Boolean = fa
 }
 
 private val RPS_PATHS = mapOf(
-    "r" to listOf("M5 14c0-4 2-8 7-8s7 3 7 7-2 6-7 6-7-1-7-5z", "M9 10c1-1 2-1 3 0M13 9c1-1 2-1 3 1"),
+    "r" to listOf("M4.500 15.500l2.500-7 5-3.500 5.500 3 2 6-3.500 4.500H8.500z", "M7 8.500l5 2.500 5.500-3M12 11v8.500"),
     "p" to listOf("M7 3h7l4 4v14H7z", "M14 3v4h4M10 12h5M10 16h5"),
     "s" to listOf("M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M8 16 18 4M16 16 6 4"),
 )
+
+/** The game icons, 24 x 24 line drawings with one stroke weight (a "!" in front of a path fills it). The web client draws the same. */
+private val GAME_ICON_PATHS = mapOf(
+    "chess" to listOf("M12 4a2.800 2.800 0 1 0 0 5.600a2.800 2.800 0 1 0 0-5.600z", "M9.500 11.500h5", "M10.500 11.500c0 3-1.600 4-2.500 7.500h8c-.9-3.500-2.500-4.500-2.500-7.500", "M6.500 20h11"),
+    "four" to listOf("M3.800 7a3.200 3.200 0 1 0 6.400 0a3.200 3.200 0 1 0-6.400 0", "M13.800 7a3.200 3.200 0 1 0 6.400 0a3.200 3.200 0 1 0-6.400 0", "M3.800 17a3.200 3.200 0 1 0 6.400 0a3.200 3.200 0 1 0-6.400 0", "M13.800 17a3.200 3.200 0 1 0 6.400 0a3.200 3.200 0 1 0-6.400 0",
+        "!M7 5.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800z", "!M17 15.600a1.400 1.400 0 1 0 0 2.800a1.400 1.400 0 1 0 0-2.800z"),
+    "backgammon" to listOf("M6.500 4h11a2.500 2.500 0 0 1 2.500 2.500v11a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 17.500v-11A2.500 2.500 0 0 1 6.500 4z",
+        "!M8.500 7.300a1.200 1.200 0 1 0 0 2.400a1.200 1.200 0 1 0 0-2.400z", "!M15.500 7.300a1.200 1.200 0 1 0 0 2.400a1.200 1.200 0 1 0 0-2.400z", "!M12 10.800a1.200 1.200 0 1 0 0 2.400a1.200 1.200 0 1 0 0-2.400z",
+        "!M8.500 14.300a1.200 1.200 0 1 0 0 2.400a1.200 1.200 0 1 0 0-2.400z", "!M15.500 14.300a1.200 1.200 0 1 0 0 2.400a1.200 1.200 0 1 0 0-2.400z"),
+    "rps" to RPS_PATHS.getValue("s"),
+    "words" to listOf("M6.500 4h11a2.500 2.500 0 0 1 2.500 2.500v11a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 17.500v-11A2.500 2.500 0 0 1 6.500 4z", "M8.500 17l3.500-9.500 3.500 9.500", "M9.800 14h4.400"),
+)
+private fun parseIcon(d: String) = PathParser().parsePathString(d.removePrefix("!")).toPath() to d.startsWith("!")
 private val rpsPaths: Map<String, List<Path>> by lazy { RPS_PATHS.mapValues { e -> e.value.map { PathParser().parsePathString(it).toPath() } } }
+private val gameIconPaths: Map<String, List<Pair<Path, Boolean>>> by lazy { GAME_ICON_PATHS.mapValues { e -> e.value.map(::parseIcon) } }
 
 /** The drawn hand of rock, paper or scissors (24 x 24 outline, like the PC client's). */
 @Composable
@@ -169,43 +192,33 @@ private fun RpsIcon(c: String, size: androidx.compose.ui.unit.Dp, color: Color) 
     }
 }
 
-/** A small icon for each game on a soft tile. */
+/** A line icon for each game on a soft tile. */
 @Composable
 private fun GameIcon(game: String, size: androidx.compose.ui.unit.Dp = 44.dp) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(cs.surface), contentAlignment = Alignment.Center) {
-        val ink = cs.primary
-        val inner = Modifier.size(size * 0.62f)
-        when (game) {
-            "chess" -> Canvas(inner) { scale(this.size.minDimension / 45f, Offset.Zero) { piecePathParts.getValue('p').drop(1).forEach { drawPath(it, ink) } } }
-            "four" -> Canvas(inner) {
-                val r = this.size.minDimension / 4.2f
-                listOf(0.25f to 0.25f, 0.75f to 0.25f, 0.25f to 0.75f, 0.75f to 0.75f).forEachIndexed { i, (x, y) ->
-                    drawCircle(ink, r, Offset(this.size.width * x, this.size.height * y), alpha = if (i == 1 || i == 2) 0.4f else 1f)
+    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+        val ink = cs.onPrimaryContainer
+        val paths = gameIconPaths[game] ?: gameIconPaths.getValue("words")
+        Canvas(Modifier.size(size * 0.62f)) {
+            scale(this.size.minDimension / 24f, Offset.Zero) {
+                paths.forEach { (path, fill) ->
+                    if (fill) drawPath(path, ink) else drawPath(path, ink, style = Stroke(1.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
                 }
             }
-            "backgammon" -> Canvas(inner) {
-                val w = this.size.width; val h = this.size.height
-                val p = Path().apply { moveTo(0f, h); lineTo(w * .25f, 0f); lineTo(w * .5f, h); moveTo(w * .5f, h); lineTo(w * .75f, 0f); lineTo(w, h) }
-                drawPath(p, ink, style = Stroke(w * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-            }
-            "rps" -> RpsIcon("s", size * 0.7f, ink)
-            else -> RawText("A", color = ink, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.5f).sp)
         }
     }
 }
 
-/** One player: avatar, name and score; lit when it is that player's turn. */
+/** One player: the app's own avatar, the name and the score; lit when it is that player's turn. */
 @Composable
-private fun PlayerSide(name: String, key: String, score: Int?, on: Boolean, me: Boolean, modifier: Modifier) {
+private fun PlayerSide(name: String, avatarTitle: String, key: String, score: Int?, on: Boolean, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     val border by androidx.compose.animation.animateColorAsState(if (on) cs.primary else Color.Transparent, label = "side")
     Row(
         modifier.clip(RoundedCornerShape(99.dp)).background(if (on) cs.primaryContainer else cs.surfaceContainer).border(2.dp, border, RoundedCornerShape(99.dp)).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (me) Box(Modifier.size(32.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) { RawText(initials(name), color = cs.onPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-        else Avatar(name, key, 32.dp)
+        Avatar(avatarTitle, key, 32.dp)
         // Both sides read the same way: avatar, name (cut with an ellipsis when long), score.
         RawText(name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (score != null) RawText("$score", fontWeight = FontWeight.Bold, fontSize = 22.sp, maxLines = 1, modifier = Modifier.padding(start = 2.dp, end = 8.dp))
@@ -221,46 +234,80 @@ private fun scores(g: Game): Pair<Int, Int>? = when (g.game) {
 /** Both players with the score, and whose turn it is as a chip. */
 @Composable
 private fun Versus(g: Game, can: Boolean) {
-    val who = Node.label(g.peer)
+    val who = peerName(g.peer)
+    val me by Node.me.collectAsState()
     val sc = scores(g)
     val waiting = !g.finished && !can && (g.status == "waiting" || g.status == "offered")
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PlayerSide(tr("You"), "me", sc?.first, can && !g.finished, true, Modifier.weight(1f))
+            PlayerSide(tr("You"), me?.name?.takeIf { it.isNotBlank() } ?: "?", me?.addr ?: "me", sc?.first, can && !g.finished, Modifier.weight(1f))
             RawText("vs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PlayerSide(who, g.peer, sc?.second, waiting, false, Modifier.weight(1f))
+            PlayerSide(who, avatarTitle(who), g.peer, sc?.second, waiting, Modifier.weight(1f))
         }
         TurnChip(g)
     }
 }
 
-/** The games with this contact, above the messages: running ones first. */
+/** Running games where it is the person's turn come first, finished ones last. */
+private fun orderedGames(all: List<Game>, peer: String) = all.filter { it.peer == peer }.sortedWith(compareByDescending<Game> { it.mine && !it.finished }.thenBy { it.finished })
+
+/** What a game's name says in the one-line strip: "Four in a row · your turn". */
+private fun stripEntry(g: Game): String = tr(g.name) + if (g.mine && !g.finished) " · " + tr(if (g.status == "invited") "invited" else "your turn") else ""
+
+/**
+ * The games with this contact: one compact line above the messages that opens the list of games.
+ * [failed]: the last game message could not be sent; the line says so in red.
+ */
 @Composable
-fun GameStrip(peer: String, onOpen: (String) -> Unit) {
+fun GameStrip(peer: String, failed: Boolean = false, onOpen: (String) -> Unit) {
     val all by Games.games.collectAsState()
-    val games = all.filter { it.peer == peer }.sortedBy { it.finished }
+    val games = orderedGames(all, peer)
     if (games.isEmpty()) return
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    var list by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val urgent = games.any { it.mine && !it.finished }
+    val shown = games.take(2).joinToString(", ") { stripEntry(it) } + if (games.size > 2) ", +" + (games.size - 2) else ""
+    Row(
+        Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (urgent) cs.primaryContainer else cs.surfaceContainer).clickable { list = true }.padding(start = 8.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        games.forEach { g ->
-            val mine = g.mine && !g.finished
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { onOpen(g.id) }.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GameIcon(g.game, 40.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(g.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                    TurnChip(g, small = true)
-                }
-                TextButton(onClick = { onOpen(g.id) }, Modifier.heightIn(min = 48.dp)) { Text("Open", fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal) }
-                if (g.finished) IconButton(onClick = { Games.call("remove", g.peer, id = g.id) }) { Icon(Icons.Default.Close, "Remove from the list") }
+        GameIcon(games.first().game, 32.dp)
+        RawText(tr("Games") + ": " + shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (urgent) cs.onPrimaryContainer else cs.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (failed) Icon(Icons.Default.Warning, tr("The last move could not be sent"), tint = cs.error, modifier = Modifier.size(20.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.outline)
+    }
+    if (list) EditSheet(tr("Games with {0}", peerName(peer)), { list = false }) {
+        if (failed) Text("The last move could not be sent. Open the game and use Send again.", color = cs.error, style = MaterialTheme.typography.bodyMedium)
+        Group {
+            games.forEachIndexed { i, g ->
+                GroupRow(g.name, status(g), last = i == games.lastIndex, leading = { GameIcon(g.game, 40.dp) }) { list = false; onOpen(g.id) }
             }
         }
+        if (games.any { it.finished }) TextButton(onClick = { games.filter { it.finished }.forEach { Games.call("remove", it.peer, id = it.id) }; list = false }, Modifier.heightIn(min = 48.dp)) { Text("Remove finished games") }
+    }
+}
+
+/** A game move in the conversation: one small centred line ("You played in Tilewords"); red when it could not be sent. */
+@Composable
+fun GameEventLine(text: String, mine: Boolean, status: String, peer: String, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val who = peerName(peer)
+    val ev = GameText.event(text)
+    val line = if (ev == null) GameText.display(text) else {
+        val game = tr(ev.game)
+        when (ev.kind) {
+            "challenge" -> if (mine) tr("You asked {0} to play {1}", who, game) else tr("{0} asks you to play {1}", who, game)
+            "play" -> if (mine) tr("You played in {0}", game) else tr("{0} played in {1}", who, game)
+            "decline" -> if (mine) tr("You said no to {0}", game) else tr("{0} said no to {1}", who, game)
+            else -> if (mine) tr("You gave up in {0}", game) else tr("{0} gave up in {1}", who, game)
+        }
+    }
+    val failed = mine && (status.startsWith("error") || status.startsWith("cancelled"))
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        RawText(line + if (failed) " · " + tr("not sent") else "", style = MaterialTheme.typography.labelMedium, color = if (failed) cs.error else cs.onSurfaceVariant,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(cs.surfaceContainer).clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }
 
@@ -284,51 +331,61 @@ private fun RpsChoices(onPick: (String) -> Unit) {
     }
 }
 
-/** Choose a game for this contact; [only] shows one of them (play again). */
+/**
+ * The languages a person can pick for Tilewords. The tiny test list is only there for tests: it is shown
+ * when no real word list is installed (so the game can still be tried), never next to real ones.
+ */
+internal fun pickableLanguages(choices: List<Pair<String, String>>): List<Pair<String, String>> =
+    choices.filter { it.first != "test" }.ifEmpty { choices }
+
+/** Choose a game for this contact in a sheet: one row per game; RPS and Tilewords open a small second step. [only] shows one of them (play again). */
 @Composable
 fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted: (String) -> Unit) {
     val catalog by Games.catalog.collectAsState()
     var error by remember { mutableStateOf(if (catalog.isEmpty()) Games.call("list") else null) }
+    var step by remember { mutableStateOf<GameKind?>(null) }
+    var language by remember { mutableStateOf(0) }
+    var licence by remember { mutableStateOf(false) }
     val start = { kind: GameKind, choice: String ->
         error = Games.call("challenge", peer, game = kind.game, choice = choice)
         if (error == null) Games.games.value.firstOrNull { it.peer == peer && it.game == kind.game }?.let { onStarted(it.id) } ?: onDone()
     }
-    AlertDialog(
-        onDismissRequest = onDone,
-        shape = RoundedCornerShape(24.dp),
-        title = { Text(tr("Play with {0}", Node.label(peer))) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                catalog.filter { only == null || it.game == only }.forEach { kind ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            GameIcon(kind.game)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(kind.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                                Text(kind.rules, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        if (kind.choices != null) {
-                            Text(
-                                if (kind.choices.isEmpty()) "No word list is installed yet. Put a list for a language in the words folder of the app's files (for example da.txt, one word per line)."
-                                else "Choose the language of the words.",
-                            )
-                            kind.choices.forEach { (key, name) -> Button(onClick = { start(kind, key) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { RawText(name) } }
-                            Text("Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else if (kind.firstChoice) {
-                            Text("Choose your first one. It stays hidden until they have chosen.", style = MaterialTheme.typography.bodySmall)
-                            RpsChoices { start(kind, it) }
-                        } else Button(onClick = { start(kind, "") }, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) { Text("Challenge") }
+    EditSheet(tr("Play with {0}", peerName(peer)), onDone) {
+        val kind = step
+        if (kind == null) {
+            val kinds = catalog.filter { only == null || it.game == only }
+            Group {
+                kinds.forEachIndexed { i, k ->
+                    GroupRow(k.name, k.rules, last = i == kinds.lastIndex, leading = { GameIcon(k.game, 44.dp) }) {
+                        if (k.firstChoice || k.choices != null) step = k else start(k, "")
                     }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } },
-    )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { step = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                GameIcon(kind.game, 36.dp)
+                Text(kind.name, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            if (kind.choices != null) {
+                val langs = pickableLanguages(kind.choices)
+                if (langs.isEmpty()) Text("No word list is installed yet. Put a list for a language in the words folder of the app's files (for example da.txt, one word per line).")
+                else {
+                    Text("Choose the language of the words.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SegmentedTabs(langs.map { it.second }, language.coerceIn(0, langs.size - 1), { language = it }, Modifier.padding(horizontal = 0.dp))
+                    Button(onClick = { start(kind, langs[language.coerceIn(0, langs.size - 1)].first) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Challenge") }
+                }
+                TextButton(onClick = { licence = true }, Modifier.heightIn(min = 48.dp)) { Text("Word lists: Stavekontrolden and SCOWL", style = MaterialTheme.typography.labelMedium) }
+            } else if (kind.firstChoice) {
+                Text("Choose your first one. It stays hidden until they have chosen.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                RpsChoices { start(kind, it) }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+    if (licence) EditSheet(tr("Word lists"), { licence = false }) {
+        Text("Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code.", style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** The fall of a disc: gravity, then two small bounces. */
@@ -366,7 +423,7 @@ private fun Disc(kind: Char, modifier: Modifier, ring: Boolean = false, win: Boo
 @Composable
 private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val who = Node.label(g.peer)
+    val who = peerName(g.peer)
     val cells = board.getString("cells")
     val open = board.getJSONArray("open").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }
     val line = board.optJSONArray("line")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
@@ -414,7 +471,7 @@ private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -
 
 @Composable
 private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit) {
-    val who = Node.label(g.peer)
+    val who = peerName(g.peer)
     val cs = MaterialTheme.colorScheme
     val rounds = board.getJSONArray("rounds")
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -464,11 +521,11 @@ private class GameTokens(
 
 @Composable
 private fun gameTokens() = if (isSystemInDarkTheme()) GameTokens(
-    Color(0xFF5CC0A0), Color(0xFF08130F), Color(0xFF2F6B58), Color(0xFFDFF3EA), Color(0xFF5AA9D6), Color(0xFF06141C), Color(0xFF21465A), Color(0xFFB6DCF2),
+    Color(0xFF5CC0A0), Color(0xFF08130F), Color(0xFF2F6B58), Color(0xFFDFF3EA), Color(0xFF7D9389), Color(0xFF0A100E), Color(0xFF3A4D45), Color(0xFFD3E0DA),
     // The chess board stays light in the dark theme too: black pieces vanish on dark squares.
     Color(0xFFDBE5E0), Color(0xFF8FAE9F), Color(0xFF4B5C54), Color(0xFF0F1513),
 ) else GameTokens(
-    Color(0xFF1F6F5C), Color.White, Color(0xFFA4D0C1), Color(0xFF0D3B2F), Color(0xFF2B7BA3), Color.White, Color(0xFFCDE3EF), Color(0xFF1A5778),
+    Color(0xFF1F6F5C), Color.White, Color(0xFFA4D0C1), Color(0xFF0D3B2F), Color(0xFF8FA198), Color(0xFF0F1513), Color(0xFFD3DDD8), Color(0xFF3A4A43),
     Color(0xFFE6EEE9), Color(0xFF9DBCAE), Color(0xFF4B5C54), Color(0xFF0F1513),
 )
 
@@ -649,7 +706,7 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
     if (ui.parts.isEmpty() && can) {
         Text(if (sel == null) "Drag a piece, or tap it to see where it can go." else "Tap a marked square.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     } else if (ui.parts.isEmpty() && board.optBoolean("offered")) Text("You offered a draw.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-    if (ui.parts.isEmpty() && can && board.optBoolean("offer")) Text(tr("{0} offers a draw. Accept it, or just move.", Node.label(g.peer)), Modifier.padding(horizontal = 10.dp))
+    if (ui.parts.isEmpty() && can && board.optBoolean("offer")) Text(tr("{0} offers a draw. Accept it, or just move.", peerName(g.peer)), Modifier.padding(horizontal = 10.dp))
     Spacer(Modifier.weight(1f))
     if (ui.parts.isNotEmpty()) ActionRow {
         Action("Undo", Modifier.weight(1f)) { ui.preview(g, emptyList(), error) }
@@ -826,13 +883,13 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
     val bearing = sel != null && GameBoards.stepTo(steps, sel, 0) != null
     val offLit = d.dragging && 0 in d.targets
     RawText(
-        tr("Taken off: you {0}, {1} {2}", off[0], Node.label(g.peer), off[1]), Modifier.onGloballyPositioned { offRect = it.boundsInRoot() }
+        tr("Taken off: you {0}, {1} {2}", off[0], peerName(g.peer), off[1]), Modifier.onGloballyPositioned { offRect = it.boundsInRoot() }
             .clip(RoundedCornerShape(10.dp)).then(if (offLit) Modifier.background(cs.primary.copy(alpha = if (d.hover == 0) 0.4f else 0.2f)).border(2.dp, cs.primary, RoundedCornerShape(10.dp)) else Modifier).padding(horizontal = 10.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall,
     )
     if (lastObj != null && ui.parts.isEmpty()) {
         val dd = lastObj.getJSONArray("dice")
-        GameBoards.lastTurn(lastObj.getBoolean("mine"), lastObj.getJSONArray("moved").length(), dd.getInt(0), dd.getInt(1), Node.label(g.peer)) { t, a -> tr(t, *a) }
+        GameBoards.lastTurn(lastObj.getBoolean("mine"), lastObj.getJSONArray("moved").length(), dd.getInt(0), dd.getInt(1), peerName(g.peer)) { t, a -> tr(t, *a) }
             ?.let { RawText(it, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
     }
     if (b.optBoolean("gammon")) Text("A gammon: the loser had not taken any checker off.")
@@ -916,14 +973,13 @@ private fun ActionRow(content: @Composable androidx.compose.foundation.layout.Ro
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
 }
 
-/** A bottom bar button with a large touch target (at least 52 dp high). */
+/** A bottom bar button in the app's own look: the primary one filled, the others outlined; 52 dp high. */
 @Composable
 private fun Action(label: String, modifier: Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
+    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
     val m = modifier.heightIn(min = 52.dp)
-    val shape = RoundedCornerShape(14.dp)
-    if (primary) Button(onClick, m, enabled = enabled, contentPadding = pad, shape = shape) { Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
-    else OutlinedButton(onClick, m, enabled = enabled, contentPadding = pad, shape = shape) { Text(label, maxLines = 1, fontSize = 13.sp) }
+    if (primary) Button(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
+    else OutlinedButton(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontSize = 14.sp) }
 }
 
 // The word tile game: what is picked but not yet sent (the shared rules answer "preview"), and a tile being dragged.
@@ -974,7 +1030,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     val tk = gameTokens()
     val still = rememberReducedMotion()
     val b = ui.pre ?: board
-    val who = Node.label(g.peer)
+    val who = peerName(g.peer)
     val mine = g.yourTurn && !board.optBoolean("ending") && !board.optBoolean("accept")
     val size = board.getInt("size")
     val cells = b.getJSONArray("cells").let { a -> (0 until a.length()).map { a.getString(it) } }
@@ -1046,7 +1102,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                 val label = GameBoards.wordsPremium(prem)
                 val blank = GameBoards.wordsIsBlank(v)
                 val isNew = pos in placed
-                // Word premiums are the strong greens, letter premiums two clearly different blues (the web client uses the same values).
+                // Word premiums are greens, letter premiums two neutral grey-greens (the web client uses the same values).
                 val bg = when {
                     v.isNotEmpty() -> tileBg
                     label == "2L" -> tk.l2
@@ -1116,7 +1172,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     if (board.optBoolean("waiting_tiles")) Text("Your tiles come after the first move.", style = MaterialTheme.typography.bodySmall)
     if (board.optBoolean("ending") && !g.finished) Text("The game is over. The tiles are being counted.")
     if (g.finished && board.has("left")) board.getJSONArray("left").let { RawText(tr("Tiles left over: you {0} points, {1} {2} points.", it.getInt(0), who, it.getInt(1))) }
-    if (board.optBoolean("accept")) Button(onClick = { move("accept") }, Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Accept") }
+    if (board.optBoolean("accept")) Button(onClick = { move("accept") }, Modifier.heightIn(min = 52.dp)) { Text("Accept") }
     if (mine) {
         var confirmPass by remember { mutableStateOf(false) }
         val swapping = ui.swapping
@@ -1132,7 +1188,6 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
             }
             RawText(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = if (ui.parts.isNotEmpty() && ok) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (ui.parts.isNotEmpty() && !ok) cs.error else if (ui.parts.isNotEmpty()) cs.onSurface else cs.onSurfaceVariant)
-            if (!swapping && shown.size > 1) OutlinedButton(onClick = { setOrder(shown.shuffled()) }, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("Shuffle", fontSize = 13.sp) }
         }
         if (blankPicked) {
             val letters = values.keys().asSequence().toList()
@@ -1202,12 +1257,16 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
             Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
             Action(tr(GameBoards.plural(ui.swap.size, "Swap 1 tile", "Swap {0} tiles"), ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(shown, ui.swap)) }
         } else ActionRow {
-            val has = ui.parts.isNotEmpty()
-            Action("Send move", Modifier.weight(2.2f), primary = true, enabled = has && ok) { move(GameBoards.join(ui.parts)) }
-            Action("Undo", Modifier.weight(1f), enabled = has) { ui.preview(g, ui.parts.dropLast(1), error) }
-            Action("Clear", Modifier.weight(1f), enabled = has) { ui.preview(g, emptyList(), error) }
-            Action("Swap", Modifier.weight(1f), enabled = !has && board.optBoolean("can_swap")) { ui.swapping = true; ui.sel = null }
-            Action("Pass", Modifier.weight(1f), enabled = !has) { confirmPass = true }
+            // Only what makes sense now: nothing placed -> Swap, Pass, Shuffle; tiles placed -> Undo, Clear and the one primary Send move.
+            if (ui.parts.isEmpty()) {
+                Action("Swap", Modifier.weight(1f), enabled = board.optBoolean("can_swap")) { ui.swapping = true; ui.sel = null }
+                Action("Pass", Modifier.weight(1f)) { confirmPass = true }
+                Action("Shuffle", Modifier.weight(1f), enabled = shown.size > 1) { setOrder(shown.shuffled()) }
+            } else {
+                Action("Undo", Modifier.weight(1f)) { ui.preview(g, ui.parts.dropLast(1), error) }
+                Action("Clear", Modifier.weight(1f)) { ui.preview(g, emptyList(), error) }
+                Action("Send move", Modifier.weight(1.6f), primary = true, enabled = ok) { move(GameBoards.join(ui.parts)) }
+            }
         }
         if (confirmPass) AlertDialog(
             onDismissRequest = { confirmPass = false },
@@ -1265,25 +1324,21 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
     Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = cs.background) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth().padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDone) { Icon(Icons.Default.Close, "Close") }
-                    Column(Modifier.weight(1f)) {
-                        Text(g.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        RawText(tr("with {0}", Node.label(g.peer)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
-                    }
-                    IconButton(onClick = { info = !info }) { Icon(Icons.Default.Info, "How to play") }
+                // The same bar as every other sub-page: back arrow and the title (the versus card names the opponent).
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    Text(g.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "How to play") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (!g.finished && g.status != "invited" && g.status != "offered") DropdownMenuItem(text = { Text("Give up", color = cs.error) }, onClick = { menu = false; sure = true })
                             if (g.status == "offered") DropdownMenuItem(text = { Text("Take it back") }, onClick = { menu = false; act("resign", "") })
                             if (g.sendAgain && g.status != "elsewhere") DropdownMenuItem(text = { Text("Send again") }, onClick = { menu = false; act("again", "") })
-                            DropdownMenuItem(text = { Text("How to play") }, onClick = { menu = false; info = true })
+                            if (!g.finished && g.status != "invited" && g.status != "offered") DropdownMenuItem(text = { Text("Give up", color = cs.error) }, onClick = { menu = false; sure = true })
                         }
                     }
                 }
                 Versus(g, can)
-                if (info) Text(g.rules, Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.primaryContainer).padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer)
                 val scroll = g.game == "four" || g.game == "rps"
                 // Four in a row sits in the middle of the height that is left (and scrolls when the screen is small).
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -1307,15 +1362,18 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
                     g.warning?.let { Text(it, color = cs.error) }
                     error?.let { Text(it, color = cs.error) }
                     if (g.status == "invited") Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        OutlinedButton(onClick = { act("decline", "") }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("No thanks") }
+                        OutlinedButton(onClick = { act("decline", "") }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("No thanks") }
                     }
                     if (g.finished) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { onAgain(g.game) }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Play again") }
-                        OutlinedButton(onClick = { act("remove", ""); onDone() }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Remove from the list") }
+                        Button(onClick = { onAgain(g.game) }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Play again") }
+                        OutlinedButton(onClick = { act("remove", ""); onDone() }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Remove from the list") }
                     }
                 }
             }
         }
+    }
+    if (info) EditSheet(tr("How to play"), { info = false }) {
+        Text(g.rules, style = MaterialTheme.typography.bodyLarge)
     }
     if (sure) AlertDialog(
         onDismissRequest = { sure = false },

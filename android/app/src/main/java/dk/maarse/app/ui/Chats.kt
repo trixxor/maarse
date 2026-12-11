@@ -446,7 +446,8 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
         }
         if (isDm && !ownAccount) {
             val peer = conv.substringAfter(":")
-            GameStrip(peer) { openGame = it }
+            val moveFailed = msgs.lastOrNull { it.mine && dk.maarse.app.GameText.isGame(it.text) }?.status?.let { it.startsWith("error") || it.startsWith("cancelled") } == true
+            GameStrip(peer, moveFailed) { openGame = it }
             if (pickGame) GamePicker(peer, pickOnly, onDone = { pickGame = false }) { pickGame = false; openGame = it }
             openGame?.let { id -> GameDialog(peer, id, onDone = { openGame = null }) { kind -> openGame = null; pickOnly = kind; pickGame = true } }
         }
@@ -467,6 +468,18 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 10.dp, vertical = 4.dp))
                         }
                     }
+                }
+                if (isDm && dk.maarse.app.GameText.isGame(m.text)) {
+                    // A game move is one small line in the conversation, not a bubble; the games themselves sit in the strip above.
+                    item(key = m.id) {
+                        GameEventLine(m.text, m.mine, m.status, conv.substringAfter(":")) {
+                            val peer = conv.substringAfter(":")
+                            val line = dk.maarse.app.GameText.shown(m.text)
+                            val g = dk.maarse.app.Games.games.value.filter { it.peer == peer && line.contains(it.name) }
+                            openGame = (g.firstOrNull { !it.finished } ?: g.firstOrNull())?.id
+                        }
+                    }
+                    return@forEach
                 }
                 item(key = m.id) {
                     Bubble(m, isDm, shown == m.id, m.id == lastOwn, area = scopes[m.id].orEmpty(), onSender = onContact,

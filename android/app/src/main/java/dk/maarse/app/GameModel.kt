@@ -17,6 +17,23 @@ object GameText {
     fun display(text: String): String = if (isGame(text)) tr(shown(text)) else text
 }
 
+/** What a game message says as an event, for the one small line the chat shows instead of a bubble. */
+data class GameEvent(val kind: String, val game: String)
+
+private val EVENT_LINES = listOf(
+    "challenge" to Regex("^Shall we play (.+)\\?$"),
+    "play" to Regex("^(.+): my move$"),
+    "decline" to Regex("^(.+): no thanks$"),
+    "resign" to Regex("^(.+): I give up$"),
+)
+
+/** The event of a game message (challenge, play, decline, resign) and the game's name, or null when the line is not one of ours. */
+fun GameText.event(text: String): GameEvent? {
+    val line = shown(text)
+    for ((kind, re) in EVENT_LINES) re.find(line)?.let { return GameEvent(kind, it.groupValues[1]) }
+    return null
+}
+
 /** One game as the shared rules describe it (`maarse_hostrules::games`). */
 data class Game(
     val peer: String,

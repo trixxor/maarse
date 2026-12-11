@@ -23,6 +23,15 @@ class GameModelTest {
     }
 
     @Test
+    fun gameMessagesAreEvents() {
+        assertEquals(GameEvent("play", "Tilewords"), GameText.event("Tilewords: my move [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("challenge", "Four in a row"), GameText.event("Shall we play Four in a row? (Needs Games in Må:rse.) [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("decline", "Chess"), GameText.event("Chess: no thanks [mg1:AAEBAgME]"))
+        assertEquals(GameEvent("resign", "Chess"), GameText.event("Chess: I give up [mg1:AAEBAgME]"))
+        assertEquals(null, GameText.event("hello"))
+    }
+
+    @Test
     fun theCarReadsTheLineOnly() {
         val m = Msg(1, "dm:aa", false, "aa", "Rock, paper, scissors: my move [mg1:AQIBAgMEAQBhYmNkZWYB]", 5, "", 0, 0)
         val lines = CarInbox.conversation("dm:aa", "Bo", listOf(m), 1) { it }!!.lines

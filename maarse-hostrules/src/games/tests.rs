@@ -201,6 +201,44 @@ fn another_sender_cannot_touch_a_game() {
     assert_ne!(a.status(), "offered");
 }
 
+const A_DEVICE: &str = "dddddddddddddddddddddddddddddddd";
+
+#[test]
+fn a_game_offered_to_a_linked_device_is_answered_from_the_account() {
+    // A offers to B's device; B (master device of an account) answers from the account address.
+    let (mut a, mut b) = (Side::new(A, 3), Side::new(B, 91));
+    let c = a.challenge(A_DEVICE, "four", "");
+    b.receive(A, &c);
+    let m = b.act("move", A, "3").one();
+    // Without the link the answer from B is ignored.
+    let before = a.store.clone();
+    a.receive(B, &m);
+    assert_eq!(a.store, before);
+    assert_eq!(a.status(), "offered");
+    // With it, the game moves to B's address and goes on.
+    a.ask(json!({ "op": "receive", "peer": B, "text": m, "same": [A_DEVICE] }));
+    assert_eq!(a.game()["peer"], B);
+    assert_ne!(a.status(), "offered");
+    // A stranger that is not linked cannot take the game over.
+    let (mut a2, mut b2) = (Side::new(A, 3), Side::new(B, 91));
+    let c = a2.challenge(A_DEVICE, "four", "");
+    b2.receive(A, &c);
+    let m = b2.act("move", A, "3").one();
+    a2.ask(json!({ "op": "receive", "peer": C, "text": m, "same": [B] }));
+    assert_eq!(a2.status(), "offered");
+}
+
+#[test]
+fn a_game_offered_to_the_account_is_answered_from_a_linked_device() {
+    let (mut a, mut b) = (Side::new(A, 3), Side::new(B, 91));
+    let c = a.challenge(B, "four", "");
+    b.receive(A, &c);
+    let m = b.act("move", A, "3").one();
+    a.ask(json!({ "op": "receive", "peer": A_DEVICE, "text": m, "same": [B] }));
+    assert_eq!(a.game()["peer"], A_DEVICE);
+    assert_ne!(a.status(), "offered");
+}
+
 #[test]
 fn illegal_moves_do_not_count() {
     let (mut a, mut b) = pair("four", "");

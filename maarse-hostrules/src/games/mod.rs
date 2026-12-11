@@ -221,6 +221,11 @@ struct Request {
     /// For "receive": when the message came (Unix s, 0 = now).
     #[serde(default)]
     ts: u64,
+    /// For "receive": other addresses of the same person as `peer` (the node
+    /// knows the signed device links). A game offered to one of them is moved
+    /// to `peer`, the address its answers come from.
+    #[serde(default)]
+    same: Vec<String>,
     now: u64,
 }
 
@@ -414,6 +419,20 @@ impl Game {
 impl Run<'_> {
     fn find(&self, peer: &str, id: u32) -> Option<usize> {
         self.store.games.iter().position(|g| g.id == id && g.peer == peer)
+    }
+
+    /// A device and its account are one person: a game offered to a linked
+    /// device is answered from the account (or the other way round). Moves the
+    /// game to `peer` when it was made with another address of the same person.
+    fn rehome(&mut self, peer: &str, id: u32, same: &[String]) {
+        if self.find(peer, id).is_some() {
+            return;
+        }
+        let same: Vec<String> = same.iter().map(|s| s.to_ascii_lowercase()).collect();
+        if let Some(g) = self.store.games.iter_mut().find(|g| g.id == id && g.peer != peer && same.contains(&g.peer)) {
+            g.peer = peer.into();
+            self.changed = true;
+        }
     }
 
     fn add(&mut self, g: Game) -> usize {
@@ -657,6 +676,7 @@ impl Run<'_> {
             "challenge" => return self.challenge(&peer, &r.game, &r.choice),
             "receive" => {
                 if let Some(w) = parse_text(&r.text) {
+                    self.rehome(&peer, w.id, &r.same);
                     if r.outgoing {
                         self.receive_own(&peer, w);
                     } else {

@@ -121,3 +121,6 @@ Findings:
 - Phone backgammon points have no content description for rings (yellow) or targets (green); only a screenshot shows which points can be tapped.
 - No app crashes in `adb logcat` (no FATAL EXCEPTION).
 - Screenshots: scratchpad `real-*.png` (four-invited, four-won, chess-black, chess-draw-offer, backgammon-invited, backgammon-turn, backgammon-myturn, words-invited, words-myturn, words-preview, words-swap).
+
+### Real-phone fixes (2026-12-11)
+- Item 1 done: games now follow a person across linked devices. `Request.same` (hostrules games) lists other addresses of the sender's person; a game made with one of them moves to the sender's address on "receive". maarse-host `games::call` fills `same` from a registry that the node fills in `person_peer` (device to person). Same Rust on PC, server and Android (JNI). Unit tests both directions + a stranger cannot take over. Limit: the link is learned when the node has seen a message from the device (cert checked); with no link known the game stays "offered" (no hint added).

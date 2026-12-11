@@ -8,9 +8,58 @@ use rand_core::{OsRng, RngCore};
 use std::path::Path;
 use std::sync::Mutex;
 
+/// Linked devices seen by the node: (device, person), lower-case hex. A person's
+/// messages and game moves come from the person's address, even when a game was
+/// offered to one of the devices.
+static LINKS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// The node tells that `device` is a linked device of `person`.
+pub fn note_link(device: &str, person: &str) {
+    let mut l = LINKS.lock().unwrap_or_else(|e| e.into_inner());
+    if device != person && !l.iter().any(|(d, p)| d == device && p == person) {
+        if l.len() >= 512 {
+            l.remove(0);
+        }
+        l.push((device.to_string(), person.to_string()));
+    }
+}
+
+/// The other addresses of the person `peer` belongs to (as device or as person).
+fn same_person(peer: &str) -> Vec<String> {
+    let peer = peer.to_ascii_lowercase();
+    let l = LINKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    for (d, p) in l.iter() {
+        for (x, y) in [(d, p), (p, d)] {
+            if *x == peer && !out.contains(y) {
+                out.push(y.clone());
+            }
+        }
+    }
+    // Devices of the same person (siblings), through the person.
+    let persons: Vec<String> = out.iter().chain(std::iter::once(&peer)).cloned().collect();
+    for (d, p) in l.iter() {
+        if persons.contains(p) && *d != peer && !out.contains(d) {
+            out.push(d.clone());
+        }
+    }
+    out
+}
+
 /// One request against saved games: (what to save if they changed, answer).
 pub fn call(store: &str, request: &str) -> (Option<String>, String) {
-    let h = games::handle(store, request, &mut |b| OsRng.fill_bytes(b));
+    let mut request = request.to_string();
+    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&request)
+        && v["op"] == "receive"
+        && let Some(peer) = v["peer"].as_str()
+    {
+        let same = same_person(peer);
+        if !same.is_empty() {
+            v["same"] = same.into();
+            request = v.to_string();
+        }
+    }
+    let h = games::handle(store, &request, &mut |b| OsRng.fill_bytes(b));
     (h.store, h.response)
 }
 
@@ -174,6 +223,15 @@ mod tests {
         load_word_lists(&dir);
         assert_eq!(games::word_list_fingerprint("en").unwrap(), shipped);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_linked_device_is_the_same_person() {
+        let (dev, acct) = ("d".repeat(32), "e".repeat(32));
+        assert!(same_person(&acct).is_empty());
+        note_link(&dev, &acct);
+        assert_eq!(same_person(&acct), vec![dev.clone()]);
+        assert_eq!(same_person(&dev), vec![acct]);
     }
 
     #[test]

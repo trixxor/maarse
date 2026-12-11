@@ -124,3 +124,5 @@ Findings:
 
 ### Real-phone fixes (2026-12-11)
 - Item 1 done: games now follow a person across linked devices. `Request.same` (hostrules games) lists other addresses of the sender's person; a game made with one of them moves to the sender's address on "receive". maarse-host `games::call` fills `same` from a registry that the node fills in `person_peer` (device to person). Same Rust on PC, server and Android (JNI). Unit tests both directions + a stranger cannot take over. Limit: the link is learned when the node has seen a message from the device (cert checked); with no link known the game stays "offered" (no hint added).
+- Item 2 done: announce field 0x08 carries the person address; web `announcedName` and Android `Node.label` fall back to the name of a device that claims that person ("~hjujuu" instead of "Unnamed - 886d"). Claim is unverified, so it keeps the "~" mark.
+- Items 3-5 (accessibility, full-screen Four/RPS, Tilewords gap) skipped by order: a separate games graphics overhaul covers them.

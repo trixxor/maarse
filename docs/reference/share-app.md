@@ -31,6 +31,6 @@ Rules:
 - One log line per download: file name, size and the address it was sent to; one line when sharing is switched on and off.
 - App file lookup, in order: `maarse.apk` next to the host program; the newest `*.apk` in `<data>/android/`.
 - Fingerprint: the SHA-256 of the first certificate in the APK Signing Block (scheme v2 or v3), read from the file without unpacking it. If the file has no readable signing block the SHA-256 of the whole file is shown and labelled as such.
-- Addresses in the link: the address the PC uses to reach its network, plus the private IPv4 addresses listed by `ipconfig` (Windows) or `hostname -I` (Linux).
+- Addresses in the link: only addresses a phone can reach. Read from `ipconfig` (Windows) or `ip -o -4 addr` plus `ip -4 route show default` (Linux). An adapter counts when it has a default gateway, or when it is the Windows mobile hotspot (192.168.137.x, which has no gateway). Virtual adapters (VirtualBox host-only, Hyper-V vEthernet, WSL, Docker, VMware, libvirt, VPN, TAP/TUN, WireGuard, ZeroTier, Tailscale, loopback) and link-local addresses are left out. If nothing is found the address the system routes outward from is used. Test: `windows_lists_only_reachable_addresses`, `linux_lists_only_reachable_addresses`.
 
 Tests: `cargo test -p maarse-host shareapp`, `android/app/src/test/java/dk/maarse/app/ShareAppTest.kt`.

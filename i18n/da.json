@@ -2555,7 +2555,7 @@
     "This computer has no address on a local network. Join a Wi-Fi network or switch on the hotspot, then start again.": "Denne computer har ingen adresse på et lokalt netværk. Opret forbindelse til et Wi-Fi eller tænd hotspot, og start igen.",
     "On the other phone: scan this code with the camera, or type the link into the browser. Both must be on the same Wi-Fi, or the phone must be on this computer's hotspot.": "På den anden telefon: scan koden med kameraet, eller skriv linket i browseren. Begge skal være på samme Wi-Fi, eller telefonen skal være på computerens hotspot.",
     "If the phone cannot open the link, Windows may be blocking it: allow Må:rse on private networks when Windows asks.": "Kan telefonen ikke åbne linket, blokerer Windows måske: tillad Må:rse på private netværk, når Windows spørger.",
-    "{0}, {1}. The download takes about a minute on Wi-Fi.": "{0}, {1}. Overførslen tager cirka et minut over Wi-Fi.",
+    "{0}, {1}. The download takes a short while on Wi-Fi.": "{0}, {1}. Overførslen tager et lille stykke tid over Wi-Fi.",
     "This is the app's signing code. The other phone shows the same code under Me > Share Må:rse when it has installed the app. If the codes differ, do not use the app.": "Det er appens underskriftskode. Den anden telefon viser den samme kode under Mig > Del Må:rse, når den har installeret appen. Er koderne forskellige, skal du ikke bruge appen.",
     "This is the code of the file (the signing code could not be read). Compare it with the code on the website or the person who gave you the file.": "Det er filens kode (underskriftskoden kunne ikke læses). Sammenlign den med koden på hjemmesiden eller hos den, der gav dig filen.",
     "Open the link. The file downloads.": "Åbn linket. Filen hentes.",

@@ -11,6 +11,11 @@ plugins {
 // does not give, so this build is not for release.
 val carNavigation = System.getenv("MAARSE_CAR_NAVIGATION") == "1"
 
+// The app ships for phones only (arm64-v8a). The emulator on a PC needs x86_64 as well: build with
+// -Pmaarse.x86=true (or MAARSE_X86=1). That adds the x86_64 libraries of maarse-host and of the map; it makes the APK about twice as big.
+val withX86 = (project.findProperty("maarse.x86") as String?)?.toBoolean() ?: (System.getenv("MAARSE_X86") == "1")
+val abis = if (withX86) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
+
 // The release number: MAARSE_VERSION (set by a release build), else version.txt at the repository root.
 val releaseVersion: String = System.getenv("MAARSE_VERSION")?.removePrefix("v")?.takeIf { it.isNotBlank() }
     ?: File(rootProject.projectDir.parentFile, "version.txt").readText().trim()
@@ -31,8 +36,8 @@ android {
         buildConfigField("boolean", "CAR_NAVIGATION", "$carNavigation")
         manifestPlaceholders["carCategory"] = "androidx.car.app.category." + if (carNavigation) "NAVIGATION" else "POI"
         manifestPlaceholders["carTemplates"] = "androidx.car.app." + if (carNavigation) "NAVIGATION_TEMPLATES" else "MAP_TEMPLATES"
-        // The two processors maarse-host is built for; other libraries must not add more.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // The processors maarse-host is built for; other libraries (the map) must not add more.
+        ndk { abiFilters += abis }
     }
 
     buildTypes {
@@ -49,7 +54,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 // maarse-host as a native library (maarse-android crate), built with cargo-ndk.
@@ -59,10 +64,14 @@ val cargoNdk by tasks.registering(Exec::class) {
     val ndk = System.getenv("ANDROID_NDK_HOME")
         ?: File(System.getenv("LOCALAPPDATA") ?: "", "Android/Sdk/ndk/27.2.12479018").path
     environment("ANDROID_NDK_HOME", ndk)
+    // Libraries of a processor that is no longer built must not stay behind in the APK.
+    doFirst { listOf("arm64-v8a", "x86_64").filter { it !in abis }.forEach { File(projectDir, "src/main/jniLibs/$it").deleteRecursively() } }
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "26",
-        "-o", File(projectDir, "src/main/jniLibs").path,
-        "build", "-p", "maarse-android", "--release",
+        listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } + listOf(
+            "-P", "26",
+            "-o", File(projectDir, "src/main/jniLibs").path,
+            "build", "-p", "maarse-android", "--profile", "android",
+        ),
     )
 }
 tasks.named("preBuild") { dependsOn(cargoNdk) }

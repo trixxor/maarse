@@ -7,8 +7,8 @@ a native library (crate maarse-android, built by cargo-ndk from Gradle).
 
 Requires: the Android SDK (ANDROID_HOME, otherwise %LOCALAPPDATA%/Android/Sdk)
 with platform 35 and NDK 27.2.12479018, a JDK 17+ (JAVA_HOME or java in PATH),
-Rust with the aarch64-linux-android and x86_64-linux-android targets, and
-cargo-ndk (cargo install cargo-ndk).
+Rust with the aarch64-linux-android target (x86_64-linux-android only with
+MAARSE_X86=1, for an emulator), and cargo-ndk (cargo install cargo-ndk).
 
 The APK is signed with a debug key (~/.android/debug.keystore, created if
 missing), or with MAARSE_APK_KEYSTORE/MAARSE_APK_PASS for a release.

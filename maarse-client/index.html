@@ -13219,7 +13219,7 @@ function renderShareApp(box) {
     }
   }
   wrap.append(el("h3", { textContent: "The file" }));
-  wrap.append(el("p", { className: "hint", textContent: t("{0}, {1}. The download takes about a minute on Wi-Fi.", st.file, saSize(st.size)) }));
+  wrap.append(el("p", { className: "hint", textContent: t("{0}, {1}. The download takes a short while on Wi-Fi.", st.file, saSize(st.size)) }));
   if (st.fingerprint) {
     wrap.append(el("h3", { textContent: "Check it is the right app" }));
     wrap.append(el("pre", { className: "linktext", style: "font-family:monospace;white-space:pre", textContent: saGroups(st.fingerprint) }));

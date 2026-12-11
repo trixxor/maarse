@@ -85,6 +85,20 @@ try {
   await chat(a, B); await chat(b, A);
   const status = (p, game) => p.ev(`gm.games.find(g => g.game === "${game}")?.status`);
   const wait = (p, game, want) => p.until(`gm.games.find(g => g.game === "${game}")?.status === "${want}"`, `${game} ${want}`);
+  // Give up is in the More menu of the game's top bar; the second click confirms.
+  const giveUp = async (p) => { await p.ev(`document.querySelector('.gm-bar button[aria-label="More"]').click()`); await p.click("Give up"); await p.click("Give up"); };
+  // Drags an element to a point with pointer events (what a mouse or a finger sends); returns what the ghost looked like mid-drag.
+  const dragTo = (p, srcExpr, tx, ty, kind = "mouse") => p.ev(`(async () => {
+    const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2, ty = ${ty} + (${JSON.stringify(kind)} === "mouse" ? 0 : 54);
+    const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: ${JSON.stringify(kind)}, button: 0, clientX: x, clientY: y }));
+    fire("pointerdown", sx, sy, src);
+    let mid = null;
+    for (let i = 1; i <= 6; i++) { fire("pointermove", sx + (${tx} - sx) * i / 6, sy + (ty - sy) * i / 6, window); if (i === 5) mid = { ghost: !!document.querySelector(".gm-ghost"), drop: document.querySelectorAll(".gm-game .drop").length }; }
+    fire("pointerup", ${tx}, ty, window);
+    await new Promise(r => setTimeout(r, 500));
+    return mid;
+  })()`);
+  const cellXY = (pos) => `(() => { const r = document.querySelector('.gm-words button[data-pos="${pos}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
   const open1 = async (p) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.ev(`gmOpen(gm.games[0])`); };
 
   const challenge = async (p, name, listOpen) => {
@@ -224,7 +238,7 @@ try {
   await bgTurn(b);
   ok("Backgammon played by tapping checkers and points: four turns with both sides' dice");
   await a.closeDialogs(); await a.ev(`fsClose()`);
-  await open1(a); await a.click("Give up"); await a.click("Give up");
+  await open1(a); await giveUp(a);
   await wait(a, "backgammon", "lost");
   await wait(b, "backgammon", "won");
   ok("Backgammon given up");
@@ -260,6 +274,28 @@ try {
     await turnOf(a, "words");
     await a.closeDialogs(); await openWords(a);
   }
+  // Drag and drop (pointer events): rack to square, square to square, square back to the rack, reorder the rack.
+  {
+    const at = async (pos) => (await a.ev(cellXY(pos)));
+    const tileSel = (c) => `[...document.querySelectorAll('.gm-rack button')].find(b => b.dataset.tile === ${JSON.stringify(c)})`;
+    const [x0, y0] = await at(6 * 13 + 6);
+    const mid = await dragTo(a, tileSel(word[0]), x0, y0, "touch");
+    if (!mid?.ghost || mid.drop !== 1) throw new Error("no lifted tile or no lit square while dragging: " + JSON.stringify(mid));
+    await a.until(`document.querySelectorAll(".gm-wc.new").length === 1 && document.querySelector('.gm-words button[data-pos="84"]').classList.contains("new")`, "the dragged tile on the board");
+    const [x1, y1] = await at(6 * 13 + 7);
+    await dragTo(a, `document.querySelector('.gm-words button[data-pos="84"]')`, x1, y1);
+    await a.until(`document.querySelector('.gm-words button[data-pos="85"]').classList.contains("new") && document.querySelectorAll(".gm-wc.new").length === 1`, "the placed tile moved to the next square");
+    const rr = await a.ev(`(() => { const r = document.querySelector('.gm-rack').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await dragTo(a, `document.querySelector('.gm-words button[data-pos="85"]')`, rr[0], rr[1]);
+    await a.until(`document.querySelectorAll(".gm-wc.new").length === 0 && document.querySelectorAll(".gm-rack button").length === 7`, "the placed tile back in the rack");
+    const before = await a.ev(`[...document.querySelectorAll('.gm-rack button')].map(b => b.dataset.tile).join("")`);
+    const lastSlot = await a.ev(`(() => { const r = document.querySelector('.gm-rack').children[6].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await dragTo(a, `document.querySelector('.gm-rack button')`, lastSlot[0], lastSlot[1]);
+    const after = await a.ev(`[...document.querySelectorAll('.gm-rack button')].map(b => b.dataset.tile).join("")`);
+    if (after !== before.slice(1) + before[0]) throw new Error("the rack was not reordered: " + before + " -> " + after);
+    ok("Tilewords drag and drop: rack to square, square to square, back to the rack, reorder");
+    await a.shot("22a-words-dragged");
+  }
   for (let i = 0; i < word.length; i++) {
     await a.ev(`[...document.querySelectorAll('.gm-rack button')].find(b => b.dataset.tile === ${JSON.stringify(word[i])} && !b.classList.contains("sel")).click()`);
     await a.ev(`document.querySelector('.gm-words button:nth-child(${6 * 13 + 6 + i + 1})').click()`);
@@ -283,7 +319,7 @@ try {
   await turnOf(b, "words");
   ok("Tilewords: a word made of our own tiles, seen by the other side, a pass and a swap");
   await a.closeDialogs(); await a.ev(`fsClose()`);
-  await openWords(a); await a.click("Give up"); await a.click("Give up");
+  await openWords(a); await giveUp(a);
   await wait(a, "words", "lost");
   await wait(b, "words", "won");
   ok("Tilewords given up");

@@ -465,7 +465,8 @@ private class GameTokens(
 @Composable
 private fun gameTokens() = if (isSystemInDarkTheme()) GameTokens(
     Color(0xFF5CC0A0), Color(0xFF08130F), Color(0xFF2F6B58), Color(0xFFDFF3EA), Color(0xFF5AA9D6), Color(0xFF06141C), Color(0xFF21465A), Color(0xFFB6DCF2),
-    Color(0xFF566F64), Color(0xFF2D4238), Color(0xFF0F1513), Color(0xFFCFE0D8),
+    // The chess board stays light in the dark theme too: black pieces vanish on dark squares.
+    Color(0xFFDBE5E0), Color(0xFF8FAE9F), Color(0xFF4B5C54), Color(0xFF0F1513),
 ) else GameTokens(
     Color(0xFF1F6F5C), Color.White, Color(0xFFA4D0C1), Color(0xFF0D3B2F), Color(0xFF2B7BA3), Color.White, Color(0xFFCDE3EF), Color(0xFF1A5778),
     Color(0xFFE6EEE9), Color(0xFF9DBCAE), Color(0xFF4B5C54), Color(0xFF0F1513),
@@ -607,8 +608,8 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
                             .semantics { contentDescription = spoken; selected = sel == i },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (row == 7) RawText("abcdefgh"[if (white) col else 7 - col].toString(), Modifier.align(Alignment.BottomEnd).padding(end = 2.dp), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = cs.onSurface.copy(alpha = 0.6f))
-                        if (col == 0) RawText((if (white) 8 - row else row + 1).toString(), Modifier.align(Alignment.TopStart).padding(start = 2.dp), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = cs.onSurface.copy(alpha = 0.6f))
+                        if (row == 7) RawText("abcdefgh"[if (white) col else 7 - col].toString(), Modifier.align(Alignment.BottomEnd).padding(end = 2.dp), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0x990F1513))
+                        if (col == 0) RawText((if (white) 8 - row else row + 1).toString(), Modifier.align(Alignment.TopStart).padding(start = 2.dp), fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0x990F1513))
                         if (c != '.') Piece(c, Modifier.fillMaxWidth(0.92f).aspectRatio(1f).graphicsLayer { alpha = if (d.from == i) 0.28f else 1f })
                         if (to || lit) Box(Modifier.fillMaxWidth(if (c != '.') 0.94f else 0.28f).aspectRatio(1f).clip(CircleShape).let {
                             if (c != '.') it.border(3.dp, cs.primary.copy(alpha = 0.85f), CircleShape) else it.background(cs.primary.copy(alpha = 0.8f))

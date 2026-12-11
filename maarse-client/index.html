@@ -895,8 +895,8 @@
   .gm-row > button { min-height: 44px; border-radius: 12px; }
   /* Games: shared look. Tokens from the app; tiles have their own light/dark pair. */
   :root { --gm-tile: #fbfcfb; --gm-tile-edge: #aebcb5; --gm-tile-ink: #14201b; --gm-sq: #e6ede9; --gm-grid: #c9d5cf; --gm-w3: #1f6f5c; --gm-w3t: #ffffff; --gm-w2: #a4d0c1; --gm-w2t: #0d3b2f; --gm-l3: #2b7ba3; --gm-l3t: #ffffff; --gm-l2: #cde3ef; --gm-l2t: #1a5778; --gm-bl: #e6eee9; --gm-bd: #9dbcae; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; --gm-ease: cubic-bezier(.2, .8, .2, 1); }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #566f64; --gm-bd: #2d4238; --gm-pw-edge: #0f1513; --gm-pb-edge: #cfe0d8; } }
-  :root[data-theme="dark"] { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #566f64; --gm-bd: #2d4238; --gm-pw-edge: #0f1513; --gm-pb-edge: #cfe0d8; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #dbe5e0; --gm-bd: #8fae9f; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; } }
+  :root[data-theme="dark"] { --gm-tile: #e3ebe7; --gm-tile-edge: #7f948b; --gm-tile-ink: #0f1513; --gm-sq: #1f2b27; --gm-grid: #2c3b35; --gm-w3: #5cc0a0; --gm-w3t: #08130f; --gm-w2: #2f6b58; --gm-w2t: #dff3ea; --gm-l3: #5aa9d6; --gm-l3t: #06141c; --gm-l2: #21465a; --gm-l2t: #b6dcf2; --gm-bl: #dbe5e0; --gm-bd: #8fae9f; --gm-pw-edge: #4b5c54; --gm-pb-edge: #0f1513; }
   .gm-game, .gm-pick { display: grid; gap: 10px; }
   .gm-play { display: inline-flex; align-items: center; gap: 6px; }
   @media (max-width: 760px) { .gm-play span { display: none; } }
@@ -977,7 +977,7 @@
   .gm-game button.gm-sq.dark.last { background: color-mix(in srgb, var(--accent) 38%, var(--gm-bd)); }
   .gm-game button.gm-sq.check { background: radial-gradient(circle, color-mix(in srgb, var(--warn) 85%, var(--gm-bl)) 0, color-mix(in srgb, var(--warn) 45%, var(--gm-bd)) 78%); }
   .gm-game button.gm-sq.sel { background: color-mix(in srgb, var(--accent) 62%, var(--gm-bl)); box-shadow: inset 0 0 0 3px var(--accent); }
-  .gm-sq[data-f]::before, .gm-sq[data-r]::after { position: absolute; font-size: clamp(7px, 1.9vw, 10px); font-weight: 700; opacity: .65; pointer-events: none; color: var(--ink); line-height: 1; }
+  .gm-sq[data-f]::before, .gm-sq[data-r]::after { position: absolute; font-size: clamp(7px, 1.9vw, 10px); font-weight: 700; opacity: .65; pointer-events: none; color: #0f1513; line-height: 1; }
   .gm-sq[data-f]::before { content: attr(data-f); right: 4%; bottom: 3%; }
   .gm-sq[data-r]::after { content: attr(data-r); left: 5%; top: 4%; }
   .gm-sq svg { position: absolute; inset: 4% 4% 2%; width: 92%; height: 94%; stroke-linejoin: round; pointer-events: none; overflow: visible; filter: drop-shadow(0 1.5px 1.2px rgba(0, 0, 0, .38)); }

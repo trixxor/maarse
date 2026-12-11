@@ -99,8 +99,27 @@ try {
     await new Promise(r => setTimeout(r, 500));
     return mid;
   })()`);
+  // Chess and backgammon: pick up a piece or checker (pointer events, a finger so the lift counts), move it to the
+  // first lit target, take a picture while it is held, then let go. Returns what the board looked like mid-drag.
+  const dragPiece = async (p, srcExpr, targetSel, shotName) => {
+    const mid = await p.ev(`(async () => {
+      const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2;
+      const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: x, clientY: y }));
+      fire("pointerdown", sx, sy, src);
+      fire("pointermove", sx + 12, sy - 12, window);
+      const tg = document.querySelector(${JSON.stringify(targetSel)}); if (!tg) return { error: "no lit target" };
+      const t = tg.getBoundingClientRect(), tx = t.left + t.width / 2, ty = t.top + t.height / 2 + 54;
+      for (let i = 1; i <= 6; i++) fire("pointermove", sx + (tx - sx) * i / 6, sy + (ty - sy) * i / 6, window);
+      window.__drag = { tx, ty };
+      return { ghost: !!document.querySelector(".gm-ghost"), drop: document.querySelectorAll(".gm-game .drop").length, lit: document.querySelectorAll(".gm-game .lit").length };
+    })()`);
+    if (shotName) await p.shot(shotName);
+    await p.ev(`(async () => { window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: window.__drag.tx, clientY: window.__drag.ty })); await new Promise(r => setTimeout(r, 600)); })()`);
+    return mid;
+  };
   const cellXY = (pos) => `(() => { const r = document.querySelector('.gm-words button[data-pos="${pos}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
-  const open1 = async (p) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.ev(`gmOpen(gm.games[0])`); };
+  // The order of the list is not fixed, so a game is opened by kind once there is more than one.
+  const open1 = async (p, game) => { await p.until(`document.querySelector("#gm-strip .gm-row button")`, "the game above the messages"); await p.until(`gm.games.some(g => ${game ? `g.game === "${game}"` : "true"})`, "the " + (game || "") + " game"); await p.ev(`gmOpen(gm.games.find(g => ${game ? `g.game === "${game}"` : "true"}))`); };
 
   const challenge = async (p, name, listOpen) => {
     if (!listOpen) await p.ev(`document.querySelector(".gm-play").click()`);
@@ -187,21 +206,26 @@ try {
   await challenge(a, "Chess");
   await wait(b, "chess", "invited");
   await a.closeDialogs(); await a.ev(`fsClose()`);
-  await b.closeDialogs(); await open1(b);
+  await b.closeDialogs(); await open1(b, "chess");
   await b.shot("14-chess-invited");
-  await chessMove(b, "f2", "f3");
+  // White drags the f-pawn to f3 (a finger: the lifted piece sits above it); the target squares light up while it is held.
+  const midChess = await dragPiece(b, `document.querySelector('.gm-chess [data-sq="f2"]')`, '.gm-chess [data-sq="f3"].lit', "14a-chess-dragged");
+  if (!midChess.ghost || midChess.drop !== 1 || midChess.lits < 2) throw new Error("chess drag: no lifted piece, no lit square or no lit targets: " + JSON.stringify(midChess));
+  await b.until(`[...document.querySelectorAll("button")].some(x => x.textContent.trim() === "Send move")`, "Send move after the dragged piece");
+  await send(b);
+  ok("Chess drag: the piece is lifted, the target squares light up, dropping on f3 makes the move");
   await b.shot("15-chess-moved");
   await turnOf(a, "chess");
-  await a.closeDialogs(); await open1(a);
+  await a.closeDialogs(); await open1(a, "chess");
   await a.shot("16-chess-black");
   // Black may not move a piece that cannot move: only its own pieces light up.
   if (await a.ev(`document.querySelectorAll('.gm-chess button:not(:disabled)').length`) !== 10) throw new Error("black should have 10 pieces to tap (8 pawns, 2 knights)");
   await chessMove(a, "e7", "e5");
   await turnOf(b, "chess");
-  await b.closeDialogs(); await open1(b);
+  await b.closeDialogs(); await open1(b, "chess");
   await chessMove(b, "g2", "g4");
   await turnOf(a, "chess");
-  await a.closeDialogs(); await open1(a);
+  await a.closeDialogs(); await open1(a, "chess");
   await chessMove(a, "d8", "h4");
   await wait(a, "chess", "won");
   await wait(b, "chess", "lost");
@@ -214,23 +238,33 @@ try {
   await chat(a, B); await chat(b, A);
   await challenge(a, "Backgammon");
   await wait(b, "backgammon", "invited");
-  await b.closeDialogs(); await open1(b);
+  await b.closeDialogs(); await open1(b, "backgammon");
   await b.shot("18-backgammon-invited");
   await b.click("Accept");
   await a.closeDialogs(); await a.ev(`fsClose()`);
   const bgTurn = async (p, last) => {
     await turnOf(p, "backgammon");
-    await p.closeDialogs(); await open1(p);
+    await p.closeDialogs(); await open1(p, "backgammon");
     await p.until(`document.querySelector(".gm-bg")`, "the board");
+    let dragged = false;
     for (let guard = 0; guard < 8; guard++) {
       const state = await p.until(`(() => { const c = document.querySelector('.gm-bg .gm-pt.can'); if (c) return "step"; return [...document.querySelectorAll("button")].some(x => x.textContent.trim() === "Send move") ? "send" : false; })()`, "a step or Send move");
       if (state === "send") break;
+      if (last === "19-backgammon-turn" && guard === 0) {
+        // The first step of the first turn is dragged: the checker is lifted, the points it can reach light up.
+        const mid = await dragPiece(p, `document.querySelector('.gm-bg .gm-pt.can')`, ".gm-bg .gm-pt.lit, .gm-off.lit", "19a-backgammon-dragged");
+        if (!mid.ghost || mid.drop !== 1 || mid.lits < 1) throw new Error("backgammon drag: " + JSON.stringify(mid));
+        await p.until(`gm.ui.parts.length >= 1`, "the dragged checker moved");
+        dragged = true;
+        await sleep(400); continue;
+      }
       await p.ev(`document.querySelector('.gm-bg .gm-pt.can').click()`);
       await p.until(`document.querySelector('.gm-bg .gm-pt.to') || document.querySelector('.gm-off button.to')`, "a place to go to");
       await p.ev(`(document.querySelector('.gm-bg .gm-pt.to') || document.querySelector('.gm-off button.to')).click()`);
       await sleep(400);
     }
     if (last) await p.shot(last);
+    if (last === "19-backgammon-turn" && !dragged) throw new Error("the backgammon drag step did not run");
     await send(p);
   };
   await bgTurn(a, "19-backgammon-turn");
@@ -239,7 +273,7 @@ try {
   await bgTurn(b);
   ok("Backgammon played by tapping checkers and points: four turns with both sides' dice");
   await a.closeDialogs(); await a.ev(`fsClose()`);
-  await open1(a); await giveUp(a);
+  await open1(a, "backgammon"); await giveUp(a);
   await wait(a, "backgammon", "lost");
   await wait(b, "backgammon", "won");
   ok("Backgammon given up");
@@ -316,7 +350,7 @@ try {
   await a.closeDialogs(); await openWords(a);
   await a.click("Swap tiles");
   await a.ev(`document.querySelector(".gm-rack button").click()`);
-  await a.click("Swap 1 tiles");
+  await a.click("Swap 1 tile");
   await turnOf(b, "words");
   ok("Tilewords: a word made of our own tiles, seen by the other side, a pass and a swap");
   await a.closeDialogs(); await a.ev(`fsClose()`);

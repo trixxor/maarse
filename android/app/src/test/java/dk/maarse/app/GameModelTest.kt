@@ -142,4 +142,27 @@ class GameModelTest {
         assertEquals(listOf("test" to "Test"), r.catalog[0].choices)
         assertNull(r.catalog[1].choices)
     }
+
+    @Test
+    fun dragAndDropHelpers() {
+        // A 300 x 300 board at (10, 20), 13 squares: each is 23.07 px.
+        assertEquals(0, GameBoards.squareAt(11f, 21f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertEquals(12 * 13 + 12, GameBoards.squareAt(309f, 319f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertNull(GameBoards.squareAt(9f, 100f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        assertNull(GameBoards.squareAt(100f, 320f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))
+        // Zoomed 2x and moved left and up by 150: the point (160, 170) lies at content (0 + (160-10+150)/2, (170-20+150)/2) = (150, 150): the middle square.
+        assertEquals(6 * 13 + 6, GameBoards.squareAt(160f, 170f, 10f, 20f, 300f, 300f, 2f, -150f, -150f, 13))
+        assertEquals(listOf("A", "B", "C"), GameBoards.rackArrange(emptyList(), listOf("A", "B", "C")))
+        assertEquals(listOf("C", "A", "B"), GameBoards.rackArrange(listOf("C", "A"), listOf("A", "B", "C")))
+        assertEquals(listOf("C", "B", "D"), GameBoards.rackArrange(listOf("C", "A", "B"), listOf("B", "C", "D")))
+        assertEquals(listOf("A", "B", "A"), GameBoards.rackArrange(listOf("A"), listOf("B", "A", "A")))
+        assertEquals(listOf("B", "C", "A"), GameBoards.rackReorder(listOf("A", "B", "C"), 0, 2))
+        assertEquals(listOf("C", "A", "B"), GameBoards.rackReorder(listOf("A", "B", "C"), 2, 0))
+        assertEquals(listOf("B", "C", "A"), GameBoards.rackReorder(listOf("A", "B", "C"), 0, 9))
+        assertEquals(1, GameBoards.slotAt(listOf(10f, 50f, 90f), 40f))
+        assertEquals(listOf("6.7.A", "6.8.B*"), GameBoards.wordsMovePart(listOf("6.6.A", "6.8.B*"), 6 * 13 + 6, 6 * 13 + 7, 13))
+        assertEquals(listOf("6.6.A", "7.0.B*"), GameBoards.wordsMovePart(listOf("6.6.A", "6.8.B*"), 6 * 13 + 8, 7 * 13, 13))
+        assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 5, 6, 13))
+        assertNull(GameBoards.wordsMovePart(listOf("6.6.A"), 84, 84, 13))
+    }
 }

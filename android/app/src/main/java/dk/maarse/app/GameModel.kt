@@ -210,4 +210,47 @@ object GameBoards {
     fun wordsHint(blankPicked: Boolean, letter: String?, selected: Boolean) =
         if (blankPicked && letter == null) "Choose the letter the blank stands for, then tap a square."
         else if (!selected) "Tap one of your tiles, then a square." else "Now tap a square."
+
+    // ---- Tilewords drag and drop: pure helpers (the web client has the same in gmCellAt, gmSlotAt, gmArrange, gmReorder) ----
+
+    /**
+     * The square of an n x n board under a screen point, or null outside the board. The board is drawn inside a box that starts at
+     * ([left], [top]) and is [width] x [height] pixels, zoomed by [zoom] and moved by ([panX], [panY]) (zoom and pan as drawn).
+     */
+    fun squareAt(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float, zoom: Float, panX: Float, panY: Float, n: Int): Int? {
+        val cx = (x - left - panX) / zoom
+        val cy = (y - top - panY) / zoom
+        if (x < left || y < top || x >= left + width || y >= top + height) return null
+        if (cx < 0f || cy < 0f || cx >= width || cy >= height) return null
+        return (cy / height * n).toInt().coerceIn(0, n - 1) * n + (cx / width * n).toInt().coerceIn(0, n - 1)
+    }
+
+    /** The slot whose centre is nearest to [x]. */
+    fun slotAt(centres: List<Float>, x: Float): Int = centres.indices.minByOrNull { Math.abs(centres[it] - x) } ?: 0
+
+    /** The rack in the order the person chose: the tiles of [order] still left first (in that order), new tiles after. */
+    fun rackArrange(order: List<String>, left: List<String>): List<String> {
+        val pool = left.toMutableList()
+        val out = ArrayList<String>()
+        for (t in order) { val i = pool.indexOf(t); if (i >= 0) { out.add(t); pool.removeAt(i) } }
+        out.addAll(pool)
+        return out
+    }
+
+    /** Moves the tile at [from] to the place [to] (clamped). */
+    fun rackReorder(list: List<String>, from: Int, to: Int): List<String> {
+        val a = list.toMutableList()
+        val x = a.removeAt(from)
+        a.add(to.coerceIn(0, a.size), x)
+        return a
+    }
+
+    /** The parts after the tile put on [from] is moved to [to]; null when nothing is on [from] or it does not move. */
+    fun wordsMovePart(parts: List<String>, from: Int, to: Int, size: Int): List<String>? {
+        if (from == to) return null
+        val i = parts.indexOfFirst { p -> p.split(".").let { it[0].toInt() * size + it[1].toInt() } == from }
+        if (i < 0) return null
+        val rest = parts[i].split(".").drop(2).joinToString(".")
+        return parts.mapIndexed { j, p -> if (j == i) "${to / size}.${to % size}.$rest" else p }
+    }
 }

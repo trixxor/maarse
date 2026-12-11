@@ -1,5 +1,20 @@
 package dk.maarse.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,6 +103,135 @@ import org.json.JSONObject
 
 private fun status(g: Game) = g.statusWords(Node.label(g.peer)) { text, who -> tr(text, who) }
 
+// ---- the shared look: small pieces used by the shell, the picker and the strip ----
+
+/** Animations are skipped when the person turned them off in the system settings. */
+@Composable
+private fun rememberReducedMotion(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+}
+
+/** Things the screens remember between redraws: the rack order a person chose, and the discs that already fell. */
+private object GameFx {
+    val orders = HashMap<String, List<String>>()
+    val dropSeen = HashMap<String, Int>()
+}
+
+private enum class Chip { MINE, WAIT, WON, DONE }
+
+private fun chipKind(g: Game) = when {
+    g.mine && !g.finished -> Chip.MINE
+    g.status == "won" -> Chip.WON
+    g.finished -> Chip.DONE
+    g.status == "waiting" || g.status == "offered" -> Chip.WAIT
+    else -> Chip.DONE
+}
+
+/** The turn as a coloured state: green is yours, amber is waiting, calm otherwise. */
+@Composable
+private fun TurnChip(g: Game, modifier: Modifier = Modifier, small: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val kind = chipKind(g)
+    val (bg, fg, dot) = when (kind) {
+        Chip.MINE -> Triple(cs.primary, cs.onPrimary, cs.onPrimary)
+        Chip.WAIT -> Triple(cs.tertiaryContainer, cs.onTertiaryContainer, Amber)
+        Chip.WON -> Triple(cs.primaryContainer, cs.onPrimaryContainer, cs.primary)
+        Chip.DONE -> Triple(cs.surfaceContainerHigh, cs.onSurface, cs.outline)
+    }
+    Row(
+        modifier.clip(RoundedCornerShape(99.dp)).background(bg).padding(horizontal = if (small) 10.dp else 14.dp, vertical = if (small) 3.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(dot))
+        RawText(status(g), color = fg, fontWeight = FontWeight.SemiBold, fontSize = if (small) 12.sp else 14.sp, lineHeight = if (small) 15.sp else 18.sp, maxLines = 2)
+    }
+}
+
+private val RPS_PATHS = mapOf(
+    "r" to listOf("M5 14c0-4 2-8 7-8s7 3 7 7-2 6-7 6-7-1-7-5z", "M9 10c1-1 2-1 3 0M13 9c1-1 2-1 3 1"),
+    "p" to listOf("M7 3h7l4 4v14H7z", "M14 3v4h4M10 12h5M10 16h5"),
+    "s" to listOf("M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M8 16 18 4M16 16 6 4"),
+)
+private val rpsPaths: Map<String, List<Path>> by lazy { RPS_PATHS.mapValues { e -> e.value.map { PathParser().parsePathString(it).toPath() } } }
+
+/** The drawn hand of rock, paper or scissors (24 x 24 outline, like the PC client's). */
+@Composable
+private fun RpsIcon(c: String, size: androidx.compose.ui.unit.Dp, color: Color) {
+    val paths = rpsPaths[c] ?: return
+    Canvas(Modifier.size(size)) {
+        scale(this.size.minDimension / 24f, Offset.Zero) {
+            paths.forEach { drawPath(it, color, style = Stroke(1.8f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
+        }
+    }
+}
+
+/** A small icon for each game on a soft tile. */
+@Composable
+private fun GameIcon(game: String, size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+        val ink = cs.primary
+        val inner = Modifier.size(size * 0.62f)
+        when (game) {
+            "chess" -> Canvas(inner) { scale(this.size.minDimension / 45f, Offset.Zero) { drawPath(piecePaths.getValue('p'), ink) } }
+            "four" -> Canvas(inner) {
+                val r = this.size.minDimension / 4.2f
+                listOf(0.25f to 0.25f, 0.75f to 0.25f, 0.25f to 0.75f, 0.75f to 0.75f).forEachIndexed { i, (x, y) ->
+                    drawCircle(ink, r, Offset(this.size.width * x, this.size.height * y), alpha = if (i == 1 || i == 2) 0.4f else 1f)
+                }
+            }
+            "backgammon" -> Canvas(inner) {
+                val w = this.size.width; val h = this.size.height
+                val p = Path().apply { moveTo(0f, h); lineTo(w * .25f, 0f); lineTo(w * .5f, h); moveTo(w * .5f, h); lineTo(w * .75f, 0f); lineTo(w, h) }
+                drawPath(p, ink, style = Stroke(w * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            "rps" -> RpsIcon("s", size * 0.7f, ink)
+            else -> RawText("A", color = ink, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.5f).sp)
+        }
+    }
+}
+
+/** One player: avatar, name and score; lit when it is that player's turn. */
+@Composable
+private fun PlayerSide(name: String, key: String, score: Int?, on: Boolean, me: Boolean, modifier: Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val border by androidx.compose.animation.animateColorAsState(if (on) cs.primary else Color.Transparent, label = "side")
+    val rtl = !me
+    Row(
+        modifier.clip(RoundedCornerShape(99.dp)).background(if (on) cs.primaryContainer else cs.surfaceContainer).border(2.dp, border, RoundedCornerShape(99.dp)).padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (me) Box(Modifier.size(32.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) { RawText(initials(name), color = cs.onPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
+        else Avatar(name, key, 32.dp)
+        val nameText: @Composable (Modifier) -> Unit = { m -> RawText(name, m, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = if (rtl) TextAlign.End else TextAlign.Start) }
+        val scoreText: @Composable () -> Unit = { if (score != null) RawText("$score", fontWeight = FontWeight.Bold, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
+        if (me) { nameText(Modifier.weight(1f)); scoreText() } else { scoreText(); nameText(Modifier.weight(1f)) }
+    }
+}
+
+private fun scores(g: Game): Pair<Int, Int>? = when (g.game) {
+    "words" -> g.board.optJSONArray("score")?.let { it.getInt(0) to it.getInt(1) }
+    "rps" -> if (g.board.has("mine")) g.board.getInt("mine") to g.board.getInt("theirs") else null
+    else -> null
+}
+
+/** Both players with the score, and whose turn it is as a chip. */
+@Composable
+private fun Versus(g: Game, can: Boolean) {
+    val who = Node.label(g.peer)
+    val sc = scores(g)
+    val waiting = !g.finished && !can && (g.status == "waiting" || g.status == "offered")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PlayerSide(tr("You"), "me", sc?.first, can && !g.finished, true, Modifier.weight(1f))
+            RawText("vs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PlayerSide(who, g.peer, sc?.second, waiting, false, Modifier.weight(1f))
+        }
+        TurnChip(g)
+    }
+}
+
 /** The games with this contact, above the messages: running ones first. */
 @Composable
 fun GameStrip(peer: String, onOpen: (String) -> Unit) {
@@ -95,21 +239,23 @@ fun GameStrip(peer: String, onOpen: (String) -> Unit) {
     val games = all.filter { it.peer == peer }.sortedBy { it.finished }
     if (games.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 132.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         games.forEach { g ->
+            val mine = g.mine && !g.finished
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(if (g.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { onOpen(g.id) }.padding(start = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpen(g.id) }.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(g.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    RawText(status(g), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                GameIcon(g.game, 40.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(g.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    TurnChip(g, small = true)
                 }
-                TextButton(onClick = { onOpen(g.id) }) { Text("Open") }
+                TextButton(onClick = { onOpen(g.id) }, Modifier.heightIn(min = 48.dp)) { Text("Open", fontWeight = if (mine) FontWeight.Bold else FontWeight.Normal) }
                 if (g.finished) IconButton(onClick = { Games.call("remove", g.peer, id = g.id) }) { Icon(Icons.Default.Close, "Remove from the list") }
             }
         }
@@ -119,10 +265,20 @@ fun GameStrip(peer: String, onOpen: (String) -> Unit) {
 private val RPS = listOf("r" to "Rock", "p" to "Paper", "s" to "Scissors")
 private fun rpsName(c: String) = tr(RPS.firstOrNull { it.first == c }?.second ?: "")
 
+/** Three big cards, one hand drawn on each. */
 @Composable
 private fun RpsChoices(onPick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        RPS.forEach { (c, name) -> OutlinedButton(onClick = { onPick(c) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(name) } }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        RPS.forEach { (c, name) ->
+            Column(
+                Modifier.weight(1f).heightIn(min = 112.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onPick(c) }.semantics { contentDescription = tr(name) }.padding(vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                RpsIcon(c, 44.dp, MaterialTheme.colorScheme.primary)
+                Text(name, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -137,27 +293,33 @@ fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted
     }
     AlertDialog(
         onDismissRequest = onDone,
+        shape = RoundedCornerShape(24.dp),
         title = { Text(tr("Play with {0}", Node.label(peer))) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 catalog.filter { only == null || it.game == only }.forEach { kind ->
                     Column(
-                        Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(kind.name, fontWeight = FontWeight.SemiBold)
-                        Text(kind.rules, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            GameIcon(kind.game)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(kind.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                                Text(kind.rules, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         if (kind.choices != null) {
                             Text(
                                 if (kind.choices.isEmpty()) "No word list is installed yet. Put a list for a language in the words folder of the app's files (for example da.txt, one word per line)."
                                 else "Choose the language of the words.",
                             )
-                            kind.choices.forEach { (key, name) -> OutlinedButton(onClick = { start(kind, key) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { RawText(name) } }
+                            kind.choices.forEach { (key, name) -> Button(onClick = { start(kind, key) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { RawText(name) } }
                             Text("Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else if (kind.firstChoice) {
                             Text("Choose your first one. It stays hidden until they have chosen.", style = MaterialTheme.typography.bodySmall)
                             RpsChoices { start(kind, it) }
-                        } else Button(onClick = { start(kind, "") }) { Text("Challenge") }
+                        } else Button(onClick = { start(kind, "") }, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) { Text("Challenge") }
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -167,42 +329,82 @@ fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted
     )
 }
 
+/** The fall of a disc: gravity, then two small bounces. */
+private val BounceEasing = androidx.compose.animation.core.Easing { x ->
+    val n = 7.5625f; val d = 2.75f
+    when {
+        x < 1f / d -> n * x * x
+        x < 2f / d -> { val t = x - 1.5f / d; n * t * t + 0.75f }
+        x < 2.5f / d -> { val t = x - 2.25f / d; n * t * t + 0.9375f }
+        else -> { val t = x - 2.625f / d; n * t * t + 0.984375f }
+    }
+}
+
 @Composable
-private fun Disc(color: Color, modifier: Modifier, ring: Boolean = false) {
+private fun Disc(kind: Char, modifier: Modifier, ring: Boolean = false, win: Boolean = false, fall: Int = 0, label: String) {
+    val cs = MaterialTheme.colorScheme
+    val still = rememberReducedMotion()
+    val progress = remember { androidx.compose.animation.core.Animatable(if (fall > 0 && !still) 0f else 1f) }
+    androidx.compose.runtime.LaunchedEffect(fall) { if (fall > 0 && !still) progress.animateTo(1f, androidx.compose.animation.core.tween(150 + 90 * fall, easing = BounceEasing)) }
+    val base = when (kind) { 'm' -> cs.primary; 't' -> cs.onSurface; else -> cs.background }
+    val brush = if (kind == 'm' || kind == 't') Brush.radialGradient(listOf(lerp(base, Color.White, 0.45f), base, lerp(base, Color.Black, 0.25f)), Offset(0.35f, 0.3f) * 60f, 90f) else Brush.linearGradient(listOf(cs.background, cs.background))
     Box(
-        modifier.aspectRatio(1f).clip(CircleShape).background(color)
-            .border(if (ring) 3.dp else 1.dp, if (ring) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant, CircleShape),
-    )
+        modifier.aspectRatio(1f)
+            .graphicsLayer { translationY = -(1f - progress.value) * fall * size.height * 1.1f }
+            .then(if (kind == '.') Modifier else Modifier.shadow(3.dp, CircleShape))
+            .clip(CircleShape).background(brush)
+            .then(if (win) Modifier.border(4.dp, if (kind == 'm') cs.primaryContainer else cs.background, CircleShape) else Modifier)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (ring) Box(Modifier.fillMaxSize(0.62f).border(3.dp, if (kind == 'm') cs.onPrimary else cs.background, CircleShape))
+    }
 }
 
 @Composable
 private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit) {
-    val mine = MaterialTheme.colorScheme.primary
-    val theirs = Color(0xFFD98A12)
-    val empty = MaterialTheme.colorScheme.surface
+    val cs = MaterialTheme.colorScheme
+    val who = Node.label(g.peer)
     val cells = board.getString("cells")
     val open = board.getJSONArray("open").let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }
     val line = board.optJSONArray("line")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
     val last = if (board.isNull("last")) -1 else board.getInt("last")
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Disc(mine, Modifier.size(14.dp))
-        Text("You", style = MaterialTheme.typography.bodySmall)
-        Disc(theirs, Modifier.size(14.dp))
-        RawText(Node.label(g.peer), style = MaterialTheme.typography.bodySmall)
-    }
-    Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(2.dp)) {
-        for (c in 0 until 7) {
-            val label = tr("Column {0}", c + 1)
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(enabled = can && c in open) { move(c.toString()) }
-                    .semantics { contentDescription = label }.padding(1.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                for (r in 0 until 6) {
-                    val i = r * 7 + c
-                    Disc(when (cells[i]) { 'm' -> mine; 't' -> theirs; else -> empty }, Modifier.fillMaxWidth(), ring = i in line || i == last)
+    val key = g.peer + g.id
+    val fresh = last >= 0 && GameFx.dropSeen[key] != last
+    GameFx.dropSeen[key] = last
+    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // The tap target: an arrow over every column that takes a disc.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            for (c in 0 until 7) Box(Modifier.weight(1f).height(18.dp), contentAlignment = Alignment.Center) {
+                if (can && c in open) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(28.dp), tint = cs.primary.copy(alpha = 0.8f))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().shadow(3.dp, RoundedCornerShape(18.dp)).background(lerp(cs.surfaceContainer, cs.primary, 0.22f), RoundedCornerShape(18.dp)).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            for (c in 0 until 7) {
+                val free = (0 until 6).count { cells[it * 7 + c] == '.' }
+                val label = tr("Column {0}, {1} free", c + 1, free)
+                Column(
+                    Modifier.weight(1f).clickable(enabled = can && c in open) { move(c.toString()) }
+                        .semantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button }.padding(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    for (r in 0 until 6) {
+                        val i = r * 7 + c
+                        val v = cells[i]
+                        val cell = tr("Row {0}, column {1}", r + 1, c + 1) + ": " + (if (v == 'm') tr("you") else if (v == 't') who else tr("empty"))
+                        Disc(v, Modifier.fillMaxWidth(), ring = i == last, win = i in line, fall = if (i == last && fresh) r + 1 else 0, label = cell)
+                    }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(14.dp).clip(CircleShape).background(cs.primary))
+            Text("You", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            Box(Modifier.size(14.dp).clip(CircleShape).background(cs.onSurface))
+            RawText(who, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
     }
 }
@@ -210,21 +412,24 @@ private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -
 @Composable
 private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit) {
     val who = Node.label(g.peer)
-    RawText(tr("You {0} : {1} {2}", board.getInt("mine"), board.getInt("theirs"), who), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    val cs = MaterialTheme.colorScheme
     val rounds = board.getJSONArray("rounds")
-    for (i in 0 until rounds.length()) {
-        val r = rounds.getJSONObject(i)
-        val won = r.getInt("won")
-        RawText(
-            "${i + 1}. " + tr("You: {0}, {1}: {2}", rpsName(r.getString("mine")), who, rpsName(r.getString("theirs"))) +
-                " · " + tr(if (won > 0) "your round" else if (won < 0) "their round" else "a draw"),
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-    if (!board.isNull("chosen") && !g.finished) RawText(tr("Your choice: {0}", rpsName(board.getString("chosen"))))
-    if (can) {
-        Text("Choose. The other side cannot see it before choosing too.", style = MaterialTheme.typography.bodySmall)
-        RpsChoices(move)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in 0 until rounds.length()) {
+            val r = rounds.getJSONObject(i)
+            val won = r.getInt("won")
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainer).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RpsIcon(r.getString("mine"), 26.dp, cs.onSurface)
+                RawText(tr("You: {0}, {1}: {2}", rpsName(r.getString("mine")), who, rpsName(r.getString("theirs"))), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                RpsIcon(r.getString("theirs"), 26.dp, cs.onSurface)
+                RawText(tr(if (won > 0) "your round" else if (won < 0) "their round" else "a draw"), fontWeight = FontWeight.SemiBold, color = if (won > 0) cs.primary else cs.onSurface)
+            }
+        }
+        if (!board.isNull("chosen") && !g.finished) RawText(tr("Your choice: {0}", rpsName(board.getString("chosen"))), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
+        if (can) {
+            Text("Choose. The other side cannot see it before choosing too.", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
+            RpsChoices(move)
+        }
     }
 }
 
@@ -452,11 +657,17 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
     }
 }
 
+/** Zoom and pan of a board, readable by whoever needs the screen position of a square. */
+private class ZoomState {
+    var zoom by mutableFloatStateOf(1f)
+    var pan by mutableStateOf(Offset.Zero)
+}
+
 /** Pinch or double-tap to zoom a board and drag to move it; taps on the content still land where they are made. */
 @Composable
-private fun ZoomBox(modifier: Modifier, content: @Composable () -> Unit) {
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+private fun ZoomBox(modifier: Modifier, state: ZoomState = remember { ZoomState() }, content: @Composable () -> Unit) {
+    var zoom by state::zoom
+    var pan by state::pan
     var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     fun clamp(o: Offset, z: Float) = Offset(
         o.x.coerceIn(box.width * (1f - z), 0f),
@@ -508,35 +719,57 @@ private fun ActionRow(content: @Composable androidx.compose.foundation.layout.Ro
 private fun Action(label: String, modifier: Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
     val m = modifier.heightIn(min = 52.dp)
-    if (primary) Button(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
-    else OutlinedButton(onClick, m, enabled = enabled, contentPadding = pad) { Text(label, maxLines = 1, fontSize = 13.sp) }
+    val shape = RoundedCornerShape(14.dp)
+    if (primary) Button(onClick, m, enabled = enabled, contentPadding = pad, shape = shape) { Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
+    else OutlinedButton(onClick, m, enabled = enabled, contentPadding = pad, shape = shape) { Text(label, maxLines = 1, fontSize = 13.sp) }
 }
 
-// The word tile game: what is picked but not yet sent (the shared rules answer "preview").
-private class WordsUi {
+// The word tile game: what is picked but not yet sent (the shared rules answer "preview"), and a tile being dragged.
+private class WordsUi(key: String) {
     var sel by mutableStateOf<Int?>(null)
     var letter by mutableStateOf<String?>(null)
+    var pendingPos by mutableStateOf<Int?>(null)
     var parts by mutableStateOf<List<String>>(emptyList())
     var pre by mutableStateOf<JSONObject?>(null)
     var swapping by mutableStateOf(false)
     var swap by mutableStateOf<List<Int>>(emptyList())
+    var order by mutableStateOf(GameFx.orders[key] ?: emptyList())
+
+    // Dragging: where the finger is (root coordinates), which tile, from where, and what it would land on.
+    var dragging by mutableStateOf(false)
+    var pointer by mutableStateOf(Offset.Zero)
+    var dragTile by mutableStateOf("")
+    var dragValue by mutableStateOf("")
+    var fromSlot by mutableStateOf<Int?>(null)
+    var fromPos by mutableStateOf<Int?>(null)
+    var hoverPos by mutableStateOf<Int?>(null)
+    var hoverSlot by mutableStateOf<Int?>(null)
+    val zoom = ZoomState()
+    var boardRect = androidx.compose.ui.geometry.Rect.Zero
+    var rackRect = androidx.compose.ui.geometry.Rect.Zero
+    val slotRects = HashMap<Int, androidx.compose.ui.geometry.Rect>()
 
     fun preview(g: Game, next: List<String>, onError: (String?) -> Unit) {
         val error = if (next.isEmpty()) null else Games.call("preview", g.peer, id = g.id, choice = GameBoards.join(next))
         val board = Games.preview
         if (next.isNotEmpty() && board == null) { onError(error); return }
         onError(null)
-        parts = next; pre = if (next.isEmpty()) null else board; sel = null; letter = null
+        parts = next; pre = if (next.isEmpty()) null else board; sel = null; letter = null; pendingPos = null
     }
 }
 
-private val WORD_TILE = Color(0xFFF6D98A)
-private val WORD_TILE_EDGE = Color(0xFFC49A3C)
-private val WORD_INK = Color(0xFF2B2118)
+@Composable
+private fun WordColors() = if (isSystemInDarkTheme())
+    listOf(Color(0xFFE3EBE7), Color(0xFF7F948B), Color(0xFF0F1513), Color(0xFF1F2B27), Color(0xFF2C3B35))
+else listOf(Color(0xFFFBFCFB), Color(0xFFAEBCB5), Color(0xFF14201B), Color(0xFFE6EDE9), Color(0xFFC9D5CF))
 
 @Composable
-private fun ColumnScope.WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
-    val ui = remember(g.peer, g.id, board.toString()) { WordsUi() }
+private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit, error: (String?) -> Unit) {
+    val key = g.peer + g.id
+    val ui = remember(g.peer, g.id, board.toString()) { WordsUi(key) }
+    val cs = MaterialTheme.colorScheme
+    val (tileBg, tileEdge, tileInk, squareBg, gridLine) = WordColors()
+    val still = rememberReducedMotion()
     val b = ui.pre ?: board
     val who = Node.label(g.peer)
     val mine = g.yourTurn && !board.optBoolean("ending") && !board.optBoolean("accept")
@@ -547,25 +780,60 @@ private fun ColumnScope.WordsBoard(g: Game, board: JSONObject, can: Boolean, mov
     fun value(letter: String) = if (values.has(letter)) values.get(letter).toString() else ""
     val rack = board.getJSONArray("rack").let { a -> (0 until a.length()).map { a.getString(it) } }
     val left = GameBoards.wordsLeft(rack, ui.parts)
+    val shown = GameBoards.rackArrange(ui.order, left)
+    if (shown != ui.order) { ui.order = shown; GameFx.orders[key] = shown }
     val placed = GameBoards.wordsPlaced(b, ui.parts.isNotEmpty())
     val lastCells = if (ui.parts.isEmpty()) board.optJSONObject("last")?.optJSONArray("cells")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet() else emptySet()
     val sel = ui.sel
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val lift = with(density) { 54.dp.toPx() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
 
-    fun tap(pos: Int) {
-        if (pos in placed) { ui.preview(g, GameBoards.wordsWithout(ui.parts, pos, size), error); return }
-        val tile = left.getOrNull(sel ?: return) ?: return
-        val part = GameBoards.wordsPart(pos, size, tile, ui.letter) ?: return
+    fun place(pos: Int, idx: Int) {
+        val tile = shown.getOrNull(idx) ?: return
+        val part = GameBoards.wordsPart(pos, size, tile, ui.letter)
+        if (part == null) { ui.sel = idx; ui.pendingPos = pos; return }
         ui.letter = null
         ui.preview(g, ui.parts + part, error)
     }
-
-    val score = board.getJSONArray("score")
-    val bag = board.getJSONArray("bag")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        RawText(tr("You {0} : {1} {2}", score.getInt(0), score.getInt(1), who), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        RawText(tr("Bags: {0} / {1}", bag.getInt(0), bag.getInt(1)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    fun tap(pos: Int) {
+        if (pos in placed) { ui.preview(g, GameBoards.wordsWithout(ui.parts, pos, size), error); return }
+        place(pos, sel ?: return)
     }
-    ZoomBox(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF5D4B3A))) {
+    fun setOrder(next: List<String>) { ui.order = next; GameFx.orders[key] = next; ui.sel = null }
+
+    // Where a dragged tile would land: a square (centre of the lifted tile) or a rack slot (finger or tile over the rack).
+    fun find(p: Offset): Pair<Int?, Int?> {
+        val c = Offset(p.x, p.y - lift)
+        val r = ui.boardRect
+        val pos = GameBoards.squareAt(c.x, c.y, r.left, r.top, r.width, r.height, ui.zoom.zoom, ui.zoom.pan.x, ui.zoom.pan.y, size)
+        if (pos != null) return (if ((cells[pos].isEmpty() || pos == ui.fromPos)) pos else null) to null
+        val rr = ui.rackRect.inflate(with(density) { 14.dp.toPx() })
+        if (rr.contains(p) || rr.contains(c)) return null to GameBoards.slotAt((0 until 7).map { (ui.slotRects[it] ?: androidx.compose.ui.geometry.Rect.Zero).center.x }, p.x)
+        return null to null
+    }
+    fun begin(tile: String, valueText: String, slot: Int?, pos: Int?, at: Offset) {
+        ui.dragTile = tile; ui.dragValue = valueText; ui.fromSlot = slot; ui.fromPos = pos; ui.pointer = at; ui.dragging = true
+        val (p, s) = find(at); ui.hoverPos = p; ui.hoverSlot = s
+    }
+    fun moveTo(at: Offset) { ui.pointer = at; val (p, s) = find(at); if (p != ui.hoverPos) ui.hoverPos = p; if (s != ui.hoverSlot) ui.hoverSlot = s }
+    fun finish(cancelled: Boolean) {
+        val p = ui.hoverPos; val s = ui.hoverSlot; val slot = ui.fromSlot; val from = ui.fromPos
+        ui.dragging = false; ui.hoverPos = null; ui.hoverSlot = null; ui.fromSlot = null; ui.fromPos = null
+        if (cancelled) return
+        if (slot != null) {
+            if (p != null) place(p, slot)
+            else if (s != null) setOrder(GameBoards.rackReorder(shown, slot, minOf(s, shown.size - 1)))
+        } else if (from != null) {
+            if (p != null) GameBoards.wordsMovePart(ui.parts, from, p, size)?.let { ui.preview(g, it, error) }
+            else if (s != null) ui.preview(g, GameBoards.wordsWithout(ui.parts, from, size), error)
+        }
+    }
+
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    ZoomBox(Modifier.padding(horizontal = 8.dp).fillMaxWidth().aspectRatio(1f).shadow(3.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(gridLine)
+        .onGloballyPositioned { ui.boardRect = it.boundsInRoot() }.semantics { contentDescription = tr("Tilewords board") }, ui.zoom) {
     Column(Modifier.fillMaxSize().padding(1.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         for (r in 0 until size) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
             for (c in 0 until size) {
@@ -574,32 +842,62 @@ private fun ColumnScope.WordsBoard(g: Game, board: JSONObject, can: Boolean, mov
                 val prem = premium[pos]
                 val label = GameBoards.wordsPremium(prem)
                 val blank = GameBoards.wordsIsBlank(v)
+                val isNew = pos in placed
                 val bg = when {
-                    v.isNotEmpty() -> if (pos in placed) Color(0xFFFFF0B8) else WORD_TILE
-                    label == "2W" -> Color(0xFFE9A898)
-                    label == "3W" -> Color(0xFFCC5A43)
-                    label == "2L" -> Color(0xFFB7D6E6)
-                    label == "3L" -> Color(0xFF4B86ad)
-                    else -> Color(0xFFEFE6D2)
+                    v.isNotEmpty() -> tileBg
+                    label == "2L" -> androidx.compose.ui.graphics.lerp(squareBg, cs.primary, 0.22f)
+                    label == "3L" -> androidx.compose.ui.graphics.lerp(squareBg, cs.primary, 0.6f)
+                    label == "2W" -> androidx.compose.ui.graphics.lerp(squareBg, cs.onSurface, 0.2f)
+                    label == "3W" -> androidx.compose.ui.graphics.lerp(squareBg, cs.onSurface, 0.58f)
+                    else -> squareBg
                 }
-                val ink = if (v.isEmpty() && (label == "3W" || label == "3L")) Color.White else WORD_INK
-                val ring = if (pos in placed) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else if (pos in lastCells) Modifier.border(2.dp, Color(0xFF8A3A2A)) else Modifier
+                val ink = when {
+                    v.isNotEmpty() -> tileInk
+                    label == "2L" -> cs.primary
+                    label == "3L" -> cs.onPrimary
+                    label == "2W" -> cs.onSurface
+                    label == "3W" -> cs.background
+                    else -> cs.onSurfaceVariant
+                }
+                val hover = ui.hoverPos == pos && ui.dragging
+                val where = tr("Row {0}, column {1}", r + 1, c + 1)
+                val what = when {
+                    v.isNotEmpty() -> tr("letter {0}, {1} points", v.uppercase(), if (blank) 0 else value(v.uppercase())) + (if (isNew) ", " + tr("not sent yet") else if (pos in lastCells) ", " + tr("last move") else "")
+                    pos == size * size / 2 -> tr("start square")
+                    label != null -> tr(when (label) { "2W" -> "double word"; "3W" -> "triple word"; "2L" -> "double letter"; else -> "triple letter" })
+                    else -> tr("empty")
+                }
+                val dragSource = ui.dragging && ui.fromPos == pos
+                val dragMod = if (mine && isNew) Modifier.pointerInput(pos, ui.parts) {
+                    detectDragGestures(
+                        onDragStart = { _ -> begin(v.uppercase(), if (blank) "" else value(v.uppercase()), null, pos, cellCentre(pos, size, ui.boardRect, ui.zoom)) },
+                        onDrag = { change, amount -> change.consume(); moveTo(ui.pointer + amount * ui.zoom.zoom) },
+                        onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
+                    )
+                } else Modifier
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().background(bg).then(ring)
-                        .clickable(enabled = mine && (v.isEmpty() || pos in placed)) { tap(pos) }
-                        .semantics { contentDescription = if (v.isNotEmpty()) v else label ?: "" },
+                    Modifier.weight(1f).fillMaxHeight().graphicsLayer { alpha = if (dragSource) 0.25f else 1f }
+                        .then(if (isNew) Modifier.shadow(4.dp, RoundedCornerShape(3.dp)) else Modifier)
+                        .background(if (hover) cs.primaryContainer else bg, if (v.isNotEmpty()) RoundedCornerShape(3.dp) else RoundedCornerShape(0.dp))
+                        .then(if (v.isNotEmpty() && !isNew) Modifier.drawBehind { drawRect(tileEdge, Offset(0f, this.size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(this.size.width, 3.dp.toPx())) } else Modifier)
+                        .then(if (isNew) Modifier.drawBehind { drawRoundRect(cs.primary, style = Stroke(2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9f, 6f))), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())) } else if (pos in lastCells) Modifier.border(2.dp, cs.primary, RoundedCornerShape(3.dp)) else Modifier)
+                        .then(if (hover) Modifier.border(3.dp, cs.primary) else Modifier)
+                        .clickable(enabled = mine && (v.isEmpty() || isNew)) { tap(pos) }
+                        .then(dragMod)
+                        .semantics { contentDescription = "$where, $what" },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (v.isNotEmpty()) {
-                        RawText(v.uppercase(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (blank) Color(0xFF8A5A00) else ink)
+                        RawText(v.uppercase(), fontSize = 19.sp, fontWeight = FontWeight.Bold, color = if (blank) cs.primary else ink)
                         if (!blank) RawText(value(v.uppercase()), fontSize = 9.sp, color = ink, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp))
-                    } else if (pos == size * size / 2) RawText("\u2605", fontSize = 18.sp, color = Color(0xFF8A3A2A))
-                    else if (label != null) RawText(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink)
+                    } else if (pos == size * size / 2) RawText("★", fontSize = 18.sp, color = cs.primary)
+                    else if (label != null) RawText(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ink)
                 }
             }
         }
     }
     }
+    RawText(tr("Bags: {0} / {1}", board.getJSONArray("bag").getInt(0), board.getJSONArray("bag").getInt(1)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     val lp = board.optJSONObject("last")
     if (lp != null && ui.parts.isEmpty()) {
         val name = if (lp.getBoolean("mine")) tr("You") else who
@@ -608,94 +906,147 @@ private fun ColumnScope.WordsBoard(g: Game, board: JSONObject, can: Boolean, mov
             "swap" -> tr("{0} swapped {1} tiles.", name, lp.getInt("count"))
             else -> tr("{0} passed.", name)
         }
-        RawText(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        RawText(text, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     }
-    if (board.optBoolean("mismatch")) Text("Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list.", color = MaterialTheme.colorScheme.error)
+    if (board.optBoolean("mismatch")) Text("Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list.", color = cs.error)
     if (board.optBoolean("waiting_tiles")) Text("Your tiles come after the first move.", style = MaterialTheme.typography.bodySmall)
     if (board.optBoolean("ending") && !g.finished) Text("The game is over. The tiles are being counted.")
     if (g.finished && board.has("left")) board.getJSONArray("left").let { RawText(tr("Tiles left over: you {0} points, {1} {2} points.", it.getInt(0), who, it.getInt(1))) }
-    if (board.optBoolean("accept")) Button(onClick = { move("accept") }) { Text("Accept") }
-    if (!mine) return
-
-    var confirmPass by remember { mutableStateOf(false) }
-    val swapping = ui.swapping
-    val blankPicked = !swapping && sel != null && left.getOrNull(sel) == "?"
-    if (blankPicked) {
-        val letters = values.keys().asSequence().toList()
-        Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            letters.chunked(9).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
-                    row.forEach { l ->
-                        val on = ui.letter == l
-                        Box(
-                            Modifier.size(40.dp).clip(RoundedCornerShape(6.dp))
-                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { ui.letter = l },
-                            contentAlignment = Alignment.Center,
-                        ) { RawText(l, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
+    if (board.optBoolean("accept")) Button(onClick = { move("accept") }, Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Accept") }
+    if (mine) {
+        var confirmPass by remember { mutableStateOf(false) }
+        val swapping = ui.swapping
+        val blankPicked = !swapping && sel != null && shown.getOrNull(sel) == "?"
+        val ok = b.optBoolean("valid")
+        val words = b.optJSONArray("words")
+        // Preview line and Shuffle, then the rack: right under the board.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val line = when {
+                swapping -> tr("Tap the tiles to swap. They go back into your bag and you draw new ones.")
+                ui.parts.isNotEmpty() -> if (ok) tr("{0} = {1} points", (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points")) else b.optString("problem", "")
+                else -> tr(GameBoards.wordsHint(blankPicked, ui.letter, sel != null)) + if (board.optBoolean("can_swap")) "" else " " + tr("Too few tiles are left in your bag to swap")
+            }
+            RawText(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = if (ui.parts.isNotEmpty() && ok) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (ui.parts.isNotEmpty() && !ok) cs.error else if (ui.parts.isNotEmpty()) cs.onSurface else cs.onSurfaceVariant)
+            if (!swapping && shown.size > 1) OutlinedButton(onClick = { setOrder(shown.shuffled()) }, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp)) { Text("Shuffle", fontSize = 13.sp) }
+        }
+        if (blankPicked) {
+            val letters = values.keys().asSequence().toList()
+            Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                letters.chunked(9).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { l ->
+                            val on = ui.letter == l
+                            Box(
+                                Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) cs.primary else cs.surfaceContainerHigh)
+                                    .clickable { ui.letter = l; ui.pendingPos?.let { p -> place(p, sel ?: 0) } },
+                                contentAlignment = Alignment.Center,
+                            ) { RawText(l, fontWeight = FontWeight.Bold, color = if (on) cs.onPrimary else cs.onSurface) }
+                        }
                     }
                 }
             }
         }
-    }
-    val ok = b.optBoolean("valid")
-    val words = b.optJSONArray("words")
-    val infoColor = MaterialTheme.colorScheme.onSurfaceVariant
-    if (swapping) RawText(tr("Tap the tiles to swap. They go back into your bag and you draw new ones."), Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = infoColor)
-    else if (ui.parts.isNotEmpty()) RawText(
-        if (ok) tr("{0} = {1} points", (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points"))
-        else b.optString("problem", ""),
-        Modifier.padding(horizontal = 10.dp), color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-    ) else RawText(
-        GameBoards.wordsHint(blankPicked, ui.letter, sel != null) + if (board.optBoolean("can_swap")) "" else " " + tr("Too few tiles are left in your bag to swap"),
-        Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = infoColor,
-    )
-    Spacer(Modifier.weight(1f))
-    // The rack: seven equal slots across the full width.
-    Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (i in 0 until maxOf(7, left.size)) {
-            val tile = left.getOrNull(i)
-            if (tile == null) { Spacer(Modifier.weight(1f)); continue }
-            val on = if (swapping) i in ui.swap else sel == i
-            Box(
-                Modifier.weight(1f).aspectRatio(0.88f)
-                    .padding(top = if (on && !swapping) 0.dp else 6.dp)
-                    .clip(RoundedCornerShape(8.dp)).background(WORD_TILE)
-                    .border(if (on) 4.dp else 2.dp, if (on) MaterialTheme.colorScheme.primary else WORD_TILE_EDGE, RoundedCornerShape(8.dp))
-                    .clickable {
-                        if (swapping) ui.swap = if (i in ui.swap) ui.swap - i else ui.swap + i
-                        else { ui.sel = if (sel == i) null else i; ui.letter = null }
+        Row(
+            Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(lerp(cs.surfaceContainer, cs.primary, 0.14f)).padding(8.dp)
+                .onGloballyPositioned { ui.rackRect = it.boundsInRoot() }.semantics { contentDescription = tr("Your tiles") },
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            for (i in 0 until maxOf(7, shown.size)) {
+                val tile = shown.getOrNull(i)
+                val litSlot = ui.dragging && ui.hoverSlot == i
+                Box(
+                    Modifier.weight(1f).aspectRatio(0.9f).clip(RoundedCornerShape(9.dp))
+                        .background(if (litSlot) cs.primaryContainer else cs.primary.copy(alpha = 0.10f))
+                        .then(if (litSlot) Modifier.border(3.dp, cs.primary, RoundedCornerShape(9.dp)) else Modifier)
+                        .onGloballyPositioned { ui.slotRects[i] = it.boundsInRoot() },
+                ) {
+                    if (tile == null) return@Box
+                    val on = if (swapping) i in ui.swap else sel == i
+                    val v = if (tile == "?") "" else value(tile)
+                    val dragSource = ui.dragging && ui.fromSlot == i
+                    val dm = if (!swapping) Modifier.pointerInput(i, tile, ui.parts) {
+                        detectDragGestures(
+                            onDragStart = { off -> begin(tile, v, i, null, (ui.slotRects[i]?.topLeft ?: Offset.Zero) + off) },
+                            onDrag = { change, amount -> change.consume(); moveTo(ui.pointer + amount) },
+                            onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
+                        )
+                    } else Modifier
+                    val rise by androidx.compose.animation.core.animateDpAsState(if (on && !swapping) (-5).dp else 0.dp, androidx.compose.animation.core.tween(if (still) 0 else 150), label = "rise")
+                    Box(
+                        Modifier.fillMaxSize().offset(y = rise).graphicsLayer { alpha = if (dragSource) 0.25f else 1f }
+                            .shadow(4.dp, RoundedCornerShape(9.dp)).clip(RoundedCornerShape(9.dp)).background(tileBg)
+                            .drawBehind { drawRect(tileEdge, Offset(0f, this.size.height - 3.dp.toPx()), androidx.compose.ui.geometry.Size(this.size.width, 3.dp.toPx())) }
+                            .then(if (on) Modifier.border(3.dp, cs.primary, RoundedCornerShape(9.dp)) else Modifier)
+                            .clickable {
+                                if (swapping) ui.swap = if (i in ui.swap) ui.swap - i else ui.swap + i
+                                else { ui.sel = if (sel == i) null else i; ui.letter = null; ui.pendingPos = null }
+                            }
+                            .then(dm)
+                            .semantics { contentDescription = if (tile == "?") tr("Blank tile") else tr("Tile {0}, {1} points", tile, v); selected = on },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (tile != "?") {
+                            RawText(tile, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = tileInk)
+                            RawText(v, fontSize = 11.sp, color = tileInk, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 3.dp))
+                        }
                     }
-                    .semantics { contentDescription = if (tile == "?") tr("Blank tile") else tile },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (tile != "?") {
-                    RawText(tile, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = WORD_INK)
-                    RawText(value(tile), fontSize = 12.sp, color = WORD_INK, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 2.dp))
                 }
             }
         }
+        if (swapping) ActionRow {
+            Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
+            Action(tr("Swap {0} tiles", ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(shown, ui.swap)) }
+        } else ActionRow {
+            val has = ui.parts.isNotEmpty()
+            Action("Send move", Modifier.weight(2.2f), primary = true, enabled = has && ok) { move(GameBoards.join(ui.parts)) }
+            Action("Undo", Modifier.weight(1f), enabled = has) { ui.preview(g, ui.parts.dropLast(1), error) }
+            Action("Clear", Modifier.weight(1f), enabled = has) { ui.preview(g, emptyList(), error) }
+            Action("Swap", Modifier.weight(1f), enabled = !has && board.optBoolean("can_swap")) { ui.swapping = true; ui.sel = null }
+            Action("Pass", Modifier.weight(1f), enabled = !has) { confirmPass = true }
+        }
+        if (confirmPass) AlertDialog(
+            onDismissRequest = { confirmPass = false },
+            title = { Text("Pass this turn?") },
+            confirmButton = { TextButton(onClick = { confirmPass = false; move("pass") }) { Text("Pass") } },
+            dismissButton = { TextButton(onClick = { confirmPass = false }) { Text("Cancel") } },
+        )
     }
-    if (swapping) ActionRow {
-        Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
-        Action(tr("Swap {0} tiles", ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(left, ui.swap)) }
-    } else ActionRow {
-        val has = ui.parts.isNotEmpty()
-        Action("Send move", Modifier.weight(2.2f), primary = true, enabled = has && ok) { move(GameBoards.join(ui.parts)) }
-        Action("Undo", Modifier.weight(1f), enabled = has) { ui.preview(g, ui.parts.dropLast(1), error) }
-        Action("Clear", Modifier.weight(1f), enabled = has) { ui.preview(g, emptyList(), error) }
-        Action("Swap", Modifier.weight(1f), enabled = !has && board.optBoolean("can_swap")) { ui.swapping = true; ui.sel = null }
-        Action("Pass", Modifier.weight(1f), enabled = !has) { confirmPass = true }
     }
-    if (confirmPass) AlertDialog(
-        onDismissRequest = { confirmPass = false },
-        title = { Text("Pass this turn?") },
-        confirmButton = { TextButton(onClick = { confirmPass = false; move("pass") }) { Text("Pass") } },
-        dismissButton = { TextButton(onClick = { confirmPass = false }) { Text("Cancel") } },
-    )
+    // The lifted tile, above the finger so it stays visible; over a square it snaps to it.
+    if (ui.dragging) {
+        val r = ui.boardRect
+        val snap = ui.hoverPos
+        val cell = cellHalf(r, size, ui.zoom) * 2f
+        val slot = ui.slotRects[0]
+        val w = if (snap != null) cell else slot?.width ?: cell
+        val h = if (snap != null) cell else slot?.height ?: cell
+        val centre = if (snap != null) cellCentre(snap, size, r, ui.zoom) else Offset(ui.pointer.x, ui.pointer.y - lift)
+        Box(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((centre.x - origin.x - w / 2).toInt(), (centre.y - origin.y - h / 2).toInt()) }
+                .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                .shadow(12.dp, RoundedCornerShape(9.dp)).clip(RoundedCornerShape(9.dp)).background(tileBg).border(2.dp, cs.primary, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (ui.dragTile != "?") {
+                RawText(ui.dragTile, fontSize = with(density) { (h * 0.5f).toSp() }, fontWeight = FontWeight.Bold, color = tileInk)
+                RawText(ui.dragValue, fontSize = 11.sp, color = tileInk, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 3.dp, bottom = 2.dp))
+            }
+        }
+    }
+    }
 }
 
-/** One game: its board, whose turn it is and what can be done. */
+/** Half the width of one square on screen (zoom included). */
+private fun cellHalf(r: androidx.compose.ui.geometry.Rect, n: Int, zoom: ZoomState) = r.width / n * zoom.zoom / 2f
+
+/** Where the centre of a square is on screen (root coordinates), zoom and pan included. */
+private fun cellCentre(pos: Int, n: Int, r: androidx.compose.ui.geometry.Rect, zoom: ZoomState): Offset {
+    val w = r.width / n; val h = r.height / n
+    return Offset(r.left + zoom.pan.x + ((pos % n) + 0.5f) * w * zoom.zoom, r.top + zoom.pan.y + ((pos / n) + 0.5f) * h * zoom.zoom)
+}
+
+/** One game: a screen of its own with a top bar, both players, the board and the actions. */
 @Composable
 fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -> Unit) {
     val all by Games.games.collectAsState()
@@ -704,88 +1055,61 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
     var sure by remember(id) { mutableStateOf(false) }
     val act = { op: String, choice: String -> error = Games.call(op, peer, id = id, choice = choice) }
     val can = g.mine
-    val wide = g.game == "chess" || g.game == "backgammon" || g.game == "words"
     var info by remember(id) { mutableStateOf(false) }
     var menu by remember(id) { mutableStateOf(false) }
-    if (wide) Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // A screen of its own: slim top bar, the board edge to edge, the actions at the bottom.
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
+    val cs = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = cs.background) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth().padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDone) { Icon(Icons.Default.Close, "Close") }
                     Column(Modifier.weight(1f)) {
-                        Text(g.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        RawText(status(g), style = MaterialTheme.typography.bodySmall, maxLines = 2, fontWeight = FontWeight.Bold, color = if (can) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(g.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        RawText(tr("with {0}", Node.label(g.peer)), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
                     }
-                    IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "How to play") }
+                    IconButton(onClick = { info = !info }) { Icon(Icons.Default.Info, "How to play") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (!g.finished && g.status != "invited" && g.status != "offered") DropdownMenuItem(text = { Text("Give up") }, onClick = { menu = false; sure = true })
-                            if (g.status == "invited") DropdownMenuItem(text = { Text("No thanks") }, onClick = { menu = false; act("decline", "") })
+                            if (!g.finished && g.status != "invited" && g.status != "offered") DropdownMenuItem(text = { Text("Give up", color = cs.error) }, onClick = { menu = false; sure = true })
                             if (g.status == "offered") DropdownMenuItem(text = { Text("Take it back") }, onClick = { menu = false; act("resign", "") })
                             if (g.sendAgain && g.status != "elsewhere") DropdownMenuItem(text = { Text("Send again") }, onClick = { menu = false; act("again", "") })
                             DropdownMenuItem(text = { Text("How to play") }, onClick = { menu = false; info = true })
                         }
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Versus(g, can)
+                if (info) Text(g.rules, Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.primaryContainer).padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = cs.onPrimaryContainer)
+                val scroll = g.game == "four" || g.game == "rps"
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     when (g.game) {
+                        "four" -> FourBoard(g, g.board, can) { act("move", it) }
+                        "rps" -> RpsBoard(g, g.board, can) { act("move", it) }
                         "chess" -> ChessBoard(g, g.board, can, { act("move", it) }) { error = it }
                         "backgammon" -> BackgammonBoard(g, g.board, can, { act("move", it) }) { error = it }
                         "words" -> WordsBoard(g, g.board, can, { act("move", it) }) { error = it }
                     }
+                    if (g.status == "invited" && g.game == "four") Text("Tap a column to accept and make the first move.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (g.sendAgain && !g.finished) Text("No answer for a long time? Send again, in case the message was lost.", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.")
-                    g.warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    g.warning?.let { Text(it, color = cs.error) }
+                    error?.let { Text(it, color = cs.error) }
+                    if (g.status == "invited") Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        OutlinedButton(onClick = { act("decline", "") }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("No thanks") }
+                    }
                     if (g.finished) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { onAgain(g.game) }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Play again") }
-                        OutlinedButton(onClick = { act("remove", ""); onDone() }, Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Remove from the list") }
+                        Button(onClick = { onAgain(g.game) }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Play again") }
+                        OutlinedButton(onClick = { act("remove", ""); onDone() }, Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) { Text("Remove from the list") }
                     }
                 }
             }
         }
-    } else AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text(g.name) },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(g.rules, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                RawText(status(g), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = if (can) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                when (g.game) {
-                    "four" -> FourBoard(g, g.board, can) { act("move", it) }
-                    "rps" -> RpsBoard(g, g.board, can) { act("move", it) }
-                    "chess" -> ChessBoard(g, g.board, can, { act("move", it) }) { error = it }
-                    "backgammon" -> BackgammonBoard(g, g.board, can, { act("move", it) }) { error = it }
-                    "words" -> WordsBoard(g, g.board, can, { act("move", it) }) { error = it }
-                }
-                if (g.status == "invited" && g.game == "four") Text("Tap a column to accept and make the first move.")
-                if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.")
-                g.warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (g.status == "invited") OutlinedButton(onClick = { act("decline", "") }) { Text("No thanks") }
-                else if (g.status == "offered") OutlinedButton(onClick = { act("resign", "") }) { Text("Take it back") }
-                else if (!g.finished) OutlinedButton(onClick = { sure = true }) { Text("Give up") }
-                if (g.sendAgain && g.status != "elsewhere") {
-                    OutlinedButton(onClick = { act("again", "") }) { Text("Send again") }
-                    if (!g.finished) Text("No answer for a long time? Send again, in case the message was lost.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (g.finished) {
-                    Button(onClick = { onAgain(g.game) }) { Text("Play again") }
-                    OutlinedButton(onClick = { act("remove", ""); onDone() }) { Text("Remove from the list") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDone) { Text("Close") } },
-    )
-    if (info) AlertDialog(
-        onDismissRequest = { info = false },
-        title = { Text(g.name) },
-        text = { Text(g.rules) },
-        confirmButton = { TextButton(onClick = { info = false }) { Text("Close") } },
-    )
+    }
     if (sure) AlertDialog(
         onDismissRequest = { sure = false },
         title = { Text("Give up this game?") },

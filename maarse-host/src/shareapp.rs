@@ -244,26 +244,112 @@ pub fn set(data_dir: &Path, on: bool) -> Result<(), String> {
     }
 }
 
-/// This computer's IPv4 addresses on the local network: the one used to reach the network, plus the others the system lists (for example the hotspot).
-pub fn lan_addresses() -> Vec<Ipv4Addr> {
+/// One network adapter of this computer, as far as the share links need to know.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Adapter { pub name: String, pub ips: Vec<Ipv4Addr>, pub has_gateway: bool }
+
+/// Names of adapters that only exist inside this computer (virtual machines, containers, VPNs): a phone cannot reach them.
+fn is_virtual_adapter(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    const WORDS: [&str; 21] = [
+        "virtualbox", "vboxnet", "host-only", "hyper-v", "vethernet", "wsl", "docker", "veth", "virbr", "vmware", "vmnet",
+        "loopback", "tap-", "tap ", "tun", "vpn", "wireguard", "zerotier", "tailscale", "npcap", "pseudo",
+    ];
+    WORDS.iter().any(|w| n.contains(w))
+        || n == "lo" || n.starts_with("br-") || n.starts_with("tap") || n.starts_with("wg") || n.starts_with("utun") || n.starts_with("zt")
+}
+
+/// The addresses a phone can reach: adapters with a default gateway, plus the Windows mobile hotspot (192.168.137.x)
+/// which has none. Virtual adapters, loopback and link-local addresses are left out.
+pub fn reachable_addresses(adapters: &[Adapter]) -> Vec<Ipv4Addr> {
     let mut found: Vec<Ipv4Addr> = Vec::new();
-    if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if s.connect("192.0.2.1:9").is_ok() {
-            if let Ok(SocketAddr::V4(a)) = s.local_addr() { found.push(*a.ip()); }
-        }
-    }
-    let listing = if cfg!(windows) { command_output("ipconfig", &[]) } else { command_output("hostname", &["-I"]) };
-    // Only the lines that name an IPv4 address of this computer (ipconfig also lists masks and gateways).
-    let own = listing.lines().filter(|l| !cfg!(windows) || l.contains("IPv4")).collect::<Vec<_>>().join("\n");
-    for word in own.split(|c: char| !(c.is_ascii_digit() || c == '.')) {
-        if let Ok(ip) = word.parse::<Ipv4Addr>() {
-            // Subnet masks and gateways look like addresses too: keep private ranges that are not masks.
+    for a in adapters {
+        if is_virtual_adapter(&a.name) { continue; }
+        for ip in &a.ips {
             let o = ip.octets();
-            let private = o[0] == 10 || (o[0] == 172 && (16..32).contains(&o[1])) || (o[0] == 192 && o[1] == 168);
-            if private && o[3] != 0 && o[3] != 255 && !found.contains(&ip) { found.push(ip); }
+            let hotspot = o[0] == 192 && o[1] == 168 && o[2] == 137;
+            if (a.has_gateway || hotspot) && !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() && !found.contains(ip) {
+                found.push(*ip);
+            }
         }
     }
-    found.retain(|ip| !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local());
+    found
+}
+
+/// Reads the text of `ipconfig` (English or not: it goes by the layout, and the words "IPv4" and "Gateway" are looked up
+/// in the line, with "Standard-gateway" style variants matched by "ateway").
+pub fn parse_ipconfig(text: &str) -> Vec<Adapter> {
+    let mut out: Vec<Adapter> = Vec::new();
+    let mut in_gateway = false;
+    for line in text.lines() {
+        if line.trim().is_empty() { continue; }
+        if !line.starts_with(' ') && line.trim_end().ends_with(':') {
+            // "Ethernet adapter Name:" starts a section.
+            let header = line.trim_end().trim_end_matches(':');
+            let name = header.split_once(" adapter ").map(|(_, n)| n).unwrap_or(header);
+            out.push(Adapter { name: name.to_string(), ips: Vec::new(), has_gateway: false });
+            in_gateway = false;
+            continue;
+        }
+        let Some(cur) = out.last_mut() else { continue };
+        let (key, value) = match line.split_once(':') { Some((k, v)) => (k, v.trim()), None => ("", line.trim()) };
+        let ipv4 = |v: &str| v.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|w| w.parse::<Ipv4Addr>().ok());
+        if line.contains("IPv4") {
+            in_gateway = false;
+            if let Some(ip) = ipv4(value) { cur.ips.push(ip); }
+        } else if key.to_ascii_lowercase().contains("ateway") {
+            in_gateway = true;
+            if ipv4(value).is_some_and(|g| !g.is_unspecified()) { cur.has_gateway = true; }
+        } else if in_gateway && key.is_empty() {
+            // The second line of a gateway entry (IPv6 and IPv4 gateways are listed one under the other).
+            if ipv4(value).is_some_and(|g| !g.is_unspecified()) { cur.has_gateway = true; }
+        } else {
+            in_gateway = false;
+        }
+    }
+    out
+}
+
+/// Reads `ip -o -4 addr show` (one line per address) and `ip -4 route show default` (which devices have a gateway).
+pub fn parse_ip_addr(addr_text: &str, route_text: &str) -> Vec<Adapter> {
+    let gateway_devs: Vec<&str> = route_text.lines().filter_map(|l| {
+        let w: Vec<&str> = l.split_whitespace().collect();
+        w.iter().position(|x| *x == "dev").and_then(|i| w.get(i + 1).copied())
+    }).collect();
+    let mut out: Vec<Adapter> = Vec::new();
+    for line in addr_text.lines() {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let Some(i) = w.iter().position(|x| *x == "inet") else { continue };
+        let (Some(dev), Some(cidr)) = (w.get(1), w.get(i + 1)) else { continue };
+        let dev = dev.trim_end_matches(':');
+        let Ok(ip) = cidr.split('/').next().unwrap_or("").parse::<Ipv4Addr>() else { continue };
+        match out.iter_mut().find(|a| a.name == dev) {
+            Some(a) => a.ips.push(ip),
+            None => out.push(Adapter { name: dev.to_string(), ips: vec![ip], has_gateway: gateway_devs.contains(&dev) }),
+        }
+    }
+    out
+}
+
+/// This computer's IPv4 addresses that a phone on the same network (or on this computer's hotspot) can reach.
+pub fn lan_addresses() -> Vec<Ipv4Addr> {
+    let adapters = if cfg!(windows) {
+        parse_ipconfig(&command_output("ipconfig", &[]))
+    } else {
+        parse_ip_addr(&command_output("ip", &["-o", "-4", "addr", "show"]), &command_output("ip", &["-4", "route", "show", "default"]))
+    };
+    let mut found = reachable_addresses(&adapters);
+    if found.is_empty() {
+        // The system tools gave nothing usable: fall back to the address the system routes outward from.
+        if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
+            if s.connect("192.0.2.1:9").is_ok() {
+                if let Ok(SocketAddr::V4(a)) = s.local_addr() {
+                    let ip = *a.ip();
+                    if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() { found.push(ip); }
+                }
+            }
+        }
+    }
     found
 }
 
@@ -347,6 +433,59 @@ fn first_certificate(value: &[u8]) -> Option<&[u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const IPCONFIG: &str = "Windows IP Configuration\r
+\r
+Ethernet adapter Ethernet 2:\r
+\r
+   Connection-specific DNS Suffix  . :\r
+   Link-local IPv6 Address . . . . . : fe80::1%7\r
+   IPv4 Address. . . . . . . . . . . : 192.168.20.50\r
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0\r
+   Default Gateway . . . . . . . . . : fe80::2%7\r
+                                       192.168.20.1\r
+\r
+Ethernet adapter VirtualBox Host-Only Network:\r
+\r
+   IPv4 Address. . . . . . . . . . . : 192.168.56.1\r
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0\r
+   Default Gateway . . . . . . . . . :\r
+\r
+Ethernet adapter vEthernet (WSL):\r
+\r
+   IPv4 Address. . . . . . . . . . . : 172.28.0.1\r
+   Default Gateway . . . . . . . . . : 172.28.0.254\r
+\r
+Wireless LAN adapter Local Area Connection* 2:\r
+\r
+   IPv4 Address. . . . . . . . . . . : 192.168.137.1\r
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0\r
+   Default Gateway . . . . . . . . . :\r
+\r
+Wireless LAN adapter Wi-Fi:\r
+\r
+   Autoconfiguration IPv4 Address. . : 169.254.3.4\r
+   Default Gateway . . . . . . . . . : 192.168.1.1\r
+\r
+Ethernet adapter Isolated:\r
+\r
+   IPv4 Address. . . . . . . . . . . : 10.9.9.9\r
+   Default Gateway . . . . . . . . . :\r
+";
+
+    #[test]
+    fn windows_lists_only_reachable_addresses() {
+        let ips = reachable_addresses(&parse_ipconfig(IPCONFIG));
+        assert_eq!(ips, vec![Ipv4Addr::new(192, 168, 20, 50), Ipv4Addr::new(192, 168, 137, 1)]);
+    }
+
+    #[test]
+    fn linux_lists_only_reachable_addresses() {
+        let addr = "1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 192.168.1.5/24 brd 192.168.1.255 scope global eth0\n3: docker0    inet 172.17.0.1/16 scope global docker0\n4: wg0    inet 10.8.0.2/24 scope global wg0\n5: virbr0    inet 192.168.122.1/24 scope global virbr0\n";
+        let route = "default via 192.168.1.1 dev eth0 proto dhcp metric 100\ndefault dev wg0 scope link\n";
+        let ips = reachable_addresses(&parse_ip_addr(addr, route));
+        assert_eq!(ips, vec![Ipv4Addr::new(192, 168, 1, 5)]);
+    }
     use std::io::{Read as _, Write as _};
 
     static LOCK: Mutex<()> = Mutex::new(());

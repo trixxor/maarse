@@ -13,8 +13,8 @@ hold sends the app file; the other phone installs it.
 3. Choose **Quick Share** (also called Nearby Share) or **Bluetooth**, and then
    the other phone.
 
-The app is about 90 MB. Quick Share takes under a minute. Bluetooth takes
-several minutes.
+The app is about 15 MB. Quick Share takes a few seconds. Bluetooth takes
+a few minutes.
 
 The page also shows a **code** in four short lines. Read it out to the other
 person: when they have installed the app, the same code appears on their page

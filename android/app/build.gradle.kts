@@ -54,7 +54,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 // maarse-host as a native library (maarse-android crate), built with cargo-ndk.

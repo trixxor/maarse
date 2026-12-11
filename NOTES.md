@@ -101,3 +101,23 @@
 - Docs: docs/reference/games.md, docs/user/games.md updated.
 - First games request on the host parses ~550k words (builds both lists once).
 - Tests (2026-12-11): hostrules 119 passed; maarse-host 359 passed, 5 ignored; Android 166 unit tests, 0 failures, assembleDebug ok (APK 97.96 MB debug, assets +1.28 MB gz +0.04 MB licences); games_browser_test all passed (first run failed once: random rack had no word from the test's 40-word list, second run passed - pre-existing flake). Release host exe 14.75 MB (about +1.28 MB from the embedded gz).
+
+## Real phone vs PC games (2026-12-11)
+
+Galaxy A71 (debug APK of this branch) against a separate PC test host built from this branch (own data folder, web port 18080, `--public` so both sides joined nj01, nothing faked). A plain chat message arrived both ways first (PC to phone, "Delivered"; phone to PC, "Delivered").
+
+| Game | Started from | Result | Move delay |
+|---|---|---|---|
+| Four in a row | PC | pass, phone won with four in column 4, PC saw "lost" | 1 to 4 s |
+| Rock-paper-scissors | PC | pass, best of five finished 0:3, round list correct | 1 to 8 s |
+| Chess | phone | pass: 4 moves each side, a capture (exd4, Qxd4), PC offered a draw with its move, phone tapped "Accept draw", both showed "A draw" | under 1 s to 6 s |
+| Backgammon | PC | pass: accept, 3 PC turns and 2 phone turns, then the phone gave up, PC showed "won" | 1 to 7 s |
+| Tilewords, Danish | PC | pass: PC played BINDE (20), phone played HELT through the E (10 points, preview correct), PC passed, phone swapped 2 tiles, then PC gave up | 1 to 6 s |
+
+Findings:
+- Games must be started toward the person (account) address. The phone is the master device of account 886d...; its messages and game moves come from the account address, not from the device address ed21... A game offered to the device address was received and shown on the phone, but the phone's answer arrived under the account address, so the PC game stayed "offered" for ever. Offering the same game to the account address worked at once. Not fixed: the host does not map a device address to its account for games. A person adding a contact by the node address of a linked phone will hit this.
+- The PC web client showed the phone only as "Unnamed 886d" in the Tilewords header while the phone shows its own name "hjujuu".
+- On the phone, Chess, Backgammon and Tilewords are full screen and edge to edge; tiles and rack (about 140 px wide) are easy to hit. Four in a row and Rock-paper-scissors stay in a dialog (board about 710 px of 1080 wide).
+- Phone backgammon points have no content description for rings (yellow) or targets (green); only a screenshot shows which points can be tapped.
+- No app crashes in `adb logcat` (no FATAL EXCEPTION).
+- Screenshots: scratchpad `real-*.png` (four-invited, four-won, chess-black, chess-draw-offer, backgammon-invited, backgammon-turn, backgammon-myturn, words-invited, words-myturn, words-preview, words-swap).

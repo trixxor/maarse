@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.filled.Info
@@ -266,7 +267,11 @@ fun GameStrip(peer: String, failed: Boolean = false, onOpen: (String) -> Unit) {
     var list by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     val urgent = games.any { it.mine && !it.finished }
-    val shown = games.take(2).joinToString(", ") { stripEntry(it) } + if (games.size > 2) ", +" + (games.size - 2) else ""
+    // Two entries when they are short, else one; the rest is counted so the line never cuts a name.
+    val entries = games.map { stripEntry(it) }
+    val two = entries.size > 1 && entries[0].length + entries[1].length <= 34
+    val take = if (two) 2 else 1
+    val shown = entries.take(take).joinToString(", ") + if (games.size > take) ", +" + (games.size - take) else ""
     Row(
         Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
             .background(if (urgent) cs.primaryContainer else cs.surfaceContainer).clickable { list = true }.padding(start = 8.dp, end = 6.dp),
@@ -276,7 +281,7 @@ fun GameStrip(peer: String, failed: Boolean = false, onOpen: (String) -> Unit) {
         RawText(tr("Games") + ": " + shown, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal,
             color = if (urgent) cs.onPrimaryContainer else cs.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if (failed) Icon(Icons.Default.Warning, tr("The last move could not be sent"), tint = cs.error, modifier = Modifier.size(20.dp))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.outline)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (urgent) cs.onPrimaryContainer else cs.outline)
     }
     if (list) EditSheet(tr("Games with {0}", peerName(peer)), { list = false }) {
         if (failed) Text("The last move could not be sent. Open the game and use Send again.", color = cs.error, style = MaterialTheme.typography.bodyMedium)
@@ -372,7 +377,11 @@ fun GamePicker(peer: String, only: String? = null, onDone: () -> Unit, onStarted
                 if (langs.isEmpty()) Text("No word list is installed yet. Put a list for a language in the words folder of the app's files (for example da.txt, one word per line).")
                 else {
                     Text("Choose the language of the words.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SegmentedTabs(langs.map { it.second }, language.coerceIn(0, langs.size - 1), { language = it }, Modifier.padding(horizontal = 0.dp))
+                    // The control brings its own 16 dp margin; the sheet has one already.
+                    SegmentedTabs(langs.map { it.second }, language.coerceIn(0, langs.size - 1), { language = it }, Modifier.layout { m, c ->
+                        val extra = 32.dp.roundToPx(); val p = m.measure(c.copy(maxWidth = c.maxWidth + extra, minWidth = c.maxWidth + extra))
+                        layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
+                    })
                     Button(onClick = { start(kind, langs[language.coerceIn(0, langs.size - 1)].first) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Challenge") }
                 }
                 TextButton(onClick = { licence = true }, Modifier.heightIn(min = 48.dp)) { Text("Word lists: Stavekontrolden and SCOWL", style = MaterialTheme.typography.labelMedium) }

@@ -603,7 +603,7 @@ async function pollEvents() {
 async function pollLog() {
   if (page === "log") try {
     const r = await get("/api/service/log?since=" + logSince);
-    for (const l of r.lines || []) { logText += (l.err ? "! " : "") + l.text + "\n"; }
+    for (const l of r.lines || []) { logText += (l.t ? new Date(l.t).toLocaleString("sv-SE") + "  " : "") + (l.err ? "! " : "") + l.text + "\n"; }
     if (r.last != null) logSince = r.last;
     if (logText.length > 300000) logText = logText.slice(-200000);
     const el = $("log"), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;

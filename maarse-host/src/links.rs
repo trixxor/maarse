@@ -640,12 +640,17 @@ fn run_tcp_modem(mut stream: TcpStream, name: String, tx: Sender<In>) {
         let deadline = Instant::now() + crate::dht::RPC_TIMEOUT;
         if crate::dht::read_by(&mut reader, &mut len[1..], deadline).is_none() { break; }
         let n = u16::from_le_bytes(len) as usize;
-        if n < 2 || n > MAX_PACKET + 1 {
+        // A modem's own frames (counters, update replies) are companion frames of
+        // up to MAX_FRAME bytes, longer than a LoRa packet; only those may exceed it.
+        if n < 2 || n > maarse_core::companion::MAX_FRAME + 1 {
             break; // Not a modem stream: close.
         }
         let mut data = vec![0u8; n];
         if crate::dht::read_by(&mut reader, &mut data, deadline).is_none() {
             break;
+        }
+        if n > MAX_PACKET + 1 && !matches!(data[0], 0x7D | 0x7E) {
+            break; // An over-long LoRa packet: not a modem stream.
         }
         // A reply to a firmware update (marker 0x7D): the companion event.
         if data[0] == 0x7D {
@@ -674,6 +679,36 @@ fn run_tcp_modem(mut stream: TcpStream, name: String, tx: Sender<In>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The modem's own counters (marker 0x7E) are companion frames of up to 300 bytes, longer than a
+    /// LoRa packet. The link must stay up for them (it was closed at the first one, every ~30 s).
+    #[test]
+    fn a_wifi_modem_link_survives_a_full_size_counters_frame() {
+        use std::net::TcpListener;
+        // The firmware update registry is global: do not run beside the update test.
+        let _one = crate::fwupdate::tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, _rx) = channel::<In>();
+        let host = thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            run_tcp_modem(s, "wifi-modem 127.0.0.1".into(), tx);
+        });
+        let mut node = TcpStream::connect(addr).unwrap();
+        for size in [maarse_core::companion::MAX_FRAME, 40] {
+            let mut out = ((size + 1) as u16).to_le_bytes().to_vec();
+            out.push(0x7E);
+            out.extend(std::iter::repeat(0x91).take(size));
+            node.write_all(&out).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!host.is_finished(), "the host closed the modem link after a full-size counters frame");
+        // An over-long frame that is not one of the modem's own still ends the link.
+        let mut bad = 301u16.to_le_bytes().to_vec();
+        bad.extend(std::iter::repeat(0x10).take(301));
+        node.write_all(&bad).unwrap();
+        host.join().unwrap();
+    }
 
     /// A Wi-Fi modem is updated over its own link: the commands go out as `0xFF 'O' 'T' | frame`, the
     /// replies come back as `0x7D | frame`, and the node runs the firmware's own receiver.

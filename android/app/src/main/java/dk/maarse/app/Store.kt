@@ -111,6 +111,15 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "maarse.db", null, 2) {
         return true
     }
 
+    /**
+     * A received file from the host's history that the app has: imported from the history before, or received live
+     * (no history id yet) from the same conversation around the same time.
+     */
+    fun hasHistFile(histId: Long, conv: String, mime: String, ts: Long): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM msg WHERE hist_id = ? OR (conv = ? AND mine = 0 AND mime = ? AND hist_id IS NULL AND ABS(ts - ?) < 120000) LIMIT 1",
+        arrayOf("$histId", conv, mime, "$ts"),
+    ).use { it.moveToFirst() }
+
     fun setStatus(id: Long, status: String, msgId: Long? = null) {
         val v = ContentValues().apply { put("status", status); if (msgId != null) put("msg_id", msgId) }
         writableDatabase.update("msg", v, "id = ?", arrayOf("$id"))

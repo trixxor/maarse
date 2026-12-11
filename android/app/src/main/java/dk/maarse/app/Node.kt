@@ -1382,8 +1382,9 @@ object Node : LinkListener {
 
     /** The host keeps every message: import into the app's database (once, by the host's id). */
     private fun onHistory(ev: Ev.HistoryItem) {
-        // Files: the app keeps them itself; the host's history has only their names.
-        if (ev.kind == 3) return
+        // Files: the app keeps what it received live itself; the host's history has only their names, and the
+        // host still has the file (a file that came in while the app was not connected, or a copy from another device).
+        if (ev.kind == 3) return onHistoryFile(ev)
         val conv = (if (ev.kind == 2) "ch:" else "dm:") + ev.conv
         val text = String(ev.content)
         val st = if (ev.outgoing) HIST_STATUS.getOrElse(ev.st) { "sent" } else ""
@@ -1394,6 +1395,38 @@ object Node : LinkListener {
         if (db.adopt(ev.id, conv, ev.outgoing, ev.from, text, ev.ts * 1000)) return
         val row = db.insert(Msg(0, conv, ev.outgoing, ev.from, text, ev.ts * 1000, st, ev.msgId, ev.hops, region = if (ev.outgoing) 0 else ev.region), ev.id)
         if (row > 0) bump()
+    }
+
+    private val histFilesBusy = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    /** A received file in the host's history that this app does not have yet: fetched from the host and kept like a live one. */
+    private fun onHistoryFile(ev: Ev.HistoryItem) {
+        if (ev.outgoing || ev.content.size < 5) return
+        val ml = ev.content[4].toInt() and 0xff
+        if (ev.content.size < 5 + ml) return
+        val mime = String(ev.content, 5, ml)
+        val name = String(ev.content, 5 + ml, ev.content.size - 5 - ml)
+        if (Pages.isPageFile(mime, name)) return
+        val conv = "dm:${ev.conv}"
+        if (db.hasHistFile(ev.id, conv, mime, ev.ts * 1000) || !histFilesBusy.add(ev.id)) return
+        val (base, key) = hostBase() ?: run { histFilesBusy.remove(ev.id); return }
+        Thread {
+            try {
+                val url = (base + "/api/files/received").toHttpUrlOrNull()?.newBuilder()
+                    ?.addQueryParameter("conv", ev.conv)?.addQueryParameter("name", name)?.addQueryParameter("mime", mime)?.build() ?: return@Thread
+                val req = okhttp3.Request.Builder().url(url).apply { if (key.isNotEmpty()) header("Authorization", "Bearer $key") }.build()
+                val data = http.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null } ?: return@Thread
+                if (data.isEmpty() || data.size > 16 * 1024 * 1024) return@Thread
+                val file = java.io.File(attachDir(), "${System.currentTimeMillis()}_${name.replace(Regex("[^A-Za-z0-9._-]"), "_")}")
+                file.writeBytes(data)
+                val row = db.insert(Msg(0, conv, false, ev.from, fileLabel(mime, name, data), ev.ts * 1000, "", 0, 0), ev.id)
+                if (row > 0) { db.setFile(row, file.path, mime); bump() } else file.delete()
+            } catch (e: Exception) {
+                note("History file skipped: ${e.message}")
+            } finally {
+                histFilesBusy.remove(ev.id)
+            }
+        }.start()
     }
 
     private fun onAlert(a: Ev.Alert) {

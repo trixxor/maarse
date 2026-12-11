@@ -854,6 +854,25 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
                 Err(e) => reply(&mut stream, "404 Not Found", "text/plain; charset=utf-8", e),
             }
         }
+        // A file received from a contact (kept in <data>/files), for the history: the clients ask for it by
+        // conversation and file name, because the history keeps only the name.
+        ("GET", "/api/files/received") => {
+            let get = |key: &str| url_decode(query.split('&').find_map(|kv| kv.strip_prefix(key).and_then(|v| v.strip_prefix('='))).unwrap_or(""));
+            let (conv, name, mime) = (get("conv"), get("name"), get("mime"));
+            if conv.len() < 8 || !conv.is_char_boundary(8) || !conv[..8].chars().all(|c| c.is_ascii_hexdigit()) {
+                return reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", "Which conversation?");
+            }
+            let stored = format!("{}-{}", conv[..8].to_ascii_lowercase(), crate::node::safe_name(name.as_bytes()));
+            match std::fs::read(data_dir.join("files").join(stored)) {
+                Ok(d) => {
+                    // Only types a screen shows without running anything are shown; the rest is a download.
+                    let shown = matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "audio/ogg" | "audio/mpeg" | "audio/mp4" | "audio/webm" | "audio/wav" | "video/mp4" | "video/webm");
+                    let (ctype, extra) = if shown { (mime.as_str(), "Content-Security-Policy: sandbox; default-src 'none'\r\n") } else { ("application/octet-stream", "Content-Security-Policy: sandbox\r\nContent-Disposition: attachment\r\n") };
+                    send(&mut stream, "200 OK", ctype, extra, &d)
+                }
+                Err(_) => reply(&mut stream, "404 Not Found", "text/plain; charset=utf-8", "The file is not on this host"),
+            }
+        }
         ("PUT", "/api/pages/file") | ("DELETE", "/api/pages/file") | ("POST", "/api/pages/mkdir") => {
             let rel = url_decode(query.split('&').find_map(|kv| kv.strip_prefix("path=")).unwrap_or(""));
             let result = match method {

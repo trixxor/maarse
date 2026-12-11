@@ -13477,10 +13477,25 @@ function histMsg(ev) {
     const size = rd32(ev.content, 0), ml = ev.content[4];
     const mime = dec.decode(ev.content.slice(5, 5 + ml)), name = dec.decode(ev.content.slice(5 + ml));
     m.text = `📎 ${name} (${Math.ceil(size / 1024)} KB${mime ? ", " + mime : ""}) – the file is not stored in the history`;
+    // A file from a contact is kept on the host: fetch it, so it can be opened again after a reload.
+    if (!ev.outgoing) { m.name = name; m.mime = mime; m.size = size; histFileLoad(m, ev.conv); }
   } else m.text = dec.decode(ev.content);
   if (ev.outgoing) { m.status = HIST_STATUS[ev.st] || "sent"; if (ev.msgId !== "0") { m.msgId = ev.msgId; state.byMsgId.set(ev.msgId, m); } }
   else { m.hops = ev.hops; m.region = ev.region; }
   return m;
+}
+// A received file that the host still has: shown as a picture or a download link, like one that came in live.
+async function histFileLoad(m, convHex) {
+  if (!m.name || /^_.*\//.test(m.name)) return; // page files belong to Pages
+  try {
+    const { base, headers } = hsBase();
+    const q = `conv=${convHex}&name=${encodeURIComponent(m.name)}&mime=${encodeURIComponent(m.mime || "")}`;
+    const r = await fetch(`${base}/api/files/received?${q}`, { headers, cache: "no-store" });
+    if (!r.ok) return; // the host does not have it (any more): the line about the history stays
+    m.url = URL.createObjectURL(await r.blob());
+    m.text = m.mime?.startsWith("image/") ? "" : `${m.name} (${Math.ceil(m.size / 1024)} KB)`;
+    renderChat();
+  } catch {}
 }
 // Inserts by id (oldest first) and skips duplicates.
 function histInsert(key, msgs) {

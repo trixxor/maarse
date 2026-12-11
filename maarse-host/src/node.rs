@@ -670,7 +670,7 @@ fn normalize_channel(name: &str) -> (String, [u8; 32]) {
 }
 
 /// File name without paths and odd characters.
-fn safe_name(name: &[u8]) -> String {
+pub(crate) fn safe_name(name: &[u8]) -> String {
     let s: String = String::from_utf8_lossy(name)
         .chars()
         .filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' '))

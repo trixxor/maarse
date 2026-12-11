@@ -72,6 +72,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Mic
@@ -200,7 +201,7 @@ private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -
                 if (m?.mine == true) DeliveryIcon(m.status, channel)
                 if (m == null) Text("No messages yet", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else RawText(
-                    (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + m.text,
+                    (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -397,6 +398,9 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
     var error by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<Msg?>(null) }
+    var pickGame by remember(conv) { mutableStateOf(false) }
+    var pickOnly by remember(conv) { mutableStateOf<String?>(null) }
+    var openGame by remember(conv) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     DisposableEffect(conv) {
         Node.openConv = conv
@@ -438,6 +442,13 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                     else perm.launch(android.Manifest.permission.RECORD_AUDIO)
                 }) { Icon(Icons.Default.Call, "Call (over the internet)") }
             }
+            if (isDm && !ownAccount) IconButton(onClick = { pickOnly = null; pickGame = true }) { Icon(Icons.Default.SportsEsports, "Play a small game with them") }
+        }
+        if (isDm && !ownAccount) {
+            val peer = conv.substringAfter(":")
+            GameStrip(peer) { openGame = it }
+            if (pickGame) GamePicker(peer, pickOnly, onDone = { pickGame = false }) { pickGame = false; openGame = it }
+            openGame?.let { id -> GameDialog(peer, id, onDone = { openGame = null }) { kind -> openGame = null; pickOnly = kind; pickGame = true } }
         }
         if (areaOpen) AreaSheet(Node.channelArea(conv), meshcore = false, onDismiss = { areaOpen = false }, onPick = { Node.setChannelArea(conv, it); areaOpen = false })
         if (areaOptions.isNotEmpty()) AreaFilterRow(areaOptions, areaFilter) { v ->
@@ -465,7 +476,12 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
                             val h = Mentions.handle(name)
                             if (!text.contains(h)) text = (if (text.isEmpty() || text.endsWith(" ")) text else "$text ") + h
                         },
-                        onLong = { menu = m }) { shown = if (shown == m.id) null else m.id }
+                        onLong = { menu = m },
+                        // The newest running game of that name, or the newest finished one.
+                        onGame = { line ->
+                            val mine = dk.maarse.app.Games.games.value.filter { it.peer == conv.substringAfter(":") && line.contains(it.name) }
+                            openGame = (mine.firstOrNull { !it.finished } ?: mine.firstOrNull())?.id
+                        }) { shown = if (shown == m.id) null else m.id }
                 }
             }
         }
@@ -616,7 +632,7 @@ private fun MessageMenu(m: Msg, onRoute: () -> Unit, onDone: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (m.file == null) TextButton(onClick = {
-                    ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Message", m.text)); onDone()
+                    ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Message", dk.maarse.app.GameText.display(m.text))); onDone()
                 }) { Text("Copy text") }
                 // Traffic shown (Settings > Traffic and debugging): the journey of your own message.
                 if (traffic && m.mine) TextButton(onClick = { dk.maarse.app.Traffic.open(m); onDone(); onRoute() }) { Text("Show the route") }
@@ -731,11 +747,13 @@ private fun BubbleMeta(m: Msg, isDm: Boolean, area: String = "") {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, area: String = "", onSender: (String) -> Unit, onMention: (String) -> Unit, onLong: () -> Unit, onTap: () -> Unit) {
+private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, area: String = "", onSender: (String) -> Unit, onMention: (String) -> Unit, onLong: () -> Unit, onGame: (String) -> Unit = {}, onTap: () -> Unit) {
     val mine = m.mine
+    val game = isDm && dk.maarse.app.GameText.isGame(m.text)
+    val body = if (game) dk.maarse.app.GameText.display(m.text) else m.text
     val progress = fileProgress(m)
     val plain = m.file == null || !(m.mime == Voice.MIME || m.mime?.startsWith("image/") == true)
-    val compact = m.file == null && progress == null && m.text.length <= 22 && !m.text.contains("\n")
+    val compact = !game && m.file == null && progress == null && m.text.length <= 22 && !m.text.contains("\n")
     Column {
         BubbleFrame(mine, onClick = onTap, onLong = onLong) {
             // In a channel: tap the sender to mention them (@name), press and hold to see them and write directly.
@@ -758,7 +776,8 @@ private fun Bubble(m: Msg, isDm: Boolean, open: Boolean, lastOwn: Boolean, area:
                 BubbleMeta(m, isDm, area)
             } else {
                 // A picture or a voice message speaks for itself.
-                if (plain) MessageText(m.text, color)
+                if (plain) MessageText(body, color)
+                if (game) TextButton(onClick = { onGame(dk.maarse.app.GameText.shown(m.text)) }) { Text("Open game") }
                 Box(Modifier.align(Alignment.End)) { BubbleMeta(m, isDm, area) }
             }
             if (open || (mine && lastOwn)) {

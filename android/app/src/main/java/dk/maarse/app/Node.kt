@@ -128,6 +128,7 @@ object Node : LinkListener {
         prefs = Prefs(app)
         Traffic.load(app)
         History.init(app)
+        Games.init(app)
         main.post { WarSync.due(app) }
         OfflineMap.init(app)
         SweepStore.init(app)
@@ -145,8 +146,15 @@ object Node : LinkListener {
         runCatching { db.writableDatabase.delete("msg", "text = ? AND file IS NULL", arrayOf("📎 file (not kept in the history)")) }
     }
 
+    /** Device address to the person it claims to belong to (from announces). A person has no announce of its own. */
+    private val personOfDevice = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The name a device that claims to belong to this person calls itself (chats and games come from the person's address). */
+    private fun nameViaDevice(addr: String): String? =
+        personOfDevice.entries.firstOrNull { it.value == addr && nodes.value[it.key]?.name?.isNotEmpty() == true }?.let { nodes.value[it.key]?.name }
+
     fun label(addr: String): String =
-        if (addr == person.value?.person) tr("My other device") else nicknames.value[addr] ?: nodes.value[addr]?.name?.let { "~$it" } ?: shortAddr(addr)
+        if (addr == person.value?.person) tr("My other device") else nicknames.value[addr] ?: (nodes.value[addr]?.name ?: nameViaDevice(addr))?.let { "~$it" } ?: shortAddr(addr)
 
     fun convTitle(conv: String): String {
         val (k, a) = conv.split(":", limit = 2)
@@ -1236,6 +1244,7 @@ object Node : LinkListener {
                 infoAt = System.currentTimeMillis()
                 me.value = Me(ev.addr, ev.maxText, ev.maxFile, ev.repeater, ev.version, me.value?.name ?: "")
                 myKey.value = ev.identity
+                Games.connected(ev.addr)
                 note("Node ${shortAddr(ev.addr)} (protocol v${ev.version}, ${ev.maxText} bytes per message)")
             }
             is Ev.Name -> me.update { it?.copy(name = ev.name) }
@@ -1263,6 +1272,7 @@ object Node : LinkListener {
             is Ev.Route -> heard(ev.dest) { it.copy(hops = ev.hops) }
             is Ev.NodeInfo -> heard(ev.addr) {
                 ev.caps?.let { Pages.noteCaps(ev.addr, it) }
+                ev.personAddr?.let { p -> personOfDevice[ev.addr] = p }
                 it.copy(hops = ev.hops, name = ev.name ?: it.name, mv = ev.mv ?: it.mv, usb = ev.usb ?: it.usb, lat = ev.lat ?: it.lat, lon = ev.lon ?: it.lon, role = ev.role ?: it.role, person = ev.person || it.person, prec = ev.prec ?: it.prec)
             }
             is Ev.Sent -> pending.remove(ev.req)?.let { setStatus(it, "sent", ev.msgId) }
@@ -1309,7 +1319,8 @@ object Node : LinkListener {
             is Ev.Direct -> {
                 heard(ev.from) { it.copy(hops = ev.hops) }
                 incoming("dm:${ev.from}", ev.from, ev.text, ev.hops, label(ev.from))
-                AtakBridge.onDirect(ev.from, ev.text)
+                Games.receive(ev.from, ev.text)
+                if (!GameText.isGame(ev.text)) AtakBridge.onDirect(ev.from, ev.text)
             }
             is Ev.Channel -> incoming("ch:${ev.channel}", ev.from, ev.text, ev.hops,
                 "#${channels.value[ev.channel]?.let { Areas.baseName(it) } ?: "channel"} · ${label(ev.from)}", ev.region)
@@ -1376,6 +1387,7 @@ object Node : LinkListener {
         val conv = (if (ev.kind == 2) "ch:" else "dm:") + ev.conv
         val text = String(ev.content)
         val st = if (ev.outgoing) HIST_STATUS.getOrElse(ev.st) { "sent" } else ""
+        if (ev.kind != 2) Games.receive(ev.conv, text, ev.outgoing, ev.ts)
         // A message this app sent already has a row; the host's copy only updates it.
         val existing = if (ev.outgoing && ev.msgId != 0L) db.byMsgId(ev.msgId) else null
         if (existing != null) { db.setStatus(existing, st); bump(); return }

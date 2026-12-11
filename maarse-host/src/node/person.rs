@@ -362,7 +362,12 @@ impl Node {
 
     /// Messages from a device of a person are shown as from the person.
     pub(super) fn person_peer(&self, from: &Address) -> Address {
-        self.persons.person_of(from).unwrap_or(*from)
+        let person = self.persons.person_of(from).unwrap_or(*from);
+        if person != *from {
+            // The games must know that a move from the person can answer a game offered to the device.
+            crate::games::note_link(&from.to_string(), &person.to_string());
+        }
+        person
     }
 
     // ---------- commands ----------

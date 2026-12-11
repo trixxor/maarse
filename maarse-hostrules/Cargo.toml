@@ -13,6 +13,6 @@ license.workspace = true
 maarse-core = { version = "0.1.0", path = "../maarse-core" }
 maarse-crypto = { version = "0.1.0", path = "../maarse-crypto" }
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
+# The games: JSON in and out, and the hashes of the move chain.
 serde_json = "1"
+sha2 = "0.10"

@@ -1,0 +1,213 @@
+package dk.maarse.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The text of a game message: a line for people and the game's bytes, which no screen shows. */
+object GameText {
+    private val BYTES = Regex(" \\[mg1:[A-Za-z0-9_-]{8,}]$")
+
+    fun isGame(text: String) = BYTES.containsMatchIn(text)
+
+    /** What people read (and hear in the car). */
+    fun shown(text: String): String =
+        if (isGame(text)) text.replace(BYTES, "").replace(" (Needs Games in Må:rse.)", "") else text
+
+    /** A message as a screen, a notification or the car gives it: a game's line is translated, people's words are not. */
+    fun display(text: String): String = if (isGame(text)) tr(shown(text)) else text
+}
+
+/** One game as the shared rules describe it (`maarse_hostrules::games`). */
+data class Game(
+    val peer: String,
+    val id: String,
+    val game: String,
+    val name: String,
+    val rules: String,
+    val status: String,
+    val yourTurn: Boolean,
+    val finished: Boolean,
+    val gaveUp: Boolean,
+    val sendAgain: Boolean,
+    val warning: String?,
+    val board: JSONObject,
+) {
+    /** The person has something to do here. */
+    val mine get() = yourTurn || status == "invited"
+
+    /** The status in words; `who` is the other player's name. */
+    fun statusWords(who: String, tr: (String, String) -> String): String = tr(
+        when (status) {
+            "invited" -> "{0} asks you to play"
+            "your_turn" -> "Your turn"
+            "offered", "waiting" -> "Waiting for {0}"
+            "won" -> if (gaveUp) "You won: {0} gave up" else "You won"
+            "lost" -> if (gaveUp) "You gave up" else "You lost"
+            "draw" -> "A draw"
+            "declined" -> "{0} said no"
+            "refused" -> "You said no"
+            "cancelled" -> "The game was taken back"
+            else -> "Played on your other screen"
+        },
+        who,
+    )
+}
+
+/** `choices`: the languages of a word game as (key, name) pairs, null for games without a choice of that kind. */
+data class GameKind(val game: String, val name: String, val rules: String, val firstChoice: Boolean, val choices: List<Pair<String, String>>? = null)
+
+/** The answer to one request: whether it worked, what to send and every game. */
+class GameReply(
+    val error: String?,
+    val send: List<Pair<String, String>>,
+    val games: List<Game>?,
+    val catalog: List<GameKind>,
+    val preview: JSONObject? = null,
+) {
+    companion object {
+        private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+        fun parse(json: String): GameReply {
+            val o = JSONObject(json)
+            return GameReply(
+                if (o.optBoolean("ok")) null else o.optString("error"),
+                o.optJSONArray("send").objects().map { it.getString("peer") to it.getString("text") },
+                o.optJSONArray("games")?.objects()?.map {
+                    Game(
+                        it.getString("peer"), it.getString("id"), it.getString("game"), it.getString("name"), it.getString("rules"),
+                        it.getString("status"), it.getBoolean("your_turn"), it.getBoolean("finished"), it.getBoolean("gave_up"),
+                        it.getBoolean("send_again"), if (it.isNull("warning")) null else it.getString("warning"), it.getJSONObject("board"),
+                    )
+                },
+                o.optJSONArray("catalog").objects().map { k ->
+                    GameKind(k.getString("game"), k.getString("name"), k.getString("rules"), k.getBoolean("first_choice"),
+                        k.optJSONArray("choices").objects().map { it.getString("key") to it.getString("name") }.takeIf { k.has("choices") })
+                },
+                o.optJSONObject("preview"),
+            )
+        }
+    }
+}
+
+/** What the chess board does with a tap on a square (the web client's `choose`/`onclick`). */
+sealed interface ChessTap {
+    /** Select (or unselect, `null`) a piece. */
+    data class Select(val square: Int?) : ChessTap
+    /** Several moves reach the square: ask which piece the pawn becomes (move texts like "e7e8q"). */
+    data class Promotion(val moves: List<String>) : ChessTap
+    /** One move: preview it. */
+    data class Preview(val move: String) : ChessTap
+}
+
+/** Pure logic of the chess and backgammon screens; the wording and rules match the web client. */
+object GameBoards {
+    class ChessMove(val from: Int, val to: Int, val text: String)
+
+    fun chessMoves(board: JSONObject): List<ChessMove> {
+        val a = board.optJSONArray("moves") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONArray(it).let { m -> ChessMove(m.getInt(0), m.getInt(1), m.getString(2)) } }
+    }
+
+    fun chessTap(moves: List<ChessMove>, sel: Int?, i: Int): ChessTap {
+        val found = if (sel == null) emptyList() else moves.filter { it.from == sel && it.to == i }
+        return when {
+            found.size > 1 -> ChessTap.Promotion(found.map { it.text })
+            found.size == 1 -> ChessTap.Preview(found[0].text)
+            else -> ChessTap.Select(if (sel == i) null else i)
+        }
+    }
+
+    /** Algebraic name of square index `i` seen from our side. */
+    fun squareName(i: Int, white: Boolean): String {
+        val file = if (white) i % 8 else 7 - i % 8
+        val rank = if (white) 8 - (i shr 3) else (i shr 3) + 1
+        return "abcdefgh"[file].toString() + rank
+    }
+
+    /** The move text sent: a trailing "=" offers a draw. */
+    fun chessSend(part: String, offerDraw: Boolean) = part + if (offerDraw) "=" else ""
+
+    val CHESS_END = mapOf(
+        "mate" to "Checkmate.",
+        "stalemate" to "Stalemate: no move is possible. A draw.",
+        "repetition" to "The same position three times. A draw.",
+        "fifty" to "50 moves without a capture or a pawn move. A draw.",
+        "material" to "Too few pieces to checkmate. A draw.",
+        "agreed" to "A draw by agreement.",
+    )
+
+    class Step(val from: Int, val die: Int, val to: Int)
+
+    fun steps(board: JSONObject): List<Step> {
+        val a = board.optJSONArray("steps") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONArray(it).let { s -> Step(s.getInt(0), s.getInt(1), s.getInt(2)) } }
+    }
+
+    /** Two dice may reach the same place when bearing off: use the smaller one and keep the larger for later. */
+    fun stepTo(steps: List<Step>, sel: Int?, to: Int): Step? =
+        if (sel == null) null else steps.filter { it.from == sel && it.to == to }.minByOrNull { it.die }
+
+    /** The part of a move one step makes: "from.die". */
+    fun stepPart(s: Step) = "${s.from}.${s.die}"
+
+    /** The parts joined for a preview ("from.die,..."). */
+    fun join(parts: List<String>) = parts.joinToString(",")
+
+    /** What "Send move" sends: the steps joined, or "pass" when nothing could move. */
+    fun backgammonSend(parts: List<String>) = if (parts.isEmpty()) "pass" else join(parts)
+
+    /** Which of the dice shown are already used, given the dice still `left`. */
+    fun usedDice(dice: List<Int>, left: List<Int>): List<Pair<Int, Boolean>> {
+        val faces = if (dice.size == 2 && dice[0] == dice[1]) List(4) { dice[0] } else dice
+        val rest = left.toMutableList()
+        return faces.map { n -> val i = rest.indexOf(n); if (i >= 0) rest.removeAt(i); n to (i < 0) }
+    }
+
+    /** The line about the other side's last turn (null: nothing to say). `who` is their name. */
+    fun lastTurn(mine: Boolean, moved: Int, a: Int, b: Int, who: String, tr: (String, Array<Any>) -> String): String? =
+        if (mine) (if (moved == 0) tr("You rolled {0} and {1} and could not move.", arrayOf(a, b)) else null)
+        else if (moved > 0) tr("{0} rolled {1} and {2}.", arrayOf(who, a, b))
+        else tr("{0} rolled {1} and {2} and could not move.", arrayOf(who, a, b))
+
+    // ---- the word tile game (the web client's GM_BOARDS.words) ----
+
+    /** The rack without the tiles already put on the board: a blank part ("r.c.L*") uses the "?" tile. */
+    fun wordsLeft(rack: List<String>, parts: List<String>): List<String> {
+        val left = rack.toMutableList()
+        for (p in parts) {
+            val i = left.indexOf(if (p.endsWith("*")) "?" else p.split(".")[2])
+            if (i >= 0) left.removeAt(i)
+        }
+        return left
+    }
+
+    /** The part a tile on a square makes: "row.col.L", with a trailing "*" for a blank. Null: a blank without a letter. */
+    fun wordsPart(pos: Int, size: Int, tile: String, letter: String?): String? {
+        val l = if (tile == "?") letter ?: return null else tile
+        return "${pos / size}.${pos % size}.$l" + if (tile == "?") "*" else ""
+    }
+
+    /** The parts without the tile put on `pos`. */
+    fun wordsWithout(parts: List<String>, pos: Int, size: Int) =
+        parts.filter { p -> p.split(".").let { it[0].toInt() * size + it[1].toInt() } != pos }
+
+    /** The text sent to swap the rack tiles at these places (a blank is "?"). */
+    fun wordsSwap(left: List<String>, picked: List<Int>) = "swap:" + picked.joinToString("") { left[it] }
+
+    /** The squares of the board that are new in the move being made. */
+    fun wordsPlaced(b: JSONObject, hasParts: Boolean): Set<Int> {
+        val a = if (hasParts) b.optJSONArray("placed") else null
+        return if (a == null) emptySet() else (0 until a.length()).map { a.getInt(it) }.toSet()
+    }
+
+    /** A lower case letter on the board is a blank. */
+    fun wordsIsBlank(cell: String) = cell.isNotEmpty() && cell == cell.lowercase() && cell != cell.uppercase()
+
+    /** The premium square: 2W, 3W, 2L or 3L (null: none). */
+    fun wordsPremium(p: Char): String? = when (p) { 'D' -> "2W"; 'T' -> "3W"; 'd' -> "2L"; 't' -> "3L"; else -> null }
+
+    /** What to tell the person about the next step; same texts as the web client. */
+    fun wordsHint(blankPicked: Boolean, letter: String?, selected: Boolean) =
+        if (blankPicked && letter == null) "Choose the letter the blank stands for, then tap a square."
+        else if (!selected) "Tap one of your tiles, then a square." else "Now tap a square."
+}

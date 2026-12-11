@@ -1327,6 +1327,13 @@ again. Releases up to 0.9.15 ignore the command on a radio node: a file sent or
 received through a radio cannot be stopped from the app, although the web client
 shows "stopping…" and the Android app removes the message.
 
+### 7.4 Games between two contacts
+
+Source after 0.9.22, not released. A game move is an ordinary text direct
+message: a readable line followed by ` [mg1:<base64url>]`. Nodes, radios and
+post offices treat it as any text; only the clients read the bytes. Format and
+rules: [reference/games.md](reference/games.md).
+
 ---
 
 ## 8. Mailboxes and the backbone

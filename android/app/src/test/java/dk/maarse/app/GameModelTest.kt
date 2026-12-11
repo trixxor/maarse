@@ -1,0 +1,145 @@
+package dk.maarse.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GameModelTest {
+    @Test
+    fun gameBytesAreNeverShown() {
+        val move = "Four in a row: my move [mg1:AQEBAgMEAQBhYmNkZWYD]"
+        assertTrue(GameText.isGame(move))
+        assertEquals("Four in a row: my move", GameText.shown(move))
+        assertEquals(
+            "Shall we play Four in a row?",
+            GameText.shown("Shall we play Four in a row? (Needs Games in Må:rse.) [mg1:AAEBAgME]"),
+        )
+        for (plain in listOf("hello", "see [mg1:short]", "[mg1:AAEBAgME] is what I typed", "a (Needs Games in Må:rse.) b")) {
+            assertFalse(GameText.isGame(plain))
+            assertEquals(plain, GameText.shown(plain))
+        }
+    }
+
+    @Test
+    fun theCarReadsTheLineOnly() {
+        val m = Msg(1, "dm:aa", false, "aa", "Rock, paper, scissors: my move [mg1:AQIBAgMEAQBhYmNkZWYB]", 5, "", 0, 0)
+        val lines = CarInbox.conversation("dm:aa", "Bo", listOf(m), 1) { it }!!.lines
+        assertEquals("Rock, paper, scissors: my move", lines.single().text)
+    }
+
+    @Test
+    fun aReplyFromTheSharedRules() {
+        val reply = GameReply.parse(
+            """{"ok":true,"send":[{"peer":"ab","text":"x"}],"catalog":[{"game":"rps","name":"Rock, paper, scissors","rules":"r","first_choice":true}],
+            "games":[{"peer":"ab","id":"01","game":"four","name":"Four in a row","rules":"r","status":"won","your_turn":false,"finished":true,
+            "gave_up":true,"send_again":false,"warning":null,"board":{"cells":"."}}]}""",
+        )
+        assertNull(reply.error)
+        assertEquals(listOf("ab" to "x"), reply.send)
+        assertTrue(reply.catalog.single().firstChoice)
+        val g = reply.games!!.single()
+        assertNull(g.warning)
+        assertFalse(g.mine)
+        assertEquals("You won: Bo gave up", g.statusWords("Bo") { text, who -> text.replace("{0}", who) })
+        val failed = GameReply.parse("""{"ok":false,"error":"It is not your turn","send":[]}""")
+        assertEquals("It is not your turn", failed.error)
+        assertNull(failed.games)
+    }
+
+    private fun chessBoard() = org.json.JSONObject(
+        """{"moves":[[12,4,"e2e4"],[12,20,"e2e3"],[8,0,"a7a8q"],[8,0,"a7a8r"],[8,0,"a7a8b"],[8,0,"a7a8n"]],"white":true}""",
+    )
+
+    @Test
+    fun chessTaps() {
+        val moves = GameBoards.chessMoves(chessBoard())
+        assertEquals(ChessTap.Select(12), GameBoards.chessTap(moves, null, 12))
+        assertEquals(ChessTap.Select(null), GameBoards.chessTap(moves, 12, 12))
+        assertEquals(ChessTap.Select(33), GameBoards.chessTap(moves, 12, 33))
+        assertEquals(ChessTap.Preview("e2e4"), GameBoards.chessTap(moves, 12, 4))
+        assertEquals(ChessTap.Promotion(listOf("a7a8q", "a7a8r", "a7a8b", "a7a8n")), GameBoards.chessTap(moves, 8, 0))
+        assertEquals("e2e4=", GameBoards.chessSend("e2e4", true))
+        assertEquals("e2e4", GameBoards.chessSend("e2e4", false))
+        assertEquals("a8", GameBoards.squareName(0, true))
+        assertEquals("h8", GameBoards.squareName(7, true))
+        assertEquals("h1", GameBoards.squareName(0, false))
+        assertEquals("a8", GameBoards.squareName(63, false))
+        assertEquals("Checkmate.", GameBoards.CHESS_END["mate"])
+    }
+
+    @Test
+    fun backgammonSteps() {
+        val board = org.json.JSONObject("""{"steps":[[6,2,4],[6,4,2],[3,3,0],[3,5,0],[25,2,23]]}""")
+        val steps = GameBoards.steps(board)
+        // Two dice reach the same place (taking off): the same pick as the web client, the smaller die.
+        val off = GameBoards.stepTo(steps, 3, 0)!!
+        assertEquals(3, off.die)
+        assertNull(GameBoards.stepTo(steps, null, 0))
+        assertNull(GameBoards.stepTo(steps, 6, 0))
+        assertEquals("6.2", GameBoards.stepPart(GameBoards.stepTo(steps, 6, 4)!!))
+        assertEquals("6.2,25.2", GameBoards.join(listOf("6.2", "25.2")))
+        assertEquals("pass", GameBoards.backgammonSend(emptyList()))
+        assertEquals("6.2,3.3", GameBoards.backgammonSend(listOf("6.2", "3.3")))
+    }
+
+    @Test
+    fun backgammonDiceAndLastTurn() {
+        assertEquals(listOf(3 to false, 5 to true), GameBoards.usedDice(listOf(3, 5), listOf(3)))
+        assertEquals(listOf(2 to false, 2 to false, 2 to true, 2 to true), GameBoards.usedDice(listOf(2, 2), listOf(2, 2)))
+        val tr = { t: String, a: Array<Any> -> a.foldIndexed(t) { i, s, x -> s.replace("{$i}", x.toString()) } }
+        assertEquals("Bo rolled 3 and 4.", GameBoards.lastTurn(false, 2, 3, 4, "Bo", tr))
+        assertEquals("Bo rolled 3 and 4 and could not move.", GameBoards.lastTurn(false, 0, 3, 4, "Bo", tr))
+        assertEquals("You rolled 3 and 4 and could not move.", GameBoards.lastTurn(true, 0, 3, 4, "Bo", tr))
+        assertNull(GameBoards.lastTurn(true, 2, 3, 4, "Bo", tr))
+    }
+
+    @Test
+    fun aPreviewReply() {
+        val reply = GameReply.parse("""{"ok":true,"send":[],"catalog":[],"preview":{"cells":"."}}""")
+        assertEquals(".", reply.preview!!.getString("cells"))
+        assertNull(GameReply.parse("""{"ok":false,"error":"That move is not allowed","send":[]}""").preview)
+    }
+
+    @Test
+    fun wordTilesLeftInTheRack() {
+        val rack = listOf("A", "B", "?", "A")
+        assertEquals(listOf("A", "B", "?", "A"), GameBoards.wordsLeft(rack, emptyList()))
+        assertEquals(listOf("B", "?"), GameBoards.wordsLeft(rack, listOf("6.6.A", "6.7.A")))
+        assertEquals(listOf("A", "B", "A"), GameBoards.wordsLeft(rack, listOf("6.6.C*")))
+    }
+
+    @Test
+    fun wordParts() {
+        assertEquals("6.7.A", GameBoards.wordsPart(6 * 13 + 7, 13, "A", null))
+        assertEquals("0.12.Z*", GameBoards.wordsPart(12, 13, "?", "Z"))
+        assertNull(GameBoards.wordsPart(12, 13, "?", null))
+        assertEquals(listOf("6.6.A"), GameBoards.wordsWithout(listOf("6.6.A", "6.7.B*"), 6 * 13 + 7, 13))
+        assertEquals("swap:A?", GameBoards.wordsSwap(listOf("A", "B", "?"), listOf(0, 2)))
+    }
+
+    @Test
+    fun wordBoardReading() {
+        val b = org.json.JSONObject("""{"placed":[84,85]}""")
+        assertEquals(setOf(84, 85), GameBoards.wordsPlaced(b, true))
+        assertTrue(GameBoards.wordsPlaced(b, false).isEmpty())
+        assertTrue(GameBoards.wordsIsBlank("a"))
+        assertFalse(GameBoards.wordsIsBlank("A"))
+        assertFalse(GameBoards.wordsIsBlank(""))
+        assertEquals("3W", GameBoards.wordsPremium('T'))
+        assertEquals("2L", GameBoards.wordsPremium('d'))
+        assertNull(GameBoards.wordsPremium('.'))
+        assertEquals("Choose the letter the blank stands for, then tap a square.", GameBoards.wordsHint(true, null, true))
+        assertEquals("Now tap a square.", GameBoards.wordsHint(true, "Z", true))
+        assertEquals("Tap one of your tiles, then a square.", GameBoards.wordsHint(false, null, false))
+    }
+
+    @Test
+    fun wordLanguagesInTheCatalog() {
+        val r = GameReply.parse("""{"ok":true,"send":[],"catalog":[{"game":"words","name":"W","rules":"r","first_choice":false,"choices":[{"key":"test","name":"Test"}]},
+            {"game":"four","name":"F","rules":"r","first_choice":false}]}""")
+        assertEquals(listOf("test" to "Test"), r.catalog[0].choices)
+        assertNull(r.catalog[1].choices)
+    }
+}

@@ -885,6 +885,115 @@
   .dlg .foot { display: flex; justify-content: flex-end; }
 
   #pwa-update { }
+  #gm-strip { display: grid; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); max-height: 132px; overflow-y: auto; flex: none; }
+  #gm-strip[hidden] { display: none; }
+  .gm-row { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 4px 6px 4px 10px; background: var(--raised); }
+  .gm-row.mine { border-color: var(--accent); background: var(--accent-soft); }
+  .gm-row .grow { flex: 1; min-width: 0; display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: baseline; }
+  .gm-game, .gm-pick { display: grid; gap: 10px; }
+  .gm-play { display: inline-flex; align-items: center; gap: 6px; }
+  @media (max-width: 760px) { .gm-play span { display: none; } }
+  .gm-game p, .gm-game ol { margin: 0; }
+  .gm-status { font-weight: 700; font-size: 17px; }
+  .gm-status.mine { color: var(--accent); }
+  .gm-four { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; max-width: 420px; justify-self: center; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+  .gm-four button { display: grid; gap: 4px; padding: 2px; border: 0; background: none; border-radius: 8px; min-width: 0; }
+  .gm-four button:disabled { opacity: 1; cursor: default; }
+  .gm-four button:not(:disabled):hover { background: var(--accent-soft); }
+  .gm-cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--line); background: var(--raised); box-sizing: border-box; }
+  .gm-cell.m { background: var(--accent); border-color: var(--accent); }
+  .gm-cell.t { background: var(--signal); border-color: var(--signal); }
+  .gm-cell.last { box-shadow: 0 0 0 2px var(--ink); }
+  .gm-cell.win { box-shadow: 0 0 0 4px var(--ink); }
+  .gm-legend { display: flex; gap: 8px; align-items: center; justify-content: center; }
+  .gm-legend .gm-cell { width: 14px; flex: none; }
+  .gm-score { font-size: 22px; font-weight: 700; text-align: center; }
+  .gm-rounds { padding-left: 22px; }
+  .gm-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .gm-choices button { min-height: 56px; font-size: 16px; font-weight: 600; }
+  /* Chess and Backgammon use the whole width of a phone. */
+  .dlg.gm-dlg { margin-top: 12px; max-height: calc(100vh - 24px); padding: 12px 10px; max-width: min(600px, calc(100vw - 8px)); width: 600px; }
+  .gm-game button.gm-sq, .gm-game button.gm-pt { padding: 0; border: 0; border-radius: 0; min-width: 0; min-height: 0; }
+  .gm-game button.gm-sq:disabled, .gm-game button.gm-pt:disabled { opacity: 1; cursor: default; }
+  .gm-chess { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; max-width: 560px; justify-self: center; border: 2px solid #6b4a2f; }
+  .gm-game button.gm-sq { position: relative; aspect-ratio: 1; background: #ead9b5; display: block; }
+  .gm-game button.gm-sq.dark { background: #a97c53; }
+  .gm-game button.gm-sq.last { background: #dccd6a; }
+  .gm-game button.gm-sq.check { background: #d9534f; }
+  .gm-game button.gm-sq.sel { background: #6fb36f; }
+  .gm-sq svg { position: absolute; inset: 3%; width: 94%; height: 94%; stroke-linejoin: round; pointer-events: none; }
+  .gm-sq svg.w { fill: #fff; stroke: #1c1c1c; stroke-width: 2; }
+  .gm-sq svg.b { fill: #1c1c1c; stroke: #f4f4f4; stroke-width: 1.3; }
+  .gm-sq.to::after { content: ""; position: absolute; left: 35%; top: 35%; width: 30%; height: 30%; border-radius: 50%; background: rgba(20, 90, 20, .65); }
+  .gm-sq.to.take::after { left: 3%; top: 3%; width: 94%; height: 94%; box-sizing: border-box; background: none; border: 4px solid rgba(20, 90, 20, .75); }
+  .gm-promo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-width: 300px; justify-self: center; width: 100%; }
+  .gm-game .gm-promo button { aspect-ratio: 1; position: relative; background: #ead9b5; }
+  .gm-promo svg { position: absolute; inset: 8%; width: 84%; height: 84%; fill: #fff; stroke: #1c1c1c; stroke-width: 2; }
+  .gm-promo svg.b { fill: #1c1c1c; stroke: #f4f4f4; stroke-width: 1.3; }
+  .gm-check { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 40px; }
+  .gm-words { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 1px; width: 100%; max-width: 560px; justify-self: center; background: #5d4b3a; border: 2px solid #5d4b3a; border-radius: 6px; }
+  .gm-game button.gm-wc { position: relative; aspect-ratio: 1; padding: 0; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: #efe6d2; color: #2b2118; font-weight: 700; font-size: clamp(11px, 3.6vw, 18px); display: flex; align-items: center; justify-content: center; }
+  .gm-game button.gm-wc:disabled { opacity: 1; cursor: default; }
+  .gm-game button.gm-wc.pw2 { background: #e9a898; } .gm-game button.gm-wc.pw3 { background: #cc5a43; color: #fff; } .gm-game button.gm-wc.pl2 { background: #b7d6e6; } .gm-game button.gm-wc.pl3 { background: #4b86ad; color: #fff; }
+  .gm-wc .pn { font-size: clamp(7px, 2vw, 10px); font-weight: 700; opacity: .85; }
+  .gm-wc .star { font-size: clamp(11px, 3.4vw, 17px); color: #8a3a2a; }
+  .gm-game button.gm-wc.tile, .gm-game button.gm-rt { background: #f6d98a; box-shadow: inset 0 -2px 0 #c49a3c; color: #2b2118; }
+  .gm-wc.tile.blank span { color: #8a5a00; }
+  .gm-game button.gm-wc.tile.new { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff0b8; }
+  .gm-game button.gm-wc.tile.last { box-shadow: inset 0 0 0 2px #8a3a2a; }
+  .gm-wc i, .gm-rt i { position: absolute; right: 8%; bottom: 2%; font-style: normal; font-size: clamp(6px, 1.8vw, 9px); font-weight: 600; }
+  .gm-rack { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; width: 100%; max-width: 560px; justify-self: center; }
+  .gm-game button.gm-rt { position: relative; width: 100%; aspect-ratio: .88; height: auto; padding: 0; min-width: 0; border: 2px solid #c49a3c; border-radius: 6px; font-size: clamp(22px, 7vw, 34px); font-weight: 700; }
+  .gm-game button.gm-rt.sel { outline: 3px solid var(--accent); transform: translateY(-4px); }
+  .gm-rt i { font-size: 12px; right: 4px; bottom: 2px; }
+  .gm-zoom { position: relative; overflow: hidden; width: 100%; max-width: 560px; justify-self: center; aspect-ratio: 1; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .gm-zoom > * { transform-origin: 0 0; }
+  .gm-zoom .gm-words { max-width: none; width: 100%; height: 100%; box-sizing: border-box; border-radius: 0; border-width: 1px; grid-template-rows: repeat(var(--n), 1fr); }
+  .gm-zoom .gm-wc { aspect-ratio: auto; font-size: clamp(14px, 5vw, 24px); }
+  .gm-zoom .gm-wc .pn { font-size: clamp(9px, 2.8vw, 13px); }
+  .gm-zoom .gm-wc i { font-size: clamp(8px, 2.4vw, 11px); }
+  .gm-top { display: flex; gap: 6px; align-items: center; }
+  .gm-top .gm-status { flex: 1; min-width: 0; font-size: 15px; line-height: 1.2; }
+  .gm-top button { min-height: 44px; min-width: 44px; padding: 0 10px; }
+  .gm-top .gm-x { display: none; }
+  .gm-how { font-size: 13px; }
+  .gm-bottom { display: grid; gap: 6px; margin-top: auto; }
+  .gm-bottom .row { display: flex; gap: 4px; margin: 0; }
+  .gm-bottom .row button { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 0 2px; font-size: 14px; }
+  .gm-bottom .row button.primary { flex: 2.2 1 0; font-size: 16px; font-weight: 700; }
+  @media (max-width: 760px) {
+    .dlg.gm-dlg { position: fixed; inset: 0; margin: 0; width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 6px 0 0; gap: 4px; display: flex; flex-direction: column; overflow-y: auto; box-shadow: none; }
+    .dlg.gm-dlg > h3, .dlg.gm-dlg > .row:last-child { display: none; }
+    .gm-dlg .gm-game { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+    .gm-dlg .gm-game > p, .gm-dlg .gm-game > .gm-top, .gm-dlg .gm-game > details { margin-left: 8px; margin-right: 8px; }
+    .gm-dlg .gm-zoom, .gm-dlg .gm-chess, .gm-dlg .gm-bg, .gm-dlg .gm-rack { max-width: none; }
+    .gm-dlg .gm-chess, .gm-dlg .gm-bg { border-left: 0; border-right: 0; border-radius: 0; }
+    .gm-dlg .gm-bottom { padding: 0 4px 6px; }
+    .gm-top .gm-x { display: inline-flex; align-items: center; justify-content: center; }
+  }
+  .gm-letters { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+  .gm-bg { display: grid; grid-template-columns: repeat(6, 1fr) 1.1fr repeat(6, 1fr); grid-template-rows: 150px 150px; row-gap: 14px; width: 100%; max-width: 560px; justify-self: center; background: #2f6b4f; border: 3px solid #6b4a2f; border-radius: 6px; padding: 0 2px; }
+  .gm-game button.gm-pt { position: relative; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; background: none; }
+  .gm-game button.gm-pt.low { flex-direction: column-reverse; }
+  .gm-pt::before { content: ""; position: absolute; inset: 0 7% 8% 7%; background: #d9b98a; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+  .gm-pt.odd::before { background: #9c5a38; }
+  .gm-pt.low::before { inset: 8% 7% 0 7%; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  .gm-game button.gm-pt.mid { background: #6b4a2f; }
+  .gm-pt.mid::before { display: none; }
+  .gm-man { position: relative; display: grid; place-items: center; width: 92%; max-width: 28px; aspect-ratio: 1; border-radius: 50%; border: 2px solid; box-sizing: border-box; font: 700 12px/1 sans-serif; flex: none; }
+  .gm-man.m { background: #fff; border-color: #222; color: #111; }
+  .gm-man.t { background: #1c1c1c; border-color: #ddd; color: #fff; }
+  .gm-game button.gm-pt.can .gm-man.top { box-shadow: 0 0 0 3px #ffd84d; }
+  .gm-game button.gm-pt.sel { background: rgba(255, 216, 77, .45); }
+  .gm-game button.gm-pt.to { background: rgba(120, 255, 140, .45); }
+  .gm-game button.gm-pt.moved { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }
+  .gm-dice { display: flex; gap: 8px; justify-content: center; align-items: center; flex-wrap: wrap; }
+  .gm-die { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); width: 38px; height: 38px; padding: 5px; box-sizing: border-box; background: #fff; border: 2px solid #222; border-radius: 8px; }
+  .gm-die i { width: 7px; height: 7px; border-radius: 50%; place-self: center; }
+  .gm-die i.on { background: #111; }
+  .gm-die.used { opacity: .3; }
+  .gm-off { display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+  .gm-game .gm-off button.to { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
   #update-box { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
   #update-box .card { background: var(--raised); color: var(--ink); border-radius: 12px; padding: 16px; max-width: 640px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; gap: 10px; }
   #update-box pre { margin: 0; overflow: auto; white-space: pre-wrap; flex: 1; font: inherit; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
@@ -1379,6 +1488,7 @@ ol.words3 li { height: 1.5em; }
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/></symbol>
+  <symbol id="i-game" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="15.5" cy="15.5" r="1"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
@@ -1500,6 +1610,7 @@ ol.words3 li { height: 1.5em; }
       <div id="chat-tools"></div>
       <button id="btn-detail" class="ghost icon" title="Show or hide details (Ctrl+I)" aria-label="Show or hide details"><svg class="i"><use href="#i-panel"/></svg></button>
     </div>
+    <div id="gm-strip" hidden></div>
     <div class="messages" id="messages">
       <div class="empty" id="empty">
         <h2>Connect to your node</h2>
@@ -1698,7 +1809,7 @@ function parseAppData(b) {
     if (t === 0x05 && n > 0) r.name = dec.decode(d).replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (t === 0x06 && n >= 1) r.role = d[0];            // routing role: 0 client, 1 repeater, 2 relay, 3 anchor
     if (t === 0x07 && n >= 1) r.caps = d[0];
-    if (t === 0x08 && n >= 17) r.person = true;         // the node announces a person claim
+    if (t === 0x08 && n >= 17) { r.person = true; r.personAddr = Array.from(d.subarray(0, 16), b => b.toString(16).padStart(2, "0")).join(""); }  // the node announces a person claim (and whose)
     i += 2 + n;
   }
   return r;
@@ -2062,7 +2173,13 @@ function log(s) {
 
 // Our own nickname wins. Otherwise the name the node announces itself: it is
 // self-chosen and not proven, so it is shown with "~" in front.
-function announcedName(addr) { const n = state.nodeInfo.get(addr)?.name; return n ? "~" + n : null; }
+// A person's own address has no announce: the name comes from a device that claims to belong to that person
+// (the phone calls itself "hjujuu" under its device address, but its chats and games come from the account address).
+function announcedName(addr) {
+  let n = state.nodeInfo.get(addr)?.name;
+  if (!n) for (const v of state.nodeInfo.values()) if (v.personAddr === addr && v.name) { n = v.name; break; }
+  return n ? "~" + n : null;
+}
 // A node without a name is shown as "Unnamed · 4230" (the first four characters of its address), never as a bare hex code.
 // What a remote node answered when it would not do what we asked, in words a person can act on. The node's own
 // "not an administrator" answer says which address it did not know: this device's.
@@ -2475,6 +2592,7 @@ function renderChat() {
   $("chat-tools").replaceChildren();
   $("messages").classList.remove("flush");
   renderChatInner();
+  gmStrip();
   decorateHead();
 }
 function renderChatInner() {
@@ -2571,7 +2689,8 @@ function renderChatInner() {
       const l = document.createElement("a"); l.href = m.url; l.download = m.name || "file"; l.textContent = "⬇ " + (m.name || "file");
       d.appendChild(l);
     }
-    if (m.text) { const t = document.createElement("div"); linkify(m.text, t); t.setAttribute("translate", "no"); d.appendChild(t); }
+    if (kind === "dm" && isGameText(m.text)) d.append(...gmBubble(m.text, addr));
+    else if (m.text) { const t = document.createElement("div"); linkify(m.text, t); t.setAttribute("translate", "no"); d.appendChild(t); }
     if (m.progress !== undefined && m.progress < 1) {
       const p = document.createElement("div"); p.className = "progress";
       const bar = document.createElement("div"); bar.style.width = Math.round(m.progress * 100) + "%";
@@ -2621,7 +2740,7 @@ function renderChatInner() {
     if (words) d.appendChild(words);
     // Hover actions: copy the text, delete from this node's history.
     const mh = el("span", { className: "mh" });
-    if (m.text) { const cp = el("button", { type: "button", title: "Copy text" }); cp.innerHTML = '<svg class="i s"><use href="#i-copy"/></svg>'; cp.onclick = () => copyText(m.text); mh.append(cp); }
+    if (m.text) { const cp = el("button", { type: "button", title: "Copy text" }); cp.innerHTML = '<svg class="i s"><use href="#i-copy"/></svg>'; cp.onclick = () => copyText(gmShown(m.text)); mh.append(cp); }
     if (hist.on && !m.url) {
       const del = el("button", { type: "button", className: "del", title: "Delete from your node's history (not from the other person)" }); del.innerHTML = '<svg class="i s"><use href="#i-trash"/></svg>';
       del.onclick = async () => { if (await askConfirm("Delete this message here and on your other screens?")) histDeleteMsg(state.active, m); };
@@ -2709,6 +2828,7 @@ function onEvent(ev) {
       state.me = ev.addr; state.maxText = ev.maxText; state.maxFile = ev.maxFile;
       $("me").textContent = ev.addr;
       onIdentityInfo(ev); updateMe();
+      gmConnected();
       if (transport) transport.send(Cmd.getName());
       log(`Node ${short(ev.addr)} (protocol v${ev.version}, max. ${ev.maxText} bytes per message)`);
       break;
@@ -2748,8 +2868,9 @@ function onEvent(ev) {
     case "direct":
       state.contacts.set(ev.from, { heard: true });
       addMessage("dm:" + ev.from, { from: ev.from, text: ev.text, hops: ev.hops, time: now() });
-      if (mentionsMe(ev.text, state.myName)) notifyMention("dm:" + ev.from, label(ev.from), ev.text);
-      else { playIncoming("dm", "dm:" + ev.from); pwaIncoming("dm:" + ev.from, label(ev.from), ev.text); }
+      gmReceive(ev.from, ev.text, false, 0);
+      if (mentionsMe(ev.text, state.myName)) notifyMention("dm:" + ev.from, label(ev.from), gmShown(ev.text));
+      else { playIncoming("dm", "dm:" + ev.from); pwaIncoming("dm:" + ev.from, label(ev.from), isGameText(ev.text) ? t(gmShown(ev.text)) : ev.text); }
       break;
     case "alert": alertOn(ev); break;
     case "channel":
@@ -3988,6 +4109,7 @@ async function connect(kind, quiet = false, port = null) {
   // (try: on the very first connect `hist` may not be declared yet; it
   // starts switched off then anyway.)
   try { hist.on = false; hist.loading = false; hist.busy = false; } catch {}
+  if (typeof gm !== "undefined" && gm) { gm.ready = false; gm.games = []; gm.waiting = []; }
   try {
     if (kind === "ws") {
       transport = new WsTransport(onBytes, onClose); await transport.ready;
@@ -10460,6 +10582,11 @@ function renderChatTools() {
       c.onclick = () => callStart(addr);
       box.append(c);
     }
+    // An icon on a phone, so the contact's name keeps its room.
+    const play = el("button", { type: "button", className: "gm-play", title: "Play a small game with them", ariaLabel: "Play a game", onclick: () => gmPick(addr) });
+    play.innerHTML = '<svg class="i"><use href="#i-game"/></svg>';
+    play.append(el("span", { textContent: "Play a game" }));
+    box.append(play);
   } else if (privateChannels[addr]) {
     const b = el("button", { textContent: "Del invitation" });
     b.onclick = () => setView("invite");
@@ -13253,6 +13380,7 @@ function histOnEvent(ev) {
       return true;
     }
     case "historyItem":
+      if (ev.kind === 1) gmReceive(ev.conv, dec.decode(ev.content), ev.outgoing, ev.ts);
       if (ev.live) {
         // Sent from another screen following the same host.
         if (ev.kind !== 2 && !state.contacts.has(ev.conv)) state.contacts.set(ev.conv, { heard: false });
@@ -13292,6 +13420,486 @@ function histKeepScroll(box) {
 }
 $("messages").addEventListener("scroll", () => { if (state.view === "chat" && $("messages").scrollTop < 40) histLoadOlder(); });
 // ---------- </history> ----------
+
+// ---------- <games> small turn-based games between two contacts ----------
+// The rules and the protocol are in Rust (maarse-hostrules/src/games), reached
+// through the host (POST /api/games), which also keeps the games. This page
+// draws them and sends their messages. The Android app does the same (GamesUi.kt).
+var gm = { games: [], catalog: [], ready: false, waiting: [], chain: Promise.resolve(), open: null, box: null, error: "" };
+function isGameText(text) { return / \[mg1:[A-Za-z0-9_-]{8,}\]$/.test(text || ""); }
+// What people read: the line without the game's bytes.
+function gmShown(text) { return isGameText(text) ? text.replace(/ \[mg1:[A-Za-z0-9_-]+\]$/, "").replace(" (Needs Games in Må:rse.)", "") : text; }
+
+// One request at a time, in the order the messages came.
+function gmCall(req) {
+  const run = gm.chain.then(async () => {
+    const me = state.me;
+    let j;
+    try { j = await snApi("POST", "/api/games", { ...req, me, now: Math.floor(Date.now() / 1000) }); }
+    catch (e) { gm.error = "Games need Må:rse running on this computer or on the one you are connected to."; throw e; }
+    if (me !== state.me) return j;
+    const before = JSON.stringify(gm.games);
+    if (j.games) { gm.games = j.games; gm.catalog = j.catalog; }
+    gm.error = j.ok ? "" : j.error;
+    for (const m of j.send || []) await gmSend(m.peer, m.text);
+    gmRedraw(before !== JSON.stringify(gm.games));
+    return j;
+  });
+  gm.chain = run.catch(e => { log("Games: " + e.message); });
+  return run;
+}
+function gmReceive(peer, text, outgoing, ts) {
+  if (!isGameText(text)) return;
+  const req = { op: "receive", peer, text, outgoing, ts: ts || 0 };
+  if (gm.ready) gmCall(req).catch(() => {}); else gm.waiting.push(req);
+}
+// The node has told us its address: read its games, then what came before that.
+function gmConnected() {
+  const waiting = gm.waiting;
+  gm.waiting = []; gm.ready = true;
+  gmCall({ op: "list" }).catch(() => {});
+  for (const r of waiting) gmCall(r).catch(() => {});
+}
+async function gmSend(peer, text) {
+  if (!transport) return;
+  const key = "dm:" + peer, req = state.nextReq++ & 0xffff;
+  const m = { mine: true, text, time: now(), status: "sending…", kind: "dm" };
+  if (!state.contacts.has(peer)) state.contacts.set(peer, { heard: false });
+  state.pending.set(req, m); conv(key).push(m); renderSide();
+  await transport.send(Cmd.sendDirect(req, peer, text));
+}
+
+function gmStatus(g) {
+  const who = label(g.peer);
+  switch (g.status) {
+    case "invited": return t("{0} asks you to play", who);
+    case "your_turn": return t("Your turn");
+    case "offered": case "waiting": return t("Waiting for {0}", who);
+    case "won": return g.gave_up ? t("You won: {0} gave up", who) : t("You won");
+    case "lost": return g.gave_up ? t("You gave up") : t("You lost");
+    case "draw": return t("A draw");
+    case "declined": return t("{0} said no", who);
+    case "refused": return t("You said no");
+    case "cancelled": return t("The game was taken back");
+    default: return t("Played on your other screen");
+  }
+}
+const gmMine = g => g.your_turn || g.status === "invited";
+
+// The games with this contact, above the messages.
+function gmStrip() {
+  const box = $("gm-strip");
+  const [kind, addr] = (state.active || ":").split(":");
+  const games = state.view === "chat" && kind === "dm" ? gm.games.filter(g => g.peer === addr) : [];
+  box.hidden = !games.length; box.replaceChildren();
+  // Running games first, then the finished ones.
+  for (const g of [...games.filter(g => !g.finished), ...games.filter(g => g.finished)]) {
+    const row = el("div", { className: "gm-row" + (gmMine(g) ? " mine" : "") },
+      el("div", { className: "grow" }, el("b", { textContent: g.name }), el("span", { className: "muted", textContent: gmStatus(g), translate: false })),
+      el("button", { type: "button", className: gmMine(g) ? "primary" : "", textContent: "Open", onclick: () => gmOpen(g) }));
+    if (g.finished) row.append(el("button", { type: "button", title: "Remove from the list", ariaLabel: "Remove from the list", textContent: "×", onclick: () => gmCall({ op: "remove", peer: g.peer, id: g.id }).catch(() => {}) }));
+    box.append(row);
+  }
+}
+function gmRedraw(changed) {
+  // The whole chat: its game messages get their "Open game" button too. Not
+  // for a repeat read from the history, which would only move the reader.
+  if (changed && state.view === "chat") renderChat();
+  if (gm.box && gm.box.isConnected) gmDraw();
+}
+
+const GM_FULL = ["chess", "backgammon", "words"];
+
+// Pinch, double-tap and drag for a board; clicks inside still land where the finger is, also when zoomed.
+function gmZoomable(inner) {
+  const wrap = el("div", { className: "gm-zoom" }, inner), zm = gm.zoom;
+  const apply = () => { inner.style.transform = `translate(${zm.x}px, ${zm.y}px) scale(${zm.z})`; };
+  const clamp = () => { zm.x = Math.min(0, Math.max(wrap.clientWidth * (1 - zm.z), zm.x)); zm.y = Math.min(0, Math.max(wrap.clientHeight * (1 - zm.z), zm.y)); };
+  const zoomAt = (nz, cx, cy) => { nz = Math.min(4, Math.max(1, nz)); zm.x = (zm.x - cx) * (nz / zm.z) + cx; zm.y = (zm.y - cy) * (nz / zm.z) + cy; zm.z = nz; clamp(); apply(); };
+  const local = e => { const r = wrap.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const ptrs = new Map(); let dragged = false, lastDist = 0;
+  wrap.addEventListener("pointerdown", e => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); dragged = false; lastDist = 0; });
+  wrap.addEventListener("pointermove", e => {
+    const prev = ptrs.get(e.pointerId); if (!prev) return;
+    const now = [e.clientX, e.clientY];
+    if (ptrs.size === 2) {
+      ptrs.set(e.pointerId, now);
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = wrap.getBoundingClientRect();
+      if (lastDist) zoomAt(zm.z * d / lastDist, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
+      lastDist = d; dragged = true; return;
+    }
+    if (zm.z > 1 && ptrs.size === 1) {
+      const dx = now[0] - prev[0], dy = now[1] - prev[1];
+      if (dragged || Math.hypot(dx, dy) > 4) { dragged = true; zm.x += dx; zm.y += dy; clamp(); apply(); ptrs.set(e.pointerId, now); }
+    }
+  });
+  const up = e => { ptrs.delete(e.pointerId); lastDist = 0; };
+  wrap.addEventListener("pointerup", up); wrap.addEventListener("pointercancel", up);
+  wrap.addEventListener("click", e => {
+    if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); return; }
+    if (!e.detail) return; // keyboard or script activation is never a double tap
+    const now = performance.now(), l = gm.lastTap;
+    gm.lastTap = { t: now, x: e.clientX, y: e.clientY };
+    if (l && now - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 30) {
+      e.stopPropagation(); e.preventDefault(); gm.lastTap = null;
+      const [cx, cy] = local(e);
+      if (zm.z > 1.05) { zm.z = 1; zm.x = 0; zm.y = 0; apply(); } else zoomAt(1.9, cx, cy);
+    }
+  }, true);
+  apply();
+  return wrap;
+}
+
+function gmOpen(g) {
+  gm.open = { peer: g.peer, id: g.id }; gm.error = "";
+  gm.box = el("div", { className: "gm-game" });
+  gm.ui = null; gm.zoom = { z: 1, x: 0, y: 0 }; gm.lastTap = null;
+  gm.close = editDialog(g.name, gm.box);
+  if (GM_FULL.includes(g.game)) gm.box.parentElement.classList.add("gm-dlg");
+  gmDraw();
+}
+
+const GM_RPS = [["r", "Rock"], ["p", "Paper"], ["s", "Scissors"]];
+const gmRpsName = c => (GM_RPS.find(x => x[0] === c) || ["", ""])[1];
+function gmChoices(onPick, list) {
+  if (list) return el("div", { className: "gm-choices" }, ...list.map(c => el("button", { type: "button", textContent: c.name, onclick: () => onPick(c.key) })));
+  return el("div", { className: "gm-choices" }, ...GM_RPS.map(([c, n]) => el("button", { type: "button", textContent: n, onclick: () => onPick(c) })));
+}
+
+// Chess and Backgammon: what is picked but not yet sent. The shared rules say
+// what is allowed ("preview"); this only remembers the taps. Reset when the
+// game moves on.
+function gmUi(g) {
+  const key = g.peer + g.id + JSON.stringify(g.board);
+  if (gm.ui?.key !== key) gm.ui = { key, sel: null, parts: [], pre: null, promo: null, draw: false };
+  return gm.ui;
+}
+// Shows the board with these parts of a move made.
+async function gmPreview(g, parts) {
+  const ui = gmUi(g);
+  const j = parts.length ? await gmCall({ op: "preview", peer: g.peer, id: g.id, choice: parts.join(",") }).catch(() => null) : null;
+  if (gm.ui !== ui || (parts.length && !j?.preview)) return gmDraw();
+  ui.parts = parts; ui.pre = j?.preview || null; ui.sel = null; ui.promo = null;
+  gmDraw();
+}
+
+// Our own chess pieces, drawn the same way as in the Android app (GamesUi.kt).
+const GM_PIECES = {
+  p: "M22.5 9a6.5 6.5 0 0 1 3.8 11.8c2.7 1.4 4.2 4 4.2 6.7h-3c.5 4 2.5 6.3 5.5 7.8V40H12v-4.700c3-1.5 5-3.8 5.5-7.8h-3c0-2.7 1.5-5.3 4.2-6.7A6.5 6.5 0 0 1 22.5 9z",
+  r: "M10 7h6v4h3.5V7h6v4H29V7h6v11l-4 3v11l4 3v5H10v-5l4-3V21l-4-3z",
+  n: "M13 40v-4c0-7 8-9 9-15l-6 4c-3 2-8 0-8-3.5 0-4 6-7 8-11.5l1-6 5 4.500c8 1 13 9 13 19V40z",
+  b: "M22.5 4a3.2 3.2 0 0 1 1.8 5.8c4.4 3 7.700 7.700 7.700 12.7 0 3.5-1.800 6-4.2 7.5l1 4 5.700 2V40H10.5v-4l5.700-2 1-4c-2.4-1.5-4.2-4-4.2-7.5 0-5 3.3-9.700 7.700-12.7A3.2 3.2 0 0 1 22.5 4z",
+  q: "M6 13l8 9 2-14 6.5 13L29 8l2 14 8-9-5 19 1.5 3v5h-26v-5l1.5-3z",
+  k: "M20.5 3h4v4h4v4h-4v4c4-3 13-3 13 5 0 5-4.5 8-6 12l1.5 3v5h-21v-5l1.5-3c-1.5-4-6-7-6-12 0-8 9-8 13-5v-4h-4V7h4z",
+};
+function gmPiece(c) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 45 45"); svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", c === c.toUpperCase() ? "w" : "b");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", GM_PIECES[c.toLowerCase()]);
+  svg.append(path);
+  return svg;
+}
+const GM_CHESS_END = {
+  mate: "Checkmate.", stalemate: "Stalemate: no move is possible. A draw.", repetition: "The same position three times. A draw.",
+  fifty: "50 moves without a capture or a pawn move. A draw.", material: "Too few pieces to checkmate. A draw.", agreed: "A draw by agreement.",
+};
+
+function gmDie(n, used) {
+  const on = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]][n];
+  return el("span", { className: "gm-die" + (used ? " used" : ""), role: "img", "aria-label": String(n) }, ...[...Array(9).keys()].map(i => el("i", { className: on.includes(i) ? "on" : "" })));
+}
+// What the other side did last, or that we could not move.
+function gmLastTurn(g, last) {
+  if (!last) return [];
+  const [a, b] = last.dice;
+  const text = last.mine
+    ? (last.moved.length ? null : t("You rolled {0} and {1} and could not move.", a, b))
+    : (last.moved.length ? t("{0} rolled {1} and {2}.", label(g.peer), a, b) : t("{0} rolled {1} and {2} and could not move.", label(g.peer), a, b));
+  return text ? [el("p", { className: "muted", textContent: text, translate: false })] : [];
+}
+
+// One board per game: (game, its board, may the person move, move).
+const GM_BOARDS = {
+  chess(g, board, can, move) {
+    const ui = gmUi(g), b = ui.pre || board;
+    const choose = to => {
+      const found = board.moves.filter(m => m[0] === ui.sel && m[1] === to);
+      if (found.length > 1) { ui.promo = found.map(m => m[2]); gmDraw(); }
+      else gmPreview(g, [found[0][2]]);
+    };
+    const grid = el("div", { className: "gm-chess" });
+    for (let i = 0; i < 64; i++) {
+      const c = b.cells[i], dark = (i % 8 + (i >> 3)) % 2;
+      const to = ui.sel !== null && board.moves.some(m => m[0] === ui.sel && m[1] === i);
+      const from = can && !ui.parts.length && board.moves.some(m => m[0] === i);
+      const file = board.white ? i % 8 : 7 - i % 8, rank = board.white ? 8 - (i >> 3) : (i >> 3) + 1;
+      const sq = el("button", {
+        type: "button", ariaLabel: "abcdefgh"[file] + rank, "data-sq": "abcdefgh"[file] + rank, disabled: !to && !from,
+        className: "gm-sq" + (dark ? " dark" : "") + (b.last?.includes(i) ? " last" : "") + (b.check === i ? " check" : "") + (ui.sel === i ? " sel" : "") + (to ? " to" + (c !== "." ? " take" : "") : ""),
+        onclick: () => { if (to) choose(i); else { ui.sel = ui.sel === i ? null : i; ui.promo = null; gmDraw(); } },
+      });
+      sq.setAttribute("translate", "no");
+      if (c !== ".") sq.append(gmPiece(c));
+      grid.append(sq);
+    }
+    const out = [el("p", { className: "muted", textContent: board.white ? "You play white." : "You play black." }), grid];
+    if (b.end) out.push(el("p", { textContent: GM_CHESS_END[b.end] }));
+    else if (b.check !== null) out.push(el("p", { className: "warn", textContent: "Check!" }));
+    if (ui.promo) out.push(el("p", { textContent: "Which piece should the pawn become?" }), el("div", { className: "gm-promo" }, ...ui.promo.map(m => {
+      const piece = m.slice(-1), names = { q: "Queen", r: "Rook", b: "Bishop", n: "Knight" };
+      const btn = el("button", { type: "button", title: names[piece], ariaLabel: names[piece], "data-promo": piece, onclick: () => gmPreview(g, [m]) });
+      btn.append(gmPiece(board.white ? piece.toUpperCase() : piece));
+      return btn;
+    })));
+    if (ui.parts.length) {
+      const offer = el("input", { type: "checkbox", checked: ui.draw, onchange: e => { ui.draw = e.target.checked; } });
+      if (!b.end) out.push(el("label", { className: "gm-check" }, offer, el("span", { textContent: "Offer a draw with this move" })));
+      out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" },
+        el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, []) }),
+        el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts[0] + (ui.draw ? "=" : "")) }))));
+    } else if (can) {
+      if (board.offer) out.push(el("p", { textContent: t("{0} offers a draw. Accept it, or just move.", label(g.peer)), translate: false }), el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept draw", onclick: () => move("draw") }))));
+      out.push(el("p", { className: "muted", textContent: ui.sel === null ? "Tap a piece to see where it can go." : "Tap a marked square." }));
+    } else if (board.offered) out.push(el("p", { className: "muted", textContent: "You offered a draw." }));
+    return out;
+  },
+  backgammon(g, board, can, move) {
+    const ui = gmUi(g), b = ui.pre || board;
+    const playing = can && !board.accept;
+    const steps = playing ? b.steps : [];
+    // Two dice may reach the same place when bearing off: use the smaller one and keep the larger for later.
+    const stepTo = to => steps.filter(s => s[0] === ui.sel && s[2] === to).sort((x, y) => x[1] - y[1])[0];
+    const choose = to => { const s = stepTo(to); gmPreview(g, [...ui.parts, s[0] + "." + s[1]]); };
+    const moved = new Set(!ui.parts.length && b.last ? b.last.moved.map(m => m[1]) : []);
+    const spot = (point, mine, theirs, low, extra) => {
+      const to = ui.sel !== null && !!stepTo(point) && point > 0 && point < 25;
+      const from = steps.some(s => s[0] === point);
+      const btn = el("button", {
+        type: "button", "data-point": String(point), disabled: !to && !from,
+        ariaLabel: point === 25 ? t("The bar") : t("Point {0}", point),
+        className: "gm-pt" + (low ? " low" : "") + extra + (from ? " can" : "") + (ui.sel === point ? " sel" : "") + (to ? " to" : "") + (moved.has(point) && point < 25 ? " moved" : ""),
+        onclick: () => { if (to) choose(point); else { ui.sel = ui.sel === point ? null : point; gmDraw(); } },
+      });
+      for (const [n, cls] of [[mine, "m"], [theirs, "t"]]) {
+        const shown = Math.min(n, 5);
+        for (let i = 0; i < shown; i++) {
+          const man = el("span", { className: "gm-man " + cls + (i === shown - 1 ? " top" : "") });
+          if (i === shown - 1 && n > 5) { man.textContent = n; man.setAttribute("translate", "no"); }
+          btn.append(man);
+        }
+      }
+      return btn;
+    };
+    const point = (p, low) => spot(p, Math.max(b.points[p - 1], 0), Math.max(-b.points[p - 1], 0), low, p % 2 ? " odd" : "");
+    const grid = el("div", { className: "gm-bg" });
+    // Top row 13-24, bottom row 12-1, the bar between the quarters. We move
+    // from the top right round to our home at the bottom right.
+    for (let p = 13; p <= 18; p++) grid.append(point(p, false));
+    grid.append(spot(0, 0, b.bar[1], false, " mid"));
+    for (let p = 19; p <= 24; p++) grid.append(point(p, false));
+    for (let p = 12; p >= 7; p--) grid.append(point(p, true));
+    grid.append(spot(25, b.bar[0], 0, true, " mid"));
+    for (let p = 6; p >= 1; p--) grid.append(point(p, true));
+    const bearing = ui.sel !== null && !!stepTo(0);
+    const out = [grid, el("div", { className: "gm-off" },
+      el("span", { textContent: t("Taken off: you {0}, {1} {2}", b.off[0], label(g.peer), b.off[1]), translate: false }),
+      ...(bearing ? [el("button", { type: "button", className: "to", textContent: "Take it off", onclick: () => choose(0) })] : [])),
+      ...gmLastTurn(g, b.last && !ui.parts.length ? b.last : null)];
+    if (b.gammon) out.push(el("p", { textContent: "A gammon: the loser had not taken any checker off." }));
+    if (playing) {
+      const left = [...b.left];
+      const faces = board.dice[0] === board.dice[1] ? Array(4).fill(board.dice[0]) : board.dice;
+      out.push(el("div", { className: "gm-dice" }, el("span", { textContent: "Your dice:" }), ...faces.map(n => { const i = left.indexOf(n); if (i >= 0) left.splice(i, 1); return gmDie(n, i < 0); })));
+      out.push(el("p", { className: "muted", textContent: b.done ? "Press Send move." : ui.sel === null ? "Tap a checker with a yellow ring." : "Tap a green point." }));
+      if (ui.parts.length || b.done) {
+        const row = el("div", { className: "row" });
+        if (ui.parts.length) row.append(el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }));
+        if (b.done) row.append(el("button", { type: "button", className: "primary", textContent: "Send move", onclick: () => move(ui.parts.join(",") || "pass") }));
+        out.push(el("div", { className: "gm-bottom" }, row));
+      }
+    }
+    if (board.accept) out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") }))));
+    out.push(el("p", { className: "hint", textContent: "Your checkers are white. Move them round to the bottom right, then take them off." }));
+    return out;
+  },
+  words(g, board, can, move) {
+    const ui = gmUi(g), b = ui.pre || board;
+    const mine = g.your_turn && !board.ending && !board.accept;
+    const who = label(g.peer), sz = board.size;
+    const used = ui.parts.map(p => p.endsWith("*") ? "?" : p.split(".")[2]);
+    const left = [...board.rack];
+    for (const u of used) { const i = left.indexOf(u); if (i >= 0) left.splice(i, 1); }
+    const placed = new Set(ui.parts.length ? (b.placed || []) : []);
+    ui.swap = ui.swap || [];
+    const pickSq = pos => {
+      const r = Math.floor(pos / sz), c = pos % sz;
+      if (placed.has(pos)) return gmPreview(g, ui.parts.filter(p => { const [pr, pc] = p.split("."); return !(+pr === r && +pc === c); }));
+      if (ui.sel === null || ui.sel === undefined) return;
+      const tile = left[ui.sel], letter = tile === "?" ? ui.as : tile;
+      if (!letter) return;
+      ui.as = null;
+      gmPreview(g, [...ui.parts, `${r}.${c}.${letter}${tile === "?" ? "*" : ""}`]);
+    };
+    const lastCells = new Set(!ui.parts.length && board.last ? board.last.cells : []);
+    const grid = el("div", { className: "gm-words", style: `--n:${sz}` });
+    const names = { D: "2W", T: "3W", d: "2L", t: "3L" };
+    for (let pos = 0; pos < sz * sz; pos++) {
+      const v = b.cells[pos], prem = board.premium[pos];
+      const blank = v && v === v.toLowerCase() && v !== v.toUpperCase();
+      const cls = "gm-wc" + (v ? " tile" + (blank ? " blank" : "") + (placed.has(pos) ? " new" : "") + (lastCells.has(pos) ? " last" : "") : prem !== "." ? " p" + (prem === prem.toUpperCase() ? "w" : "l") + (prem === "D" || prem === "d" ? "2" : "3") : "");
+      const btn = el("button", { type: "button", className: cls, disabled: !mine || (!!v && !placed.has(pos)), onclick: () => pickSq(pos), ariaLabel: v || undefined });
+      if (v) btn.append(el("span", { textContent: v.toUpperCase() }), el("i", { textContent: blank ? "" : String(board.values[v.toUpperCase()] ?? "") }));
+      else if (pos === Math.floor(sz * sz / 2)) btn.append(el("span", { className: "star", textContent: "\u2605" }));
+      else if (prem !== ".") btn.append(el("span", { className: "pn", textContent: names[prem] }));
+      grid.append(btn);
+    }
+    const out = [
+      el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", board.score[0], board.score[1], who) + " \u00b7 " + t("Bags: {0} / {1}", board.bag[0], board.bag[1]), translate: false, style: "font-size:17px" }),
+      gmZoomable(grid),
+    ];
+    const lp = board.last;
+    if (lp && !ui.parts.length) {
+      const name = lp.mine ? "You" : who;
+      const text = lp.kind === "play" ? t("{0} played {1} for {2} points.", name, lp.words.map(w => w[0]).join(", "), lp.points)
+        : lp.kind === "swap" ? t("{0} swapped {1} tiles.", name, lp.count) : t("{0} passed.", name);
+      out.push(el("p", { className: "muted", textContent: text, translate: false }));
+    }
+    if (board.mismatch) out.push(el("p", { className: "warn", textContent: "Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list." }));
+    if (board.waiting_tiles) out.push(el("p", { className: "muted", textContent: "Your tiles come after the first move." }));
+    if (board.ending && !g.finished) out.push(el("p", { textContent: "The game is over. The tiles are being counted." }));
+    if (g.finished && board.left) out.push(el("p", { textContent: t("Tiles left over: you {0} points, {1} {2} points.", board.left[0], who, board.left[1]), translate: false }));
+    if (board.accept) out.push(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") })));
+    if (!mine) return out;
+    // Our tiles; the rack and the buttons sit at the bottom.
+    const bottom = el("div", { className: "gm-bottom" });
+    const swapping = ui.swapping;
+    const rack = el("div", { className: "gm-rack" });
+    left.forEach((tile, i) => {
+      const on = swapping ? ui.swap.includes(i) : ui.sel === i;
+      const btn = el("button", { type: "button", className: "gm-rt" + (on ? " sel" : "") + (tile === "?" ? " blank" : ""), "data-tile": tile, ariaLabel: tile === "?" ? t("Blank tile") : tile,
+        onclick: () => {
+          if (swapping) ui.swap = ui.swap.includes(i) ? ui.swap.filter(x => x !== i) : [...ui.swap, i];
+          else { ui.sel = ui.sel === i ? null : i; ui.as = null; }
+          gmDraw();
+        } });
+      btn.append(el("span", { textContent: tile === "?" ? "" : tile }), el("i", { textContent: tile === "?" ? "" : String(board.values[tile] ?? "") }));
+      rack.append(btn);
+    });
+    
+    const blankPicked = !swapping && ui.sel !== null && ui.sel !== undefined && left[ui.sel] === "?";
+    if (blankPicked) bottom.append(el("div", { className: "gm-letters" }, ...Object.keys(board.values).map(l => el("button", { type: "button", className: "sm" + (ui.as === l ? " primary" : ""), textContent: l, onclick: () => { ui.as = l; gmDraw(); } }))));
+    const row = el("div", { className: "row" });
+    if (swapping) {
+      bottom.append(el("p", { className: "muted", textContent: "Tap the tiles to swap. They go back into your bag and you draw new ones." }));
+      row.append(el("button", { type: "button", className: "primary", textContent: t("Swap {0} tiles", ui.swap.length), disabled: !ui.swap.length, translate: false,
+        onclick: () => move("swap:" + ui.swap.map(i => left[i]).join("")) }),
+        el("button", { type: "button", textContent: "Cancel", onclick: () => { ui.swapping = false; ui.swap = []; gmDraw(); } }));
+    } else {
+      if (ui.parts.length) {
+        bottom.append(el("p", { className: b.valid ? "" : "warn", translate: false, textContent: b.valid ? t("{0} = {1} points", b.words.map(w => w.word + " " + w.points).join(" + "), b.points) : (b.problem || "") }));
+        row.append(el("button", { type: "button", className: "primary", textContent: "Send move", disabled: !b.valid, onclick: () => move(ui.parts.join(",")) }),
+          el("button", { type: "button", textContent: "Undo", onclick: () => gmPreview(g, ui.parts.slice(0, -1)) }),
+          el("button", { type: "button", textContent: "Clear", onclick: () => gmPreview(g, []) }));
+      } else {
+        bottom.append(el("p", { className: "muted", textContent: blankPicked && !ui.as ? "Choose the letter the blank stands for, then tap a square." : ui.sel === null || ui.sel === undefined ? "Tap one of your tiles, then a square." : "Now tap a square." }));
+        row.append(el("button", { type: "button", textContent: "Swap tiles", disabled: !board.can_swap, title: board.can_swap ? "" : "Too few tiles are left in your bag to swap", onclick: () => { ui.swapping = true; ui.sel = null; gmDraw(); } }),
+          el("button", { type: "button", textContent: "Pass", onclick: async () => { if (await askConfirm("Pass this turn?", "Pass", false)) move("pass"); } }));
+      }
+    }
+    bottom.append(rack, row);
+    out.push(bottom);
+    return out;
+  },
+  four(g, b, can, move) {
+    const grid = el("div", { className: "gm-four" });
+    for (let c = 0; c < 7; c++) {
+      const col = el("button", { type: "button", ariaLabel: t("Column {0}", c + 1), disabled: !can || !b.open.includes(c), onclick: () => move(String(c)) });
+      for (let r = 0; r < 6; r++) {
+        const i = r * 7 + c, v = b.cells[i];
+        col.append(el("span", { className: "gm-cell" + (v === "m" ? " m" : v === "t" ? " t" : "") + (b.line?.includes(i) ? " win" : "") + (b.last === i ? " last" : "") }));
+      }
+      grid.append(col);
+    }
+    return [el("div", { className: "gm-legend" }, el("span", { className: "gm-cell m" }), el("span", { textContent: "You" }), el("span", { className: "gm-cell t" }), el("span", { textContent: label(g.peer), translate: false })), grid];
+  },
+  rps(g, b, can, move) {
+    const who = label(g.peer);
+    const out = [el("div", { className: "gm-score", textContent: t("You {0} : {1} {2}", b.mine, b.theirs, who), translate: false })];
+    if (b.rounds.length) out.push(el("ol", { className: "gm-rounds" }, ...b.rounds.map(r => el("li", { textContent: t("You: {0}, {1}: {2}", t(gmRpsName(r.mine)), who, t(gmRpsName(r.theirs))) + " · " + (r.won > 0 ? t("your round") : r.won < 0 ? t("their round") : t("a draw")), translate: false }))));
+    if (b.chosen && !g.finished) out.push(el("p", { textContent: t("Your choice: {0}", t(gmRpsName(b.chosen))), translate: false }));
+    if (can) out.push(el("p", { textContent: "Choose. The other side cannot see it before choosing too." }), gmChoices(move));
+    return out;
+  },
+};
+
+function gmDraw() {
+  const g = gm.open && gm.games.find(x => x.peer === gm.open.peer && x.id === gm.open.id);
+  if (!g) { gm.close?.(); gm.box = null; return; }
+  const act = (op, choice) => gmCall({ op, peer: g.peer, id: g.id, choice }).catch(() => gmDraw());
+  const can = gmMine(g);
+  const full = GM_FULL.includes(g.game);
+  const status = el("p", { className: "gm-status" + (can ? " mine" : ""), textContent: gmStatus(g), translate: false });
+  const kids = full ? [
+    el("div", { className: "gm-top" }, el("button", { type: "button", className: "gm-x", ariaLabel: "Close", textContent: "\u2715", onclick: () => gm.close() }), status,
+      ...(!g.finished && g.status !== "invited" && g.status !== "offered" ? [el("button", { type: "button", className: "ghost", textContent: "Give up", onclick: async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); } })] : [])),
+    el("details", { className: "gm-how" }, el("summary", { textContent: "How to play" }), el("p", { className: "muted", textContent: g.rules })),
+    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
+  ] : [
+    el("p", { className: "muted", textContent: g.rules }),
+    status,
+    ...GM_BOARDS[g.game](g, g.board, can, c => act("move", c)),
+  ];
+  if (g.status === "invited" && g.game === "four") kids.push(el("p", { textContent: "Tap a column to accept and make the first move." }));
+  if (g.status === "invited" && g.game === "chess") kids.push(el("p", { textContent: "Moving a piece accepts the game." }));
+  if (g.warning) kids.push(el("p", { className: "warn", textContent: g.warning }));
+  if (gm.error) kids.push(el("p", { className: "warn", textContent: gm.error }));
+  const row = el("div", { className: "row" });
+  const btn = (text, fn, cls) => row.append(el("button", { type: "button", className: cls || "", textContent: text, onclick: fn }));
+  if (g.status === "invited") btn("No thanks", () => act("decline"));
+  else if (g.status === "offered") btn("Take it back", () => act("resign"));
+  else if (!g.finished && !full) btn("Give up", async () => { if (await askConfirm("Give up this game?", "Give up", true)) act("resign"); });
+  if (g.send_again && g.status !== "elsewhere") btn("Send again", () => act("again"));
+  if (g.finished) {
+    btn("Play again", () => { gm.close(); gmPick(g.peer, g.game); }, "primary");
+    btn("Remove from the list", () => act("remove"));
+  }
+  if (row.children.length) kids.push(row);
+  if (g.send_again && !g.finished) kids.push(el("p", { className: "hint", textContent: "No answer for a long time? Send again, in case the message was lost." }));
+  gm.box.replaceChildren(...kids);
+}
+
+// Choose a game for this contact; `only` shows one of them (play again).
+async function gmPick(peer, only) {
+  try { await gmCall({ op: "list" }); } catch {}
+  const box = el("div", { className: "gm-pick" });
+  const close = editDialog(t("Play with {0}", label(peer)), box);
+  const start = async (kind, choice) => {
+    const j = await gmCall({ op: "challenge", peer, game: kind.game, choice }).catch(() => null);
+    if (!j?.ok) { box.append(el("p", { className: "warn", textContent: j?.error || gm.error })); return; }
+    close();
+    const g = j.games.find(x => x.peer === peer && x.game === kind.game);
+    if (g) gmOpen(g);
+  };
+  if (!gm.catalog.length) { box.append(el("p", { textContent: gm.error })); return; }
+  for (const kind of gm.catalog.filter(k => !only || k.game === only)) {
+    const card = el("div", { className: "opt" }, el("h4", { textContent: kind.name }), el("div", { className: "muted", textContent: kind.rules }));
+    if (kind.choices) card.append(el("div", { textContent: kind.choices.length ? "Choose the language of the words." : "No word list is installed yet. Put a list for a language in the words folder of the Må:rse data folder (for example da.txt, one word per line)." }), gmChoices(c => start(kind, c), kind.choices), el("div", { className: "muted", style: "font-size:12px", textContent: "Word lists: Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code." }));
+    else if (kind.first_choice) card.append(el("div", { textContent: "Choose your first one. It stays hidden until they have chosen." }), gmChoices(c => start(kind, c)));
+    else card.append(el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Challenge", onclick: () => start(kind) })));
+    box.append(card);
+  }
+}
+
+// In the chat, a game message is its readable line and a way into the game.
+function gmBubble(text, peer) {
+  const line = el("div", { textContent: gmShown(text) });
+  const mine = gm.games.filter(g => g.peer === peer && gmShown(text).includes(g.name));
+  const g = mine.find(x => !x.finished) || mine[0];
+  return g ? [line, el("button", { type: "button", className: "sm", textContent: "Open game", onclick: () => gmOpen(g) })] : [line];
+}
+// ---------- </games> ----------
 
 // ---------- <pwa> installable app, offline cache, notifications and unread counter ----------
 // Everything here is progressive: opened as a file (file://) no service worker is used, and
@@ -13483,7 +14091,7 @@ function lastLine(key) {
   const list = state.convs.get(key);
   const m = list && list[list.length - 1];
   if (!m) return "";
-  const what = m.voice ? "Voice message" : m.url ? (m.mime?.startsWith("image/") ? "Picture" : "File") : (m.text || "");
+  const what = m.voice ? "Voice message" : m.url ? (m.mime?.startsWith("image/") ? "Picture" : "File") : (gmShown(m.text) || "");
   return (m.mine ? "You: " : key.startsWith("ch:") && m.from ? label(m.from) + ": " : "") + what;
 }
 function updateUnreadBadge() {

@@ -69,6 +69,55 @@ pub extern "system" fn Java_dk_maarse_app_Voice_decode<'a>(
     arr.into_raw()
 }
 
+/// `Games.nativeCall(String store, String request)`: one request against the
+/// app's saved games (`maarse_hostrules::games`). Returns the response and,
+/// if the games changed, the new store on a second line.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeCall<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    store: JString<'a>,
+    request: JString<'a>,
+) -> jni::sys::jstring {
+    let Ok(store) = env.get_string(&store).map(String::from) else { return std::ptr::null_mut() };
+    let Ok(request) = env.get_string(&request).map(String::from) else { return std::ptr::null_mut() };
+    let (save, mut out) = maarse_host::games_call(&store, &request);
+    // Both are compact JSON, so neither holds a line break.
+    if let Some(s) = save {
+        out.push('\n');
+        out.push_str(&s);
+    }
+    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// `Games.nativeWordList(String lang, String text)`: loads the word list of a language
+/// (one word per line) for the word game. Returns the number of words, or -1.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeWordList<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    lang: JString<'a>,
+    text: JString<'a>,
+) -> jni::sys::jint {
+    let Ok(lang) = env.get_string(&lang).map(String::from) else { return -1 };
+    let Ok(text) = env.get_string(&text).map(String::from) else { return -1 };
+    maarse_host::set_word_list(&lang, &text).map(|n| n as i32).unwrap_or(-1)
+}
+
+/// `Games.nativeWordListGz(String lang, byte[] gzip)`: the same for a gzipped list (the lists
+/// that ship in the app's assets); unpacked by the same code the host uses for its own copy.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dk_maarse_app_Games_nativeWordListGz<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    lang: JString<'a>,
+    data: jni::objects::JByteArray<'a>,
+) -> jni::sys::jint {
+    let Ok(lang) = env.get_string(&lang).map(String::from) else { return -1 };
+    let Ok(bytes) = env.convert_byte_array(&data) else { return -1 };
+    maarse_host::set_word_list_gz(&lang, &bytes).map(|n| n as i32).unwrap_or(-1)
+}
+
 #[cfg(target_os = "android")]
 mod log {
     use std::ffi::CString;

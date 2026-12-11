@@ -197,6 +197,10 @@ fn http(mut stream: TcpStream, req: Vec<u8>, head_end: usize, token: &str, data_
     let method = words.next().unwrap_or("GET").to_string();
     let target = words.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    // The Android app for phones nearby: one file, only while sharing is on (see shareapp.rs); no access key.
+    if path.starts_with(crate::shareapp::PREFIX) {
+        return crate::shareapp::serve(&mut stream, &method, path, data_dir);
+    }
     if path.starts_with("/api/") {
         return api(stream, &method, path, query, &line, req, token, data_dir);
     }
@@ -731,6 +735,24 @@ fn api(mut stream: TcpStream, method: &str, path: &str, query: &str, head: &str,
             }
         }
         ("POST", "/api/restart") => restart_soon(stream),
+        ("GET", "/api/share/app") => {
+            let port = stream.local_addr().map_or(0, |a| a.port());
+            reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::shareapp::status_json(data_dir, port))
+        }
+        ("POST", "/api/share/app") => {
+            let body = match request_body(&mut stream, &mut req, head_end, 1024, HTTP_TIMEOUT) {
+                Ok(body) => body,
+                Err(error) => return reply(&mut stream, "400 Bad Request", "text/plain; charset=utf-8", error),
+            };
+            let on = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v.get("on").and_then(|o| o.as_bool())).unwrap_or(false);
+            match crate::shareapp::set(data_dir, on) {
+                Ok(()) => {
+                    let port = stream.local_addr().map_or(0, |a| a.port());
+                    reply(&mut stream, "200 OK", "application/json; charset=utf-8", &crate::shareapp::status_json(data_dir, port))
+                }
+                Err(e) => reply(&mut stream, "409 Conflict", "text/plain; charset=utf-8", &e),
+            }
+        }
         ("GET", "/api/service/status") => {
             let body = crate::service::status_json(data_dir);
             reply(&mut stream, "200 OK", "application/json; charset=utf-8", &body)

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.PinDrop
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.Smartphone
@@ -381,7 +382,10 @@ private fun MeSimple(nav: Nav) {
             GroupRow("Your name", me?.name?.takeIf { it.isNotBlank() } ?: "No name yet", last = true, leading = { RowIcon(Icons.Outlined.Person) }) { nav.go(Screen.Page(MePage.NODE)) }
         }
         GroupTitle("My devices")
-        Group { GroupRow("Phone, computer and radio", "Link another device, or remove one", last = true, leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) } }
+        Group {
+            GroupRow("Phone, computer and radio", "Link another device, or remove one", leading = { RowIcon(Icons.Outlined.Computer) }) { nav.go(Screen.Page(MePage.ACCOUNT)) }
+            GroupRow("Share Må:rse with another phone", "Pass the app on, no internet needed", last = true, leading = { RowIcon(Icons.Outlined.Share) }) { nav.go(Screen.Page(MePage.SHARE_APP)) }
+        }
         GroupTitle("Messages and sound")
         Group { GroupRow("Notifications and sounds", soundSummary(ctx), last = true, leading = { RowIcon(Icons.Outlined.Notifications) }) { nav.go(Screen.Page(MePage.APP)) } }
         GroupTitle("Other apps")
@@ -481,7 +485,8 @@ fun MeScreen(nav: Nav) {
         GroupTitle("This phone")
         Group {
             LanguageRow(leading = { RowIcon(Icons.Outlined.Public) })
-            BackgroundRow(last = true)
+            BackgroundRow()
+            GroupRow("Share Må:rse with another phone", "Pass the app on, no internet needed", last = true, leading = { RowIcon(Icons.Outlined.Share) }) { nav.go(Screen.Page(MePage.SHARE_APP)) }
         }
         GroupTitle("Tools")
         Group {
@@ -608,6 +613,7 @@ fun MePageContent(p: MePage, go: (MePage) -> Unit = {}) {
             MePage.TRAFFIC -> TrafficPage()
             MePage.BATCH -> RepeaterBatchPage()
             MePage.SHARE_PAGES -> SharePagesPage()
+            MePage.SHARE_APP -> ShareAppPage()
             MePage.X_SPECTRUM -> SpectrumPage(go)
             MePage.X_RECORDINGS -> RecordingsPage()
             MePage.HOST -> when (conn.mode) {

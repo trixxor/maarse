@@ -46,6 +46,7 @@ mod private_file;
 mod sessions;
 mod service;
 mod settings;
+mod shareapp;
 mod tunnel;
 mod wardriving;
 mod web;

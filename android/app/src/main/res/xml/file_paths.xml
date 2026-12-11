@@ -2,4 +2,6 @@
 <paths>
     <!-- Attachments, shared with other apps to open them (FileProvider). -->
     <files-path name="attachments" path="attachments/" />
+    <!-- The app itself, copied here only while it is being shared with another phone (ShareApp). -->
+    <cache-path name="share" path="share/" />
 </paths>

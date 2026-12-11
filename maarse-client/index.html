@@ -1699,6 +1699,7 @@ ol.words3 li { height: 1.5em; }
         <button class="si" id="btn-notifs" data-view="notifs"><svg class="i"><use href="#i-bell"/></svg><span>Notifications and sounds</span></button>
         <button class="si adv" id="btn-computer" data-view="computer" disabled title="Storage, file mailbox and web access of maarse-host"><svg class="i"><use href="#i-host"/></svg><span>Storage and web access</span></button>
         <button class="si adv" id="btn-service" data-view="service" disabled title="Status, live log, restart and stop of maarse-host"><svg class="i"><use href="#i-status"/></svg><span>Service and log</span></button>
+        <button class="si" id="btn-shareapp" data-view="shareapp" disabled title="Pass the Android app to a phone near this computer, no internet needed"><svg class="i"><use href="#i-send"/></svg><span>Share Må:rse with a phone</span></button>
         <button class="si" id="btn-appearance" data-view="appearance"><svg class="i"><use href="#i-sun"/></svg><span>Appearance and language</span></button>
         <button class="si adv" id="btn-keys" data-view="shortcuts"><svg class="i"><use href="#i-log"/></svg><span>Keyboard shortcuts</span></button>
       </div>
@@ -2738,6 +2739,7 @@ function renderChatInner() {
   if (state.view === "traffic") return renderTraffic(box);
   if (state.view === "batch") return renderBatch(box);
   if (state.view === "sharepages") return renderSharePages(box);
+  if (state.view === "shareapp") return renderShareApp(box);
   if (state.view === "mcgateway") return renderMcGateway(box);
   renderChatTools();
   if (renderSecurityView(box)) return;
@@ -2906,6 +2908,7 @@ function setConnected(on, name) {
   $("btn-traffic").disabled = !(on && transport instanceof WsTransport);
   $("btn-batch").disabled = !on;
   $("btn-sharepages").disabled = !(on && transport instanceof WsTransport);
+  $("btn-shareapp").disabled = !(on && transport instanceof WsTransport);
   $("btn-mcgw").disabled = !(on && transport instanceof WsTransport);
   if (on && transport instanceof WsTransport) hostUpdateCheck(); else $("host-update").hidden = true;
   if (!$("btn-service").disabled && store.get("openServiceOnConnect", false)) { store.set("openServiceOnConnect", false); $("btn-service").click(); }
@@ -7065,6 +7068,7 @@ function setView(v) {
   if (v !== "backup") { bkReset(); bk.msg = ""; bk.qr = null; }
   else if (transport && !state.target) { transport.send(Cmd.getRegions()); transport.send(Cmd.getSharing()); transport.send(Cmd.getSite()); transport.send(Cmd.getStats()); }
   if (state.view === "experimental" && v !== "experimental") xpLeave();
+  if (state.view === "shareapp" && v !== "shareapp") saLeave();
   state.view = v;
   markTab(tabOfView(v));
   mcEnter(v);
@@ -13117,6 +13121,82 @@ function spEdit(path) {
   spCall("GET", "/api/pages/file?path=" + encodeURIComponent(path)).then(r => r.text()).then(t => { ta.value = t; }, () => { ta.value = ""; });
   save.onclick = async () => { try { await spCall("PUT", "/api/pages/file?path=" + encodeURIComponent(path), ta.value); close(); spLoad(); } catch (e) { msg.textContent = "Not saved: " + e.message; } };
 }
+// ---- Share Må:rse with a phone: the host serves the Android app to phones nearby, only while this page has sharing on. ----
+const SA = { status: null, err: "", busy: false, timer: null, first: true };
+async function saCall(method, body) {
+  const { base, headers } = hsBase();
+  const r = await fetch(`${base}/api/share/app`, { method, headers: body === undefined ? headers : { ...headers, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function saLoad() {
+  try { SA.status = await saCall("GET"); SA.err = ""; } catch (e) { SA.err = t("Could not read the sharing state: {0}", e.message); }
+  if (state.view === "shareapp") renderChat();
+}
+async function saSet(on) {
+  SA.busy = true; SA.err = ""; renderChat();
+  try { SA.status = await saCall("POST", { on }); } catch (e) { SA.err = e.message; }
+  SA.busy = false;
+  if (state.view === "shareapp") renderChat();
+}
+// Leaving the page switches sharing off (also when the tab closes).
+function saLeave() {
+  clearInterval(SA.timer); SA.timer = null;
+  if (SA.status?.on) { SA.status.on = false; const { base, headers } = hsBase(); fetch(`${base}/api/share/app`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: '{"on":false}', keepalive: true }).catch(() => {}); }
+}
+window.addEventListener("pagehide", () => { if (state.view === "shareapp") saLeave(); });
+function saGroups(hex) { return (hex.toUpperCase().match(/.{1,4}/g) || []).reduce((rows, g, i) => { if (i % 4 === 0) rows.push([]); rows[rows.length - 1].push(g); return rows; }, []).map(r => r.join(" ")).join("\n"); }
+function saSize(n) { return n >= 1e6 ? t("about {0} MB", Math.round(n / 1e6)) : t("about {0} KB", Math.max(1, Math.round(n / 1e3))); }
+function renderShareApp(box) {
+  $("chat-title").textContent = t("Share Må:rse with a phone");
+  $("chat-sub").textContent = t("Pass the Android app to a phone near this computer");
+  const wrap = el("div", { className: "secure" });
+  box.append(wrap);
+  if (SA.first || (!SA.status && !SA.err)) { SA.first = false; saLoad(); }
+  if (!SA.timer) SA.timer = setInterval(() => { if (state.view === "shareapp" && !SA.busy) saLoad(); }, 5000);
+  const st = SA.status;
+  wrap.append(el("p", { className: "hint", textContent: "Send the app to a phone near you. No internet is needed: the phone loads it from this computer over your Wi-Fi or this computer's hotspot." }));
+  if (SA.err) wrap.append(el("p", { className: "wz-live bad", textContent: SA.err }));
+  if (!st) return;
+  if (!st.found) {
+    wrap.append(el("div", { className: "row bad" }, el("b", { textContent: "There is no Android app file on this computer yet." })));
+    wrap.append(el("p", { className: "hint", textContent: t("Put the app file (it ends in .apk) in this folder, then open this page again:") }));
+    wrap.append(copyRow(st.folder));
+    wrap.append(el("p", { className: "hint", textContent: "Later versions of Må:rse will bring the app file with them." }));
+    return;
+  }
+  const row = el("div", { className: "row" });
+  const toggle = el("button", { className: st.on ? "" : "primary", type: "button", textContent: st.on ? "Stop sharing" : "Start sharing", disabled: SA.busy });
+  toggle.onclick = () => saSet(!st.on);
+  row.append(toggle);
+  if (st.on) row.append(el("span", { className: "hint", textContent: t("Switches off by itself in {0} minutes, and when you leave this page.", Math.max(1, Math.ceil(st.seconds_left / 60))) }));
+  wrap.append(row);
+  if (st.on) {
+    const links = st.links || [];
+    if (!links.length) wrap.append(el("p", { className: "wz-live bad", textContent: "This computer has no address on a local network. Join a Wi-Fi network or switch on the hotspot, then start again." }));
+    else {
+      wrap.append(el("p", { className: "hint", textContent: "On the other phone: scan this code with the camera, or type the link into the browser. Both must be on the same Wi-Fi, or the phone must be on this computer's hotspot." }));
+      wrap.append(qrBox(links[0]));
+      for (const l of links) wrap.append(copyRow(l));
+      wrap.append(el("p", { className: "hint", textContent: "If the phone cannot open the link, Windows may be blocking it: allow Må:rse on private networks when Windows asks." }));
+    }
+  }
+  wrap.append(el("h3", { textContent: "The file" }));
+  wrap.append(el("p", { className: "hint", textContent: t("{0}, {1}. The download takes about a minute on Wi-Fi.", st.file, saSize(st.size)) }));
+  if (st.fingerprint) {
+    wrap.append(el("h3", { textContent: "Check it is the right app" }));
+    wrap.append(el("pre", { className: "linktext", style: "font-family:monospace;white-space:pre", textContent: saGroups(st.fingerprint) }));
+    wrap.append(el("p", { className: "hint", textContent: st.fingerprint_kind === "certificate"
+      ? "This is the app's signing code. The other phone shows the same code under Me > Share Må:rse when it has installed the app. If the codes differ, do not use the app."
+      : "This is the code of the file (the signing code could not be read). Compare it with the code on the website or the person who gave you the file." }));
+  }
+  wrap.append(el("h3", { textContent: "On the other phone" }));
+  const ol = el("ol", { className: "hint" });
+  for (const x of ["Open the link. The file downloads.", "Open the downloaded file. Android may ask you to allow \"Install unknown apps\" for the app you opened it from. Allow it once.", "Tap Install."]) ol.append(el("li", { textContent: x }));
+  wrap.append(ol);
+  wrap.append(el("p", { className: "hint", textContent: "If Må:rse is already on that phone, it is updated and keeps its chats. Android only does this when both apps come from the same maker key. If it refuses, remove the old app first, but that also removes its chats." }));
+}
+
 function renderSharePages(box) {
   $("chat-title").textContent = t("Your pages");
   $("chat-sub").textContent = t("Pages this computer shares with the network");
@@ -14212,7 +14292,7 @@ Object.assign(state, { tab: "chats", activity: [], airHist: [], nodeSel: null, c
 var VIEW_TAB = { chat: "chats", meshcore: "chats", verify: "chats", invite: "chats", newprivate: "chats", joininvite: "chats",
   map: "map", node: "nodes", announces: "nodes", mcnodes: "nodes", sensors: "nodes", pages: "nodes",
   network: "mesh", activity: "mesh", status: "mesh", alerts: "mesh",
-  experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings", mcgateway: "settings",
+  experimental: "settings", radio: "settings", firmware: "settings", settings: "settings", connections: "settings", computer: "settings", service: "settings", batch: "settings", sharepages: "settings", shareapp: "settings", mcgateway: "settings",
   backup: "settings", myqr: "settings", account: "settings", "meshcore-setup": "settings", overview: "settings", connect: "settings", remote: "settings",
   notifs: "settings", appearance: "settings", shortcuts: "settings", wardriving: "settings", profile: "settings" };
 const PLACES = [["chats", "Chats", "Ctrl 1"], ["map", "Map", "Ctrl 2"], ["nodes", "Nodes", "Ctrl 3"], ["mesh", "Mesh", "Ctrl 4"]];

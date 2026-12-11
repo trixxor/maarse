@@ -59,6 +59,7 @@ enum class MePage(val title: String) {
     TRAFFIC("Traffic and debugging"),
     BATCH("Change several repeaters"),
     SHARE_PAGES("Your pages"),
+    SHARE_APP("Share Må:rse with another phone"),
 }
 
 sealed interface Screen {

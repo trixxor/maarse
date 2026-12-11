@@ -201,7 +201,7 @@ private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -
                 if (m?.mine == true) DeliveryIcon(m.status, channel)
                 if (m == null) Text("No messages yet", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else RawText(
-                    if (!channel && dk.maarse.app.GameText.isGame(m.text)) gameEventLine(m.text, m.mine, friendlyName(Node.label(c)))
+                    if (!channel && dk.maarse.app.GameText.isGame(m.text)) gameEventLine(m.text, m.mine, friendlyName(Node.label(c.substringAfter(":"))))
                     else (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -232,6 +232,9 @@ object GameBoards {
      * How far above the finger the lifted piece is drawn and tested: about one square (as drawn, zoom included), never less than
      * [minPx] (so the finger does not hide it) and never more than [maxPx]. The web client uses the same rule (gmLift).
      */
+    /** Where the finger is along one axis, given the centre of the square on screen, the finger inside the square (unzoomed) and the square's unzoomed size. */
+    fun fingerAxis(centre: Float, local: Float, size: Float, zoom: Float) = centre + (local - size / 2f) * zoom
+
     fun lift(cellPx: Float, minPx: Float, maxPx: Float) = cellPx.coerceIn(minPx, maxPx)
 
     // ---- Tilewords drag and drop: pure helpers (the web client has the same in gmCellAt, gmSlotAt, gmArrange, gmReorder) ----

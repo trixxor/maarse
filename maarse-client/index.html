@@ -14137,7 +14137,7 @@ const GM_BOARDS = {
     if (board.mismatch) out.push(el("p", { className: "warn", textContent: "Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list." }));
     if (board.waiting_tiles) out.push(el("p", { className: "muted", textContent: "Your tiles come after the first move." }));
     if (board.ending && !g.finished) out.push(el("p", { textContent: "The game is over. The tiles are being counted." }));
-    if (g.finished && board.left) out.push(el("p", { textContent: t("Tiles left over: you {0} points, {1} {2} points.", board.left[0], who, board.left[1]), translate: false }));
+    if (g.finished && board.left) out.push(el("p", { className: "gm-meta", textContent: t("Tiles left over: you {0} points, {1} {2} points.", board.left[0], who, board.left[1]), translate: false }));
     if (board.accept) out.push(el("div", { className: "gm-bottom" }, el("div", { className: "row" }, el("button", { type: "button", className: "primary", textContent: "Accept", onclick: () => move("accept") }))));
     if (!mine) return out;
     // Our tiles sit right under the board; the buttons follow.
@@ -14196,7 +14196,8 @@ const GM_BOARDS = {
           gm.orders[ok] = a; ui.sel = null; gmDraw();
         } }));
     }
-    out.push(el("div", { className: "gm-bottom tight" }, row));
+    // While a letter is chosen for the blank the buttons would only push the rack off the screen: Back (or tapping the blank again) cancels.
+    if (!blankPicked) out.push(el("div", { className: "gm-bottom tight" }, row));
     return out;
   },
   four(g, b, can, move) {
@@ -14217,16 +14218,16 @@ const GM_BOARDS = {
     return [el("div", { className: "gm-fourwrap" }, tips, grid, ...(can ? [el("p", { className: "gm-meta", textContent: "Tap a column to drop your disc." })] : [])), el("div", { className: "gm-legend" }, el("span", { className: "gm-cell m" }), el("span", { textContent: "You" }), el("span", { className: "gm-cell t" }), el("span", { textContent: label(g.peer), translate: false }))];
   },
   rps(g, b, can, move) {
-    const who = label(g.peer);
+    const who = label(g.peer), short = who.split(" · ")[0];
     const out = [];
     // The rounds so far as a small table: round, your hand, their hand; the winner's hand is ringed.
     if (b.rounds.length) out.push(el("table", { className: "gm-rounds" },
-      el("thead", {}, el("tr", {}, el("th", { textContent: t("Round") }), el("th", { textContent: t("You") }), el("th", { textContent: who, translate: false }), el("th", { textContent: t("Winner"), className: "res" }))),
+      el("thead", {}, el("tr", {}, el("th", { textContent: t("Round") }), el("th", { textContent: t("You") }), el("th", { textContent: short, translate: false }), el("th", { textContent: t("Winner"), className: "res" }))),
       el("tbody", {}, ...b.rounds.map((r, i) => {
         const hand = (c, win) => el("td", {}, el("span", { className: "hand" + (win ? " w" : "") }, gmRpsIcon(c)));
         const row = el("tr", { ariaLabel: t("Round {0}", i + 1) + ". " + t("You: {0}, {1}: {2}", t(gmRpsName(r.mine)), who, t(gmRpsName(r.theirs))) + ". " + (r.won > 0 ? t("your round") : r.won < 0 ? t("their round") : t("a draw")) },
           el("td", { textContent: String(i + 1) }), hand(r.mine, r.won > 0), hand(r.theirs, r.won < 0),
-          el("td", { className: "res" + (r.won > 0 ? " w" : ""), textContent: r.won > 0 ? t("You") : r.won < 0 ? who : t("Draw"), translate: false }));
+          el("td", { className: "res" + (r.won > 0 ? " w" : ""), textContent: r.won > 0 ? t("You") : r.won < 0 ? short : t("Draw"), translate: false }));
         return row;
       }))));
     if (b.chosen && !g.finished && !can) out.push(el("div", { className: "gm-wait" },

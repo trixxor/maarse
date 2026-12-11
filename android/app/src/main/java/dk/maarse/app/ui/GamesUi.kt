@@ -486,6 +486,7 @@ private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -
 @Composable
 private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -> Unit) {
     val who = peerName(g.peer)
+    val short = who.substringBefore(" · ")
     val cs = MaterialTheme.colorScheme
     val rounds = board.getJSONArray("rounds")
     val chosen = if (board.isNull("chosen")) null else board.getString("chosen")
@@ -496,7 +497,7 @@ private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Round", Modifier.weight(0.8f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                     Text("You", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
-                    RawText(who, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
+                    RawText(short, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
                     Text("Winner", Modifier.weight(1.2f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.End)
                 }
                 for (i in 0 until rounds.length()) {
@@ -512,7 +513,7 @@ private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) ->
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RpsHand(r.getString("mine"), won > 0) }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RpsHand(r.getString("theirs"), won < 0) }
                         if (won == 0) Text("Draw", Modifier.weight(1.2f), color = cs.onSurfaceVariant, textAlign = TextAlign.End)
-                        else RawText(if (won > 0) tr("You") else who, Modifier.weight(1.2f), fontWeight = FontWeight.Bold, color = if (won > 0) cs.primary else cs.onSurface, textAlign = TextAlign.End, maxLines = 1)
+                        else RawText(if (won > 0) tr("You") else short, Modifier.weight(1.2f), fontWeight = FontWeight.Bold, color = if (won > 0) cs.primary else cs.onSurface, textAlign = TextAlign.End, maxLines = 1)
                     }
                 }
             }
@@ -1185,9 +1186,11 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                 }
                 val dragSource = ui.dragging && ui.fromPos == pos
                 val dragMod = if (mine && isNew) Modifier.pointerInput(pos, ui.parts) {
+                    // The finger is read as a position, never added up from the movements: the first movement after the touch
+                    // slop is already inside the start position, and adding it again threw the tile far ahead of a quick drag.
                     detectDragGestures(
-                        onDragStart = { _ -> begin(v.uppercase(), if (blank) "" else value(v.uppercase()), null, pos, cellCentre(pos, size, ui.boardRect, ui.zoom)) },
-                        onDrag = { change, amount -> change.consume(); moveTo(ui.pointer + amount * ui.zoom.zoom) },
+                        onDragStart = { off -> begin(v.uppercase(), if (blank) "" else value(v.uppercase()), null, pos, boardFinger(pos, size, ui, off, this.size)) },
+                        onDrag = { change, _ -> change.consume(); moveTo(boardFinger(pos, size, ui, change.position, this.size)) },
                         onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
                     )
                 } else Modifier
@@ -1227,7 +1230,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     if (board.optBoolean("mismatch")) Text("Your word list is not the same as your friend's, so you cannot play this game. Both of you need the same list.", color = cs.error)
     if (board.optBoolean("waiting_tiles")) Text("Your tiles come after the first move.", style = MaterialTheme.typography.bodySmall)
     if (board.optBoolean("ending") && !g.finished) Text("The game is over. The tiles are being counted.")
-    if (g.finished && board.has("left")) board.getJSONArray("left").let { RawText(tr("Tiles left over: you {0} points, {1} {2} points.", it.getInt(0), who, it.getInt(1))) }
+    if (g.finished && board.has("left")) board.getJSONArray("left").let { RawText(tr("Tiles left over: you {0} points, {1} {2} points.", it.getInt(0), who, it.getInt(1)), Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant) }
     if (board.optBoolean("accept")) Button(onClick = { move("accept") }, Modifier.heightIn(min = 52.dp)) { Text("Accept") }
     if (mine) {
         var confirmPass by remember { mutableStateOf(false) }
@@ -1264,7 +1267,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                         row.forEach { l ->
                             val on = ui.letter == l
                             Box(
-                                Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(if (on) cs.primary else cs.surfaceContainerHigh)
+                                Modifier.size(width = 40.dp, height = 36.dp).clip(RoundedCornerShape(8.dp)).background(if (on) cs.primary else cs.surfaceContainerHigh)
                                     .clickable { ui.letter = l; ui.pendingPos?.let { p -> place(p, sel ?: 0) } },
                                 contentAlignment = Alignment.Center,
                             ) { RawText(l, fontWeight = FontWeight.Bold, color = if (on) cs.onPrimary else cs.onSurface) }
@@ -1294,7 +1297,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                     val dm = if (!swapping) Modifier.pointerInput(i, tile, ui.parts) {
                         detectDragGestures(
                             onDragStart = { off -> begin(tile, v, i, null, (ui.slotRects[i]?.topLeft ?: Offset.Zero) + off) },
-                            onDrag = { change, amount -> change.consume(); moveTo(ui.pointer + amount) },
+                            onDrag = { change, _ -> change.consume(); moveTo((ui.slotRects[i]?.topLeft ?: Offset.Zero) + change.position) },
                             onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
                         )
                     } else Modifier
@@ -1320,7 +1323,8 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
                 }
             }
         }
-        if (swapping) ActionRow {
+        // While a letter is chosen for the blank the buttons would only push the rack off the screen: Back (or tapping the blank again) cancels.
+        if (blankPicked) Unit else if (swapping) ActionRow {
             Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
             Action(if (ui.swap.isEmpty()) tr("Choose tiles to swap") else tr(GameBoards.plural(ui.swap.size, "Swap 1 tile", "Swap {0} tiles"), ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(shown, ui.swap)) }
         } else ActionRow {
@@ -1366,6 +1370,10 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     }
     }
 }
+
+/** Where a finger is on screen (root coordinates) when it is at [local] inside the square [pos] of a board of [n] (the square is [box] big before zoom). */
+private fun boardFinger(pos: Int, n: Int, ui: WordsUi, local: Offset, box: androidx.compose.ui.unit.IntSize): Offset =
+    cellCentre(pos, n, ui.boardRect, ui.zoom).let { c -> Offset(GameBoards.fingerAxis(c.x, local.x, box.width.toFloat(), ui.zoom.zoom), GameBoards.fingerAxis(c.y, local.y, box.height.toFloat(), ui.zoom.zoom)) }
 
 /** Half the width of one square on screen (zoom included). */
 private fun cellHalf(r: androidx.compose.ui.geometry.Rect, n: Int, zoom: ZoomState) = r.width / n * zoom.zoom / 2f

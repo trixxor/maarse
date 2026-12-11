@@ -175,6 +175,20 @@ class GameModelTest {
     }
 
     @Test
+    fun fingerOnAZoomedSquare() {
+        // A square whose centre is at x = 500 on screen, 40 px wide unzoomed; the finger touches 10 px right of its centre.
+        assertEquals(510f, GameBoards.fingerAxis(500f, 30f, 40f, 1f), 0.01f)
+        // Zoomed 2x the same touch is 20 px right of the centre on screen.
+        assertEquals(520f, GameBoards.fingerAxis(500f, 30f, 40f, 2f), 0.01f)
+        // And the tile that is lifted above that finger lands in the square under the lifted tile, not three rows up.
+        val cell = 40f * 2f
+        val lift = GameBoards.lift(cell, 30f, 56f)
+        val finger = GameBoards.fingerAxis(300f, 25f, 40f, 2f)
+        assertEquals(2, ((finger - 100f) / cell).toInt())
+        assertEquals(1, ((finger - lift - 100f) / cell).toInt())
+    }
+
+    @Test
     fun dragAndDropHelpers() {
         // A 300 x 300 board at (10, 20), 13 squares: each is 23.07 px.
         assertEquals(0, GameBoards.squareAt(11f, 21f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))

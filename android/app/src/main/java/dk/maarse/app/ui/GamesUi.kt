@@ -589,7 +589,7 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
                     val dragMod = if (from) Modifier.pointerInput(i, c) {
                         detectDragGestures(
                             onDragStart = { off -> val r = squareRect(i); begin(i, r.topLeft + off) },
-                            onDrag = { change, amount -> change.consume(); moveTo(d.pointer + amount) },
+                            onDrag = { change, _ -> change.consume(); moveTo(squareRect(i).topLeft + change.position) },
                             onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
                         )
                     } else Modifier
@@ -736,7 +736,7 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
         return if (0 in d.targets && (o.contains(c) || o.contains(p))) 0 else null
     }
     fun begin(point: Int, at: Offset) { d.targets = steps.filter { it.from == point }.map { it.to }.toSet(); d.from = point; d.pointer = at; d.hover = find(at) }
-    fun moveTo(at: Offset) { d.pointer = at; val h = find(at); if (h != d.hover) d.hover = h }
+    fun moveTo(at: Offset) { d.pointer = at; val h = find(at); if (h != d.hover) d.hover = h  }
     fun finish(cancelled: Boolean) {
         val from = d.from; val h = d.hover
         d.from = null; d.hover = null; d.targets = emptySet()
@@ -759,7 +759,7 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
         val dragMod = if (from) Modifier.pointerInput(point, mine, theirs) {
             detectDragGestures(
                 onDragStart = { off -> begin(point, (spotRects[point]?.topLeft ?: Offset.Zero) + off) },
-                onDrag = { change, amount -> change.consume(); moveTo(d.pointer + amount) },
+                onDrag = { change, _ -> change.consume(); moveTo((spotRects[point]?.topLeft ?: Offset.Zero) + change.position) },
                 onDragEnd = { finish(false) }, onDragCancel = { finish(true) },
             )
         } else Modifier

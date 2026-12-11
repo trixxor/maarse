@@ -28,5 +28,10 @@
     node tools/games_browser_test.mjs target/debug/maarse-host.exe C:/Users/Dennis/AppData/Local/Temp/claude/s/104037316277/scratchpad/look
     cd android; ./gradlew --offline :app:testDebugUnitTest :app:assembleDebug
 
-## Batch B must do
-- Chess and backgammon: restyle boards (own-drawn vector pieces, checkers with depth, dice), drag of pieces; they already sit in the new shell (their `.gm-bottom` rows and boards are unchanged).
+## Batch B (done)
+- Chess and backgammon restyled on web and Android with the same tokens (--gm-* on web, GameTokens in GamesUi.kt): green/neutral board, own vector pieces (base, body, head per piece, gradient fill, edge, soft shadow; same path data on both sides, see GM_PARTS / PIECE_PARTS), checkers with depth (mine = accent, theirs = ink), dice with depth and a short tumble-in animation (skipped with reduced motion).
+- Drag: web gmDragTile generalised (o.ghost, o.targets, o.cells, o.find, o.snap); chess uses gmCellAt, backgammon elementFromPoint. Android: PieceDrag + GameBoards.squareAt (chess) and new GameBoards.pointAt (backgammon, unit tested), lifted ghost 54 dp above the finger, legal targets lit, snaps. Pointer = element root position + change.position (accumulating `amount` drifted on the phone). Tap-to-move still works (checked on the phone and in the browser test).
+- Polish A-g: premium hierarchy (3W strong green, 2W softer, 3L strong blue, 2L pale blue, readable in both themes), tile value small in the corner, plural wording (1 tile / 1 point) on both sides, new hint everywhere, symmetric versus card (avatar, name, score), Four in a row centred in the free height with a hint line (cells stay square so the board cannot grow beyond the width), light theme checked on the phone (cmd uimode night no, restored to yes).
+- Browser test: chess drag and backgammon drag steps added; flake cause found: open1 took gm.games[0] but the host's order is not fixed, so "Accept" was sometimes waited for on the wrong game. Games are now opened by kind. Dark and GAMES_LIGHT=1 both pass.
+- New strings in i18n/pending-games-look.json.
+- Not done / ideas: left-over-tiles line has no singular; Android chess drag only tested for a pawn (promotion via drop shares the tap code); no animation of the opponent's piece moving.

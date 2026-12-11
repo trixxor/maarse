@@ -44,6 +44,7 @@ async function open(port) {
   await cdp("Runtime.enable");
   await cdp("Page.enable");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  if (process.env.GAMES_LIGHT) await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   const load = async () => {
     await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/` });
     await sleep(1200);

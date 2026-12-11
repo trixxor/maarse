@@ -209,7 +209,7 @@ object GameBoards {
     /** What to tell the person about the next step; same texts as the web client. */
     fun wordsHint(blankPicked: Boolean, letter: String?, selected: Boolean) =
         if (blankPicked && letter == null) "Choose the letter the blank stands for, then tap a square."
-        else if (!selected) "Tap one of your tiles, then a square." else "Now tap a square."
+        else if (!selected) "Drag a tile onto the board, or tap a tile and then a square." else "Now tap a square."
 
     // ---- Tilewords drag and drop: pure helpers (the web client has the same in gmCellAt, gmSlotAt, gmArrange, gmReorder) ----
 

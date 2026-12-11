@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -170,7 +171,7 @@ private fun RpsIcon(c: String, size: androidx.compose.ui.unit.Dp, color: Color) 
 @Composable
 private fun GameIcon(game: String, size: androidx.compose.ui.unit.Dp = 44.dp) {
     val cs = MaterialTheme.colorScheme
-    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(cs.surface), contentAlignment = Alignment.Center) {
         val ink = cs.primary
         val inner = Modifier.size(size * 0.62f)
         when (game) {
@@ -239,7 +240,7 @@ fun GameStrip(peer: String, onOpen: (String) -> Unit) {
     val games = all.filter { it.peer == peer }.sortedBy { it.finished }
     if (games.isEmpty()) return
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 170.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         games.forEach { g ->
@@ -375,8 +376,8 @@ private fun FourBoard(g: Game, board: JSONObject, can: Boolean, move: (String) -
     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         // The tap target: an arrow over every column that takes a disc.
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-            for (c in 0 until 7) Box(Modifier.weight(1f).height(18.dp), contentAlignment = Alignment.Center) {
-                if (can && c in open) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(28.dp), tint = cs.primary.copy(alpha = 0.8f))
+            for (c in 0 until 7) Box(Modifier.weight(1f).height(22.dp), contentAlignment = Alignment.Center) {
+                if (can && c in open) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(40.dp).requiredHeight(40.dp), tint = cs.primary.copy(alpha = 0.8f))
             }
         }
         Row(

@@ -132,7 +132,7 @@ class GameModelTest {
         assertNull(GameBoards.wordsPremium('.'))
         assertEquals("Choose the letter the blank stands for, then tap a square.", GameBoards.wordsHint(true, null, true))
         assertEquals("Now tap a square.", GameBoards.wordsHint(true, "Z", true))
-        assertEquals("Tap one of your tiles, then a square.", GameBoards.wordsHint(false, null, false))
+        assertEquals("Drag a tile onto the board, or tap a tile and then a square.", GameBoards.wordsHint(false, null, false))
     }
 
     @Test

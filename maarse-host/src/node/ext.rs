@@ -122,6 +122,23 @@ impl Node {
         });
     }
 
+    /// One trace probe straight to `dest` over our own radios (`TraceRoute` with `via` 3): no route is
+    /// searched for, used or forgotten, and nothing goes over the internet or a trunk.
+    fn probe_direct(&mut self, id: ClientId, req: u16, dest: Address) {
+        if !self.links.values().any(|(n, _)| super::quiet::local_radio(n)) {
+            self.send_client(id, &super::err_ev(req, error_code::UNKNOWN_DEST, "This node has no radio to trace over"));
+            return;
+        }
+        self.ext.traces.insert(dest, (id, req));
+        let now = self.now_ms();
+        for action in self.router.send_trace_direct(dest, token(), now) {
+            if let maarse_core::router::Action::Transmit { packet, .. } = action {
+                self.send_links_only(&packet, super::Only::LocalRadio);
+            }
+        }
+        self.send_client(id, &Event::Sent { req, msg_id: 0 });
+    }
+
     /// Commands for diagnostics and sharing. Returns the command if it
     /// does not belong here.
     pub(super) fn ext_command(&mut self, id: ClientId, cmd: Command) -> Option<Command> {
@@ -129,6 +146,10 @@ impl Node {
             Command::TraceRoute { req, dest, via } => {
                 if dest == self.addr {
                     self.send_client(id, &super::err_ev(req, error_code::UNKNOWN_DEST, "That is ourselves"));
+                    return None;
+                }
+                if via == maarse_core::companion::TRACE_DIRECT {
+                    self.probe_direct(id, req, dest);
                     return None;
                 }
                 let only = match via {

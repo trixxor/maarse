@@ -163,9 +163,6 @@ private fun MeterBody(v: SignalTools.MeterView) {
     fun head(text: String, colour: Color = Color.Unspecified) =
         Text(text, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), color = colour, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     when {
-        v.phase == SignalRules.Phase.SEARCH -> head("Searching for the radio. This can take half a minute.")
-        v.phase == SignalRules.Phase.NOT_FOUND -> { head("No answer"); Lead("The radio is not in reach, is switched off, or was not found. Go somewhere else and try again.") }
-        v.phase == SignalRules.Phase.RELAYED -> { head("Not in direct reach"); Lead("It answers through another radio. Go closer and try again.") }
         v.phase == SignalRules.Phase.ERROR -> { head("That did not work"); Lead(v.error) }
         !aim -> {
             head(
@@ -207,10 +204,7 @@ private fun MeterFoot(v: SignalTools.MeterView, sound: Boolean, setSound: (Boole
     val aim = v.kind == SignalRules.Kind.AIM
     if (v.running) BigButton("Stop", danger = true) { SignalTools.resetMeter() }
     else {
-        // The node's own search for the way may still be running: it is not asked for again at once.
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(v.startedAt) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-        BigButton("Start again", enabled = !(v.phase == SignalRules.Phase.NOT_FOUND && now - v.startedAt < 60_000)) { onAgain() }
+        BigButton("Start again") { onAgain() }
         SecondButton("Choose another") { SignalTools.resetMeter(); onChoose() }
     }
     SoundSwitch(if (aim) "Beep (faster means better)" else "Sound (faster means closer)", sound, setSound)
@@ -227,7 +221,7 @@ private fun MeterFoot(v: SignalTools.MeterView, sound: Boolean, setSound: (Boole
         Muted(tr("Asked {0} times, answered {1} times.", v.asks, v.answers))
         Muted(
             if (v.method == SignalRules.Method.SCAN) "Asks with a scan: heard by radios in direct reach only and never passed on."
-            else "Asks with a trace route. The first one searches the network once for the way to the radio.",
+            else "Asks that radio directly: no other radio passes the question on.",
         )
     }
 }

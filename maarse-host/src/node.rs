@@ -187,6 +187,8 @@ enum Only {
     /// LoRa modems and slow links only (a cached announce answering a key
     /// request heard over the radio).
     Radio,
+    /// Our own radios, whatever link the destination was last heard on (a direct probe).
+    LocalRadio,
     /// This one link only (a trunk summary).
     Link(LinkId),
 }
@@ -1511,7 +1513,7 @@ impl Node {
         let header = Header::decode(packet).ok().map(|(h, _)| h);
         // A routed packet goes only to the link of its next hop, if known
         // (before, it went out on every backbone link).
-        let mut target = header.as_ref().and_then(|h| self.next_hop_link(h));
+        let mut target = header.as_ref().filter(|_| only != Only::LocalRadio).and_then(|h| self.next_hop_link(h));
         let mut retry = false;
         if target.is_some() {
             let pid = maarse_core::dedup::packet_id(header.as_ref().unwrap().ptype, &header.as_ref().unwrap().dest, packet);
@@ -1544,6 +1546,10 @@ impl Node {
             // A satellite link is very slow and costs money per message: only priority traffic crosses it.
             if crate::satellite::is_satellite(name) && !maarse_hostrules::satlink::allowed(packet, &urgent, &own) {
                 skip("satellite: only acknowledgements, routed direct messages, alerts and our own announce cross it");
+                continue;
+            }
+            if only == Only::LocalRadio && !quiet::local_radio(name) {
+                skip("a direct probe stays on our own radios");
                 continue;
             }
             if trunk_skip.contains(id) {
@@ -1638,6 +1644,8 @@ impl Node {
                 "radio links only (an announce from our cache, answering a key search heard on the radio)".into()
             } else if only == Only::Backbone {
                 "internet links only".into()
+            } else if only == Only::LocalRadio {
+                "a direct probe: on our own radios".into()
             } else if header.as_ref().is_some_and(|h| h.ptype == PacketType::PathRequest) {
                 "route search: on every link at once; the first reply decides the route".into()
             } else if header.as_ref().is_some_and(|h| h.path.is_some()) {

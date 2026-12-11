@@ -76,38 +76,33 @@ class SignalRulesTest {
         assertTrue("$scans", scans in 50..70)
     }
 
-    @Test fun foxHuntSearchesOnceThenPings() {
+    @Test fun foxHuntProbesTheRadioDirectlyOncePerReading() {
         val m = SignalRules.Meter(SignalRules.Kind.FOX, rep, SignalRules.Method.TRACE, 0)
-        assertEquals(SignalRules.Send.Trace(1), m.tick(0))
-        assertNull("nothing more while the search runs", m.tick(30_000))
-        m.onTrace(emptyList(), listOf(-2), listOf(-6), 31_000)
-        assertEquals(SignalRules.Phase.RUN, m.phase)
+        assertEquals(SignalRules.Send.Trace(3), m.tick(0))
+        assertNull(m.tick(5000))
+        m.onTrace(emptyList(), listOf(-2), listOf(-6), 1000)
         assertEquals(-6, m.reading?.down)
         assertEquals(-2, m.reading?.up)
-        assertEquals(SignalRules.Send.Trace(0), m.tick(32_000))
-        m.onTrace(emptyList(), listOf(0), listOf(2), 33_000)
+        assertEquals(SignalRules.Send.Trace(3), m.tick(11_000))
+        m.onTrace(emptyList(), listOf(0), listOf(2), 12_000)
         assertEquals(SignalRules.Trend.WARMER, m.trend)
-        assertEquals(SignalRules.Send.Trace(0), m.tick(43_000))
-        m.onTrace(emptyList(), listOf(0), listOf(-8), 44_000)
+        assertEquals(SignalRules.Send.Trace(3), m.tick(22_000))
+        m.onTrace(emptyList(), listOf(0), listOf(-8), 23_000)
         assertEquals(SignalRules.Trend.COLDER, m.trend)
     }
 
-    @Test fun anUnansweredSearchIsNotRepeatedByItself() {
+    @Test fun outOfReachTheHuntKeepsProbing() {
         val m = SignalRules.Meter(SignalRules.Kind.FOX, rep, SignalRules.Method.TRACE, 0)
-        m.tick(0)
         var sent = 0
-        for (s in 1..600) if (m.tick(s * 1000L) != null) sent++
-        assertEquals(0, sent)
-        assertEquals(SignalRules.Phase.NOT_FOUND, m.phase)
-    }
-
-    @Test fun anAnswerThroughAnotherRadioStopsTheHunt() {
-        val m = SignalRules.Meter(SignalRules.Kind.FOX, rep, SignalRules.Method.TRACE, 0)
-        m.tick(0)
-        m.onTrace(listOf(7), listOf(1, 2), listOf(3, 4), 2000)
-        assertEquals(SignalRules.Phase.RELAYED, m.phase)
-        assertNull(m.tick(20_000))
-        assertNull(m.reading)
+        for (s in 0..60) if (m.tick(s * 1000L) != null) sent++
+        assertEquals(6, sent)
+        assertEquals(SignalRules.Phase.RUN, m.phase)
+        assertTrue(m.misses >= 4)
+        m.onTrace(listOf(7), listOf(1, 2), listOf(3, 4), 61_000)
+        assertNull("an answer through another radio is not a reading", m.reading)
+        m.onTrace(emptyList(), listOf(1), listOf(3), 62_000)
+        assertEquals(3, m.reading?.down)
+        assertEquals(0, m.misses)
     }
 
     @Test fun walkDotsAndSummary() {

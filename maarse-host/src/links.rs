@@ -1035,7 +1035,8 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
                 break 'link;
             }
             // Firmware data (`OtaChunk`, `FastOtaBlock`) is not written back to back: a WisMesh
-            // Tag drops a USB packet now and then when it is, and with it the update.
+            // Tag dropped a USB packet now and then when it was. The embassy-nrf patch should
+            // stop that, but the loss could not be reproduced to prove it, so the pause stays.
             if matches!(frame.get(2), Some(0x19 | 0x4d)) {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }

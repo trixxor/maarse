@@ -43,12 +43,13 @@ const cleanup = async () => { try { b.kill(); } catch {} srv.close(); await slee
 
 // The mock radio: two repeaters answer scans (the signal goes up and down), a handheld answers trace routes.
 const MOCK = `
-window.M = { sent: [], scans: 0, traces: 0, relay: false, silent: false, lat: 56.1500, fix: true };
+window.M = { sent: [], scans: 0, traces: 0, silent: false, lat: 56.1500, fix: true };
 const HILL = "11".repeat(16), BARN = "22".repeat(16), PETER = "33".repeat(16);
 window.MockT = class { constructor() { this.name = "Mock USB"; }
   async send(f) {
     const k = f[2], d = f.slice(3);
     M.sent.push(k);
+    if (k === 0x20) (M.vias ||= []).push(d[18]);
     if (k === 0x48) {
       const n = M.scans++;
       setTimeout(() => onEvent({ type: "scanStarted", sent: true, radio: { sf: 9, freq: 869525000, bw: 250000, cr: 5, power: 14 } }), 30);
@@ -60,7 +61,7 @@ window.MockT = class { constructor() { this.name = "Mock USB"; }
     }
     if (k === 0x20) {
       const req = d[0] | d[1] << 8, n = M.traces++;
-      if (!M.silent) setTimeout(() => onEvent({ type: "trace", req, dest: PETER, path: M.relay ? [4] : [], out: M.relay ? [1, 2] : [-3 + 3 * n], back: M.relay ? [3, 4] : [-6 + 3 * n] }), 200);
+      if (!M.silent) setTimeout(() => onEvent({ type: "trace", req, dest: PETER, path: [], out: [-3 + 3 * n], back: [-6 + 3 * n] }), 200);
     }
     if (k === 0x09) { M.lat += 0.0009; onEvent({ type: "stats", items: M.fix ? [[1, 1], [116, Math.round(M.lat * 1e7)], [117, 102000000]] : [[1, 1]] }); }
   } };
@@ -69,7 +70,7 @@ state.nodeInfo.set(HILL, { addr: HILL, name: "Hill repeater", role: 1, position:
 state.nodeInfo.set(BARN, { addr: BARN, name: "Barn repeater", role: 1 });
 state.nodeInfo.set(PETER, { addr: PETER, name: "Peter's radio", role: 0 });
 store.set("first-start-done", true); store.set("map-online", false); store.set("rangeWalks", []);
-Object.assign(SIG, { EVERY_MS: 1500, WAIT_MS: 900, SEARCH_MS: 2500, RETRY_MS: 500, WALK_EVERY_MS: 1500 });
+Object.assign(SIG, { EVERY_MS: 1500, WAIT_MS: 900, RETRY_MS: 500, WALK_EVERY_MS: 1500 });
 transport = new MockT(); setConnected(true, "Mock USB"); state.nameKnown = true; state.myName = "Test"; state.codeAsked = true;
 "ok"`;
 
@@ -156,16 +157,12 @@ try {
     t = await text(); check(/Warmer|About the same|First reading/.test(t) && /\d+ %/.test(t), "fox hunt: warmer or colder with a meter");
     await shot(name + "-8-fox-live");
     await click("Stop"); await sleep(300);
-    await ev("M.relay = true; \"ok\""); await click("Peter's radio"); await sleep(200);
-    await click("Start hunting"); await sleep(1800);
-    check(/Not in direct reach/.test(await text()), "an answer through another radio is said");
-    const n1 = await onAir(); await sleep(3000);
-    check((await onAir()) === n1, "and nothing more is sent");
-    await click("Choose another"); await ev("M.relay = false; M.silent = true; \"ok\"");
-    await click("Peter's radio"); await sleep(200);
+    await ev("M.silent = true; \"ok\""); await click("Peter's radio"); await sleep(200);
     const n2 = await onAir();
-    await click("Start hunting"); await sleep(6000);
-    check(/No answer/.test(await text()) && (await onAir()) === n2 + 1, "an unanswered search is sent once only");
+    await click("Start hunting"); await sleep(5000);
+    const probes = (await onAir()) - n2;
+    check(/No answer/.test(await text()) && probes >= 2 && probes <= 4, "out of reach: one probe per measurement (" + probes + ")");
+    check((await ev("M.vias.every(v => v === 3)")), "every probe goes straight to the radio");
     await shot(name + "-9-fox-not-found");
   }
 

@@ -101,7 +101,7 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
     /// does not belong here.
     pub(super) fn ext_command(&mut self, cmd: Command) -> Option<Command> {
         match cmd {
-            Command::TraceRoute { req, dest, .. } => {
+            Command::TraceRoute { req, dest, via } => {
                 if dest == self.addr {
                     err(req, error_code::UNKNOWN_DEST, "That is ourselves");
                     return None;
@@ -113,7 +113,11 @@ impl<R: RngCore + CryptoRng, S: Settings> FwNode<R, S> {
                 let _ = self.ext.traces.push((dest, req));
                 let mut token = [0u8; 16];
                 self.rng.fill_bytes(&mut token);
-                let actions = self.router.send_trace(dest, token, now_ms());
+                let actions = if via == maarse_core::companion::TRACE_DIRECT {
+                    self.router.send_trace_direct(dest, token, now_ms())
+                } else {
+                    self.router.send_trace(dest, token, now_ms())
+                };
                 self.apply(actions);
                 emit(&Event::Sent { req, msg_id: 0 });
             }

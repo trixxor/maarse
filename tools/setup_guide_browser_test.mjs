@@ -125,6 +125,7 @@ try {
     await shot(label + "-3-owner");
     await click("Continue");
     t = await text(); check(/Where does it stand\?/.test(t), "step 4: place");
+    await click("Around here");   // the place step starts on Hidden (aa82f95); the rest of the test needs a shared place
     // the street map (a plain stand-in style: the test has no tile server and needs no internet)
     await ev(`wzMapStyleLoad = async () => ({ version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#dfe8f0" } }] }); "ok"`);
     await ev("wzDraw()");   // the place step is already open: this starts the map with the stand-in style

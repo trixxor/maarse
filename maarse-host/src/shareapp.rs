@@ -253,7 +253,9 @@ pub fn lan_addresses() -> Vec<Ipv4Addr> {
         }
     }
     let listing = if cfg!(windows) { command_output("ipconfig", &[]) } else { command_output("hostname", &["-I"]) };
-    for word in listing.split(|c: char| !(c.is_ascii_digit() || c == '.')) {
+    // Only the lines that name an IPv4 address of this computer (ipconfig also lists masks and gateways).
+    let own = listing.lines().filter(|l| !cfg!(windows) || l.contains("IPv4")).collect::<Vec<_>>().join("\n");
+    for word in own.split(|c: char| !(c.is_ascii_digit() || c == '.')) {
         if let Ok(ip) = word.parse::<Ipv4Addr>() {
             // Subnet masks and gateways look like addresses too: keep private ranges that are not masks.
             let o = ip.octets();

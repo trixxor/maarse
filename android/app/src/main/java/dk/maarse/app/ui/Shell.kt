@@ -85,6 +85,47 @@ sealed interface Screen {
     data object SensorSend : Screen
 }
 
+/** One screen as text ("kind:argument", with ; and newlines escaped), for [Nav.save]. */
+internal fun encodeScreen(s: Screen): String {
+    fun e(x: String) = java.net.URLEncoder.encode(x, "UTF-8")
+    return when (s) {
+        Screen.Home -> "home"
+        is Screen.Chat -> "chat:" + e(s.conv)
+        is Screen.Contact -> "contact:" + e(s.addr)
+        is Screen.Manage -> "manage:" + e(s.addr)
+        Screen.NewChat -> "newchat"
+        Screen.Me -> "me"
+        is Screen.Page -> "page:" + s.page.name
+        is Screen.Net -> "net:" + s.page.name
+        is Screen.Sensor -> "sensor:" + e(s.node)
+        Screen.SensorStart -> "sensorstart"
+        Screen.SensorDesign -> "sensordesign"
+        is Screen.SensorRule -> "sensorrule:" + s.index
+        Screen.SensorSend -> "sensorsend"
+        else -> "home"
+    }
+}
+
+internal fun decodeScreen(t: String): Screen? {
+    fun d(x: String) = java.net.URLDecoder.decode(x, "UTF-8")
+    val arg = t.substringAfter(":", "")
+    return when (t.substringBefore(":")) {
+        "chat" -> Screen.Chat(d(arg))
+        "contact" -> Screen.Contact(d(arg))
+        "manage" -> Screen.Manage(d(arg))
+        "newchat" -> Screen.NewChat
+        "me" -> Screen.Me
+        "page" -> MePage.entries.firstOrNull { it.name == arg }?.let { Screen.Page(it) }
+        "net" -> NetPage.entries.firstOrNull { it.name == arg }?.let { Screen.Net(it) }
+        "sensor" -> Screen.Sensor(d(arg))
+        "sensorstart" -> Screen.SensorStart
+        "sensordesign" -> Screen.SensorDesign
+        "sensorrule" -> arg.toIntOrNull()?.let { Screen.SensorRule(it) }
+        "sensorsend" -> Screen.SensorSend
+        else -> null
+    }
+}
+
 /**
  * Navigation: four places in a bar (Chats, Map, Nodes, Mesh). Each place has a small stack of screens
  * (a chat, a contact, a sub-page, Settings). Sub-pages, chats and Settings have a back arrow and no bar.
@@ -115,6 +156,22 @@ class Nav(start: Screen) {
         if (st.isNotEmpty()) st.removeAt(st.lastIndex)
         else if (mcChatOpen) { McNav.open = null; Node.mcAsk("overview") }
         else if (tab != Tab.CHATS) tab = Tab.CHATS
+    }
+    /** The place and the screens of every place as one string, kept across a restart of the activity (dark/light switch, rotation). */
+    fun save(): String = tab.name + "\n" + Tab.entries.joinToString("\n") { t -> t.name + "=" + stacks.getValue(t).joinToString(";") { encodeScreen(it) } }
+    /** Takes a [save]d state back; anything it does not understand is ignored. */
+    fun restore(saved: String) {
+        runCatching {
+            val lines = saved.split("\n")
+            val tabs = Tab.entries.associateBy { it.name }
+            lines.drop(1).forEach { l ->
+                val t = tabs[l.substringBefore("=")] ?: return@forEach
+                val st = stacks.getValue(t)
+                st.clear()
+                l.substringAfter("=").split(";").filter { it.isNotEmpty() }.mapNotNull { decodeScreen(it) }.forEach { st.add(it) }
+            }
+            tab = tabs[lines[0]] ?: Tab.CHATS
+        }
     }
     /** To a place's top (and leave the first-start screens). */
     fun home(t: Tab? = null) { welcome = null; t?.let { tab = it }; stacks.getValue(tab).clear() }

@@ -5034,7 +5034,6 @@
     "Drag a piece, or tap it to see where it can go.": "Træk en brik, eller tryk på den for at se hvor den kan gå hen.",
     "Drag a checker with a ring, or tap it and then a lit point.": "Træk en brik med en ring, eller tryk på den og derefter på et oplyst felt.",
     "Now tap a lit point.": "Tryk nu på et oplyst felt.",
-    "Your checkers are green. Move them round to the bottom right, then take them off.": "Dine brikker er grønne. Flyt dem rundt til nederst til højre og tag dem derefter af.",
     "Tap a column to drop your disc.": "Tryk på en kolonne for at lade din brik falde.",
     "Chess board": "Skakbrættet",
     "Backgammon board": "Backgammon-brættet",
@@ -5059,8 +5058,16 @@
     "Word lists": "Ordlister",
     "Danish from Stavekontrolden (Mozilla Public License 1.1, modified), English from SCOWL (Copyright 2000-2026 Kevin Atkinson). The full licence texts are in the third-party/wordlists folder of the source code.": "Dansk fra Stavekontrolden (Mozilla Public License 1.1, ændret), engelsk fra SCOWL (Copyright 2000-2026 Kevin Atkinson). De fulde licenstekster ligger i mappen third-party/wordlists i kildekoden.",
     "Checkmate the other king. Drag or tap a piece to see where it can go.": "Sæt den anden konge skakmat. Træk eller tryk på en brik for at se hvor den kan gå hen.",
-    "Bring your checkers home and off the board first. Drag or tap one to see where it can go.": "Få dine brikker hjem og af brættet først. Træk eller tryk på en for at se hvor den kan gå hen.",
+    "Bring your checkers home and off the board first. Yours are green: move them round to the bottom right, then take them off. Drag or tap a checker to see where it can go. A green tint marks the points where the last move ended.": "Få dine brikker hjem og af brættet først. Dine er grønne: flyt dem rundt til nederst til højre og tag dem derefter af. Træk eller tryk på en brik for at se hvor den kan gå hen. En grøn tone markerer de felter, hvor det sidste træk endte.",
     "Swap": "Byt",
-    "Pass": "Pas"
+    "Pass": "Pas",
+    "Choose tiles to swap": "Vælg brikker at bytte",
+    "Round": "Runde",
+    "Winner": "Vinder",
+    "Draw": "Uafgjort",
+    "You chose {0}. {1} cannot see it before choosing too.": "Du valgte {0}. {1} kan ikke se det, før de også har valgt.",
+    "Round {0}": "Runde {0}",
+    "You · white": "Dig · hvid",
+    "You · black": "Dig · sort"
   }
 }

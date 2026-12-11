@@ -153,6 +153,28 @@ class GameModelTest {
     }
 
     @Test
+    fun liftIsAboutOneSquare() {
+        val d = 2.75f
+        // Tilewords on a 360 dp screen: a 15 x 15 board 344 dp wide, one square 22.9 dp; the lift is 32 dp (1.4 squares), not 54 dp (2.4).
+        val w = 344f * d; val cell = w / 15f
+        val lift = GameBoards.lift(cell, 32f * d, 56f * d)
+        assertEquals(32f * d, lift, 0.01f)
+        // The finger is on square row 8; the lifted tile is drawn and tested one lift higher: row 6 or 7, never 3 rows up.
+        val fingerY = 100f + 8.5f * cell
+        val row = GameBoards.squareAt(150f, fingerY - lift, 20f, 100f, w, w, 1f, 0f, 0f, 15)!! / 15
+        assertTrue("row $row", row in 6..7)
+        // Zoomed 2x: a square is twice as big on screen, the lift follows it (up to 56 dp).
+        assertEquals(cell * 2f, GameBoards.lift(cell * 2f, 32f * d, 56f * d), 0.01f)
+        assertEquals(56f * d, GameBoards.lift(cell * 4f, 32f * d, 56f * d), 0.01f)
+        // Chess: a 44 dp square gives a 44 dp lift; the piece shown over a square is the square the drop uses.
+        val c = 44f * d
+        val cl = GameBoards.lift(c, 36f * d, 56f * d)
+        assertEquals(44f * d, cl, 0.01f)
+        val fx = c * 3.5f; val fy = c * 5.5f + cl
+        assertEquals(5 * 8 + 3, GameBoards.squareAt(fx, fy - cl, 0f, 0f, c * 8, c * 8, 1f, 0f, 0f, 8))
+    }
+
+    @Test
     fun dragAndDropHelpers() {
         // A 300 x 300 board at (10, 20), 13 squares: each is 23.07 px.
         assertEquals(0, GameBoards.squareAt(11f, 21f, 10f, 20f, 300f, 300f, 1f, 0f, 0f, 13))

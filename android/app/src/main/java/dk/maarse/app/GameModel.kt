@@ -228,6 +228,12 @@ object GameBoards {
         if (blankPicked && letter == null) "Choose the letter the blank stands for, then tap a square."
         else if (!selected) "Drag a tile onto the board, or tap a tile and then a square." else "Now tap a square."
 
+    /**
+     * How far above the finger the lifted piece is drawn and tested: about one square (as drawn, zoom included), never less than
+     * [minPx] (so the finger does not hide it) and never more than [maxPx]. The web client uses the same rule (gmLift).
+     */
+    fun lift(cellPx: Float, minPx: Float, maxPx: Float) = cellPx.coerceIn(minPx, maxPx)
+
     // ---- Tilewords drag and drop: pure helpers (the web client has the same in gmCellAt, gmSlotAt, gmArrange, gmReorder) ----
 
     /**

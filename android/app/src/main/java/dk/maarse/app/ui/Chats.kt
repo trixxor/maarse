@@ -201,7 +201,8 @@ private fun ChatRow(c: String, m: Msg?, n: Int, onOpen: () -> Unit, onLong: () -
                 if (m?.mine == true) DeliveryIcon(m.status, channel)
                 if (m == null) Text("No messages yet", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else RawText(
-                    (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
+                    if (!channel && dk.maarse.app.GameText.isGame(m.text)) gameEventLine(m.text, m.mine, friendlyName(Node.label(c)))
+                    else (if (m.mine) "" else if (channel) Node.label(m.from) + ": " else "") + dk.maarse.app.GameText.display(m.text),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -398,9 +399,9 @@ fun ChatScreen(conv: String, onBack: () -> Unit, onContact: (String) -> Unit, on
     var error by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf<Msg?>(null) }
-    var pickGame by remember(conv) { mutableStateOf(false) }
-    var pickOnly by remember(conv) { mutableStateOf<String?>(null) }
-    var openGame by remember(conv) { mutableStateOf<String?>(null) }
+    var pickGame by rememberSaveable(conv) { mutableStateOf(false) }
+    var pickOnly by rememberSaveable(conv) { mutableStateOf<String?>(null) }
+    var openGame by rememberSaveable(conv) { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     DisposableEffect(conv) {
         Node.openConv = conv

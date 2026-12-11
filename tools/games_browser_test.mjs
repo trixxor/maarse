@@ -91,7 +91,7 @@ try {
   const giveUp = async (p) => { await p.ev(`document.querySelector('.gm-bar button[aria-label="More"]').click()`); await p.click("Give up"); await p.click("Give up"); };
   // Drags an element to a point with pointer events (what a mouse or a finger sends); returns what the ghost looked like mid-drag.
   const dragTo = (p, srcExpr, tx, ty, kind = "mouse") => p.ev(`(async () => {
-    const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2, ty = ${ty} + (${JSON.stringify(kind)} === "mouse" ? 0 : 54);
+    const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2, ty = ${ty} + (${JSON.stringify(kind)} === "mouse" ? 0 : gmLift(document.querySelector(".gm-words"), 13, 0));
     const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: ${JSON.stringify(kind)}, button: 0, clientX: x, clientY: y }));
     fire("pointerdown", sx, sy, src);
     let mid = null;
@@ -103,17 +103,17 @@ try {
   // Chess and backgammon: pick up a piece or checker (pointer events, a finger so the lift counts), move it to the
   // first lit target, take a picture while it is held, then let go. Returns what the board looked like mid-drag.
   const dragPiece = async (p, srcExpr, targetSel, shotName) => {
-    const mid = await p.ev(`(async () => {
+    const mid = await p.ev(`(async () => { try {
       const src = ${srcExpr}; const r = src.getBoundingClientRect(), sx = r.left + r.width / 2, sy = r.top + r.height / 2;
       const fire = (t, x, y, tg) => tg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: x, clientY: y }));
       fire("pointerdown", sx, sy, src);
       fire("pointermove", sx + 12, sy - 12, window);
       const tg = document.querySelector(${JSON.stringify(targetSel)}); if (!tg) return { error: "no lit target" };
-      const t = tg.getBoundingClientRect(), tx = t.left + t.width / 2, ty = t.top + t.height / 2 + 54;
+      const t = tg.getBoundingClientRect(), tx = t.left + t.width / 2, ty = t.top + t.height / 2 + gmLift(document.querySelector(".gm-chess"), 8, 0);
       for (let i = 1; i <= 6; i++) fire("pointermove", sx + (tx - sx) * i / 6, sy + (ty - sy) * i / 6, window);
       window.__drag = { tx, ty };
       return { ghost: !!document.querySelector(".gm-ghost"), drop: document.querySelectorAll(".gm-game .drop").length, lit: document.querySelectorAll(".gm-game .lit").length };
-    })()`);
+    } catch (e) { return { error: String(e) }; } })()`);
     if (shotName) await p.shot(shotName);
     await p.ev(`(async () => { window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 9, isPrimary: true, pointerType: "touch", button: 0, clientX: window.__drag.tx, clientY: window.__drag.ty })); await new Promise(r => setTimeout(r, 600)); })()`);
     return mid;

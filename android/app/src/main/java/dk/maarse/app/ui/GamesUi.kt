@@ -113,6 +113,18 @@ import org.json.JSONObject
 /** What the chat calls the other player: the name, or "Unnamed · b9aa" for a bare address. */
 private fun peerName(peer: String) = friendlyName(Node.label(peer))
 
+/** The one line a game message is shown as, in the chat and in the chat list: "You played in Tilewords". */
+fun gameEventLine(text: String, mine: Boolean, who: String): String {
+    val ev = GameText.event(text) ?: return GameText.display(text)
+    val game = tr(ev.game)
+    return when (ev.kind) {
+        "challenge" -> if (mine) tr("You asked {0} to play {1}", who, game) else tr("{0} asks you to play {1}", who, game)
+        "play" -> if (mine) tr("You played in {0}", game) else tr("{0} played in {1}", who, game)
+        "decline" -> if (mine) tr("You said no to {0}", game) else tr("{0} said no to {1}", who, game)
+        else -> if (mine) tr("You gave up in {0}", game) else tr("{0} gave up in {1}", who, game)
+    }
+}
+
 private fun status(g: Game) = g.statusWords(peerName(g.peer)) { text, who -> tr(text, who) }
 
 // ---- the shared look: small pieces used by the shell, the picker and the strip ----
@@ -129,6 +141,8 @@ private object GameFx {
     val orders = HashMap<String, List<String>>()
     val dropSeen = HashMap<String, Int>()
     val rolled = HashMap<String, String>()
+    /** Back leaves a sub-mode of the open game (tile swap, promotion choice, blank letter) first; null when there is none. */
+    var back: (() -> Unit)? = null
 }
 
 private enum class Chip { MINE, WAIT, WON, DONE }
@@ -162,7 +176,7 @@ private fun TurnChip(g: Game, modifier: Modifier = Modifier, small: Boolean = fa
 }
 
 private val RPS_PATHS = mapOf(
-    "r" to listOf("M4.500 15.500l2.500-7 5-3.500 5.500 3 2 6-3.500 4.500H8.500z", "M7 8.500l5 2.500 5.500-3M12 11v8.500"),
+    "r" to listOf("M5.500 14V9.500a1.750 1.750 0 0 1 3.500 0a1.750 1.750 0 0 1 3.500 0a1.750 1.750 0 0 1 3.500 0a1.750 1.750 0 0 1 3.500 0V14a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z", "M9 9.500v2.500M12.500 9.500v2.500M16 9.500v2.500M7 15.500c1.800 1.200 4.200 1.200 6 0"),
     "p" to listOf("M7 3h7l4 4v14H7z", "M14 3v4h4M10 12h5M10 16h5"),
     "s" to listOf("M3 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M8 16 18 4M16 16 6 4"),
 )
@@ -241,7 +255,7 @@ private fun Versus(g: Game, can: Boolean) {
     val waiting = !g.finished && !can && (g.status == "waiting" || g.status == "offered")
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PlayerSide(tr("You"), me?.name?.takeIf { it.isNotBlank() } ?: "?", me?.addr ?: "me", sc?.first, can && !g.finished, Modifier.weight(1f))
+            PlayerSide(if (g.game == "chess") tr(if (g.board.optBoolean("white")) "You · white" else "You · black") else tr("You"), me?.name?.takeIf { it.isNotBlank() } ?: "?", me?.addr ?: "me", sc?.first, can && !g.finished, Modifier.weight(1f))
             RawText("vs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             PlayerSide(who, avatarTitle(who), g.peer, sc?.second, waiting, Modifier.weight(1f))
         }
@@ -299,16 +313,7 @@ fun GameStrip(peer: String, failed: Boolean = false, onOpen: (String) -> Unit) {
 fun GameEventLine(text: String, mine: Boolean, status: String, peer: String, onOpen: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val who = peerName(peer)
-    val ev = GameText.event(text)
-    val line = if (ev == null) GameText.display(text) else {
-        val game = tr(ev.game)
-        when (ev.kind) {
-            "challenge" -> if (mine) tr("You asked {0} to play {1}", who, game) else tr("{0} asks you to play {1}", who, game)
-            "play" -> if (mine) tr("You played in {0}", game) else tr("{0} played in {1}", who, game)
-            "decline" -> if (mine) tr("You said no to {0}", game) else tr("{0} said no to {1}", who, game)
-            else -> if (mine) tr("You gave up in {0}", game) else tr("{0} gave up in {1}", who, game)
-        }
-    }
+    val line = gameEventLine(text, mine, who)
     val failed = mine && (status.startsWith("error") || status.startsWith("cancelled"))
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
         RawText(line + if (failed) " · " + tr("not sent") else "", style = MaterialTheme.typography.labelMedium, color = if (failed) cs.error else cs.onSurfaceVariant,
@@ -483,23 +488,63 @@ private fun RpsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) ->
     val who = peerName(g.peer)
     val cs = MaterialTheme.colorScheme
     val rounds = board.getJSONArray("rounds")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in 0 until rounds.length()) {
-            val r = rounds.getJSONObject(i)
-            val won = r.getInt("won")
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainer).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RpsIcon(r.getString("mine"), 26.dp, cs.onSurface)
-                RawText(tr("You: {0}, {1}: {2}", rpsName(r.getString("mine")), who, rpsName(r.getString("theirs"))), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                RpsIcon(r.getString("theirs"), 26.dp, cs.onSurface)
-                RawText(tr(if (won > 0) "your round" else if (won < 0) "their round" else "a draw"), fontWeight = FontWeight.SemiBold, color = if (won > 0) cs.primary else cs.onSurface)
+    val chosen = if (board.isNull("chosen")) null else board.getString("chosen")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (rounds.length() > 0) {
+            // The rounds so far as a small table: round, your hand, their hand; the winner's hand is ringed.
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainer).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Round", Modifier.weight(0.8f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Text("You", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                    RawText(who, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
+                    Text("Winner", Modifier.weight(1.2f), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, textAlign = TextAlign.End)
+                }
+                for (i in 0 until rounds.length()) {
+                    val r = rounds.getJSONObject(i)
+                    val won = r.getInt("won")
+                    Row(
+                        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                            contentDescription = tr("Round {0}", i + 1) + ". " + tr("You: {0}, {1}: {2}", rpsName(r.getString("mine")), who, rpsName(r.getString("theirs"))) + ". " + tr(if (won > 0) "your round" else if (won < 0) "their round" else "a draw")
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RawText((i + 1).toString(), Modifier.weight(0.8f), color = cs.onSurfaceVariant)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RpsHand(r.getString("mine"), won > 0) }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RpsHand(r.getString("theirs"), won < 0) }
+                        if (won == 0) Text("Draw", Modifier.weight(1.2f), color = cs.onSurfaceVariant, textAlign = TextAlign.End)
+                        else RawText(if (won > 0) tr("You") else who, Modifier.weight(1.2f), fontWeight = FontWeight.Bold, color = if (won > 0) cs.primary else cs.onSurface, textAlign = TextAlign.End, maxLines = 1)
+                    }
+                }
             }
         }
-        if (!board.isNull("chosen") && !g.finished) RawText(tr("Your choice: {0}", rpsName(board.getString("chosen"))), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
+        if (chosen != null && !g.finished && !can) {
+            // Our hand is in; only the answer of the other side is missing.
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.primaryContainer).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(72.dp).clip(CircleShape).background(cs.background), contentAlignment = Alignment.Center) { RpsIcon(chosen, 44.dp, cs.primary) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RawText(tr("Waiting for {0}", who), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
+                    RawText(tr("You chose {0}. {1} cannot see it before choosing too.", rpsName(chosen), who), style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer)
+                }
+            }
+        } else if (chosen != null && !g.finished) RawText(tr("Your choice: {0}", rpsName(chosen)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
         if (can) {
             Text("Choose. The other side cannot see it before choosing too.", Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = cs.onSurfaceVariant)
             RpsChoices(move)
         }
     }
+}
+
+/** One hand in the round table; the winning hand sits in a ring of the app colour. */
+@Composable
+private fun RpsHand(c: String, winner: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).then(if (winner) Modifier.background(cs.primaryContainer).border(2.dp, cs.primary, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { RpsIcon(c, 26.dp, if (winner) cs.primary else cs.onSurface) }
 }
 
 
@@ -532,10 +577,10 @@ private class GameTokens(
 private fun gameTokens() = if (isSystemInDarkTheme()) GameTokens(
     Color(0xFF5CC0A0), Color(0xFF08130F), Color(0xFF2F6B58), Color(0xFFDFF3EA), Color(0xFF7D9389), Color(0xFF0A100E), Color(0xFF3A4D45), Color(0xFFD3E0DA),
     // The chess board stays light in the dark theme too: black pieces vanish on dark squares.
-    Color(0xFFDBE5E0), Color(0xFF8FAE9F), Color(0xFF4B5C54), Color(0xFF0F1513),
+    Color(0xFFDBE5E0), Color(0xFF8FAE9F), Color(0xFF2E3B35), Color(0xFF0F1513),
 ) else GameTokens(
     Color(0xFF1F6F5C), Color.White, Color(0xFFA4D0C1), Color(0xFF0D3B2F), Color(0xFF8FA198), Color(0xFF0F1513), Color(0xFFD3DDD8), Color(0xFF3A4A43),
-    Color(0xFFE6EEE9), Color(0xFF9DBCAE), Color(0xFF4B5C54), Color(0xFF0F1513),
+    Color(0xFFE6EEE9), Color(0xFF9DBCAE), Color(0xFF2E3B35), Color(0xFF0F1513),
 )
 
 // The chess pieces are drawn for Må:rse (the web client draws the same shapes): a base, a body and a head per piece.
@@ -565,7 +610,7 @@ private fun Piece(c: Char, modifier: Modifier) {
             else Brush.horizontalGradient(0f to Color(0xFF5F716A), 0.5f to Color(0xFF2A3631), 1f to Color(0xFF0F1513), startX = 10f, endX = 35f)
             // A soft shadow under the whole piece, then each part with its edge.
             translate(0f, 1.3f) { parts.forEach { drawPath(it, Color(0x40000000)) } }
-            parts.forEach { drawPath(it, fill); drawPath(it, edge, style = Stroke(1.15f, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
+            parts.forEach { drawPath(it, fill); drawPath(it, edge, style = Stroke(if (white) 1.7f else 1.15f, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
             detail?.let { drawPath(it, edge, style = Stroke(1.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)) }
         }
     }
@@ -590,7 +635,7 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
     val cs = MaterialTheme.colorScheme
     val tk = gameTokens()
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val lift = with(density) { 54.dp.toPx() }
+    fun lift() = GameBoards.lift(d.rect.width / 8f, with(density) { 36.dp.toPx() }, with(density) { 56.dp.toPx() })
     var origin by remember { mutableStateOf(Offset.Zero) }
     val moves = GameBoards.chessMoves(board)
     val white = board.getBoolean("white")
@@ -600,14 +645,13 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
     val end = if (b.isNull("end")) null else b.getString("end")
     val sel = ui.sel
     val pieceNames = mapOf('p' to "pawn", 'r' to "rook", 'n' to "knight", 'b' to "bishop", 'q' to "queen", 'k' to "king")
-    Text(if (white) "You play white." else "You play black.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
 
     fun squareRect(i: Int): androidx.compose.ui.geometry.Rect {
         val w = d.rect.width / 8f
         return androidx.compose.ui.geometry.Rect(d.rect.left + (i % 8) * w, d.rect.top + (i / 8) * w, d.rect.left + (i % 8 + 1) * w, d.rect.top + (i / 8 + 1) * w)
     }
     fun find(p: Offset): Int? {
-        val c = Offset(p.x, p.y - lift)
+        val c = Offset(p.x, p.y - lift())
         val r = d.rect
         val q = GameBoards.squareAt(c.x, c.y, r.left, r.top, r.width, r.height, 1f, 0f, 0f, 8)
         return if (q != null && q in d.targets) q else null
@@ -688,13 +732,17 @@ private fun ColumnScope.ChessBoard(g: Game, board: JSONObject, can: Boolean, mov
         if (d.dragging) {
             val w = d.rect.width / 8f
             val snap = d.hover
-            val centre = if (snap != null) squareRect(snap).center else Offset(d.pointer.x, d.pointer.y - lift)
+            val centre = if (snap != null) squareRect(snap).center else Offset(d.pointer.x, d.pointer.y - lift())
             Piece(d.piece, Modifier.offset { androidx.compose.ui.unit.IntOffset((centre.x - origin.x - w * 0.6f).toInt(), (centre.y - origin.y - w * 0.6f).toInt()) }
                 .size(with(density) { (w * 1.2f).toDp() }).graphicsLayer { shadowElevation = 0f })
         }
     }
     if (end != null) Text(GameBoards.CHESS_END.getValue(end))
     else if (check >= 0) Text("Check!", color = cs.error)
+    androidx.compose.runtime.DisposableEffect(ui.promo != null) {
+        GameFx.back = if (ui.promo != null) ({ ui.promo = null }) else null
+        onDispose { GameFx.back = null }
+    }
     ui.promo?.let { promo ->
         Text("Which piece should the pawn become?")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -775,7 +823,7 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
     val b = ui.pre ?: board
     val cs = MaterialTheme.colorScheme
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val lift = with(density) { 54.dp.toPx() }
+    val lift = GameBoards.lift(0f, with(density) { 40.dp.toPx() }, with(density) { 56.dp.toPx() })
     var origin by remember { mutableStateOf(Offset.Zero) }
     var offRect by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val spotRects = remember { HashMap<Int, androidx.compose.ui.geometry.Rect>() }
@@ -817,7 +865,7 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
     fun Spot(point: Int, mine: Int, theirs: Int, low: Boolean, modifier: Modifier) {
         val to = sel != null && GameBoards.stepTo(steps, sel, point) != null && point in 1..24
         val from = steps.any { it.from == point }
-        val lit = d.dragging && point in d.targets
+        val lit = (d.dragging && point in d.targets) || (!d.dragging && to)
         val hover = d.hover == point
         val isBar = point == 0 || point == 25
         val triColor = if (point % 2 == 1) lerp(boardBg, cs.primary, 0.42f) else lerp(boardBg, tri, 0.28f)
@@ -843,9 +891,9 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
                         }
                         drawPath(path, Brush.verticalGradient(if (low) listOf(lerp(triColor, boardBg, 0.45f), triColor).reversed() else listOf(triColor, lerp(triColor, boardBg, 0.45f))))
                     }
+                    if (point in moved && !lit && !hover && sel != point) drawRoundRect(cs.primary.copy(alpha = 0.17f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                     if (lit || hover || sel == point) drawRoundRect(cs.primary.copy(alpha = if (hover) 0.4f else 0.22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                     if (lit || hover) drawRoundRect(cs.primary.copy(alpha = if (hover) 1f else 0.6f), style = Stroke(if (hover) 3.dp.toPx() else 2.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
-                    else if (point in moved) drawRoundRect(tri.copy(alpha = 0.35f), style = Stroke(2.dp.toPx()), cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                 }
                 .clickable(enabled = to || from, onClickLabel = if (to) tr("Move here") else tr("Show where it can go")) { if (to) stepFromTo(sel!!, point) else ui.sel = if (sel == point) null else point }
                 .then(dragMod)
@@ -915,7 +963,6 @@ private fun ColumnScope.BackgammonBoard(g: Game, board: JSONObject, can: Boolean
     }
     val done = b.optBoolean("done")
     if (playing) Text(if (done) "Press Send move." else if (sel == null) "Drag a checker with a ring, or tap it and then a lit point." else "Now tap a lit point.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-    Text("Your checkers are green. Move them round to the bottom right, then take them off.", Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
     Spacer(Modifier.weight(1f))
     if (accept) ActionRow { Action("Accept", Modifier.weight(1f), primary = true) { move("accept") } }
     else if (playing) ActionRow {
@@ -1054,7 +1101,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
     val lastCells = if (ui.parts.isEmpty()) board.optJSONObject("last")?.optJSONArray("cells")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet() else emptySet()
     val sel = ui.sel
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val lift = with(density) { 54.dp.toPx() }
+    fun lift() = GameBoards.lift(cellHalf(ui.boardRect, size, ui.zoom) * 2f, with(density) { 32.dp.toPx() }, with(density) { 56.dp.toPx() })
     var origin by remember { mutableStateOf(Offset.Zero) }
 
     fun place(pos: Int, idx: Int) {
@@ -1072,7 +1119,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
 
     // Where a dragged tile would land: a square (centre of the lifted tile) or a rack slot (finger or tile over the rack).
     fun find(p: Offset): Pair<Int?, Int?> {
-        val c = Offset(p.x, p.y - lift)
+        val c = Offset(p.x, p.y - lift())
         val r = ui.boardRect
         val pos = GameBoards.squareAt(c.x, c.y, r.left, r.top, r.width, r.height, ui.zoom.zoom, ui.zoom.pan.x, ui.zoom.pan.y, size)
         if (pos != null) return (if ((cells[pos].isEmpty() || pos == ui.fromPos)) pos else null) to null
@@ -1188,13 +1235,24 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
         val blankPicked = !swapping && sel != null && shown.getOrNull(sel) == "?"
         val ok = b.optBoolean("valid")
         val words = b.optJSONArray("words")
-        // Preview line and Shuffle, then the rack: right under the board.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val line = when {
-                swapping -> tr("Tap the tiles to swap. They go back into your bag and you draw new ones.")
-                ui.parts.isNotEmpty() -> if (ok) tr(GameBoards.plural(b.getInt("points"), "{0} = 1 point", "{0} = {1} points"), (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points")) else b.optString("problem", "")
-                else -> tr(GameBoards.wordsHint(blankPicked, ui.letter, sel != null)) + if (board.optBoolean("can_swap")) "" else " " + tr("Too few tiles are left in your bag to swap")
-            }
+        // The explaining hint goes away for good after this person's first tile on the board (per device).
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val hintPrefs = remember { context.getSharedPreferences("maarse-games", android.content.Context.MODE_PRIVATE) }
+        var hintSeen by remember { mutableStateOf(hintPrefs.getBoolean("wordsHintSeen", false)) }
+        androidx.compose.runtime.LaunchedEffect(ui.parts.isNotEmpty()) { if (ui.parts.isNotEmpty() && !hintSeen) { hintSeen = true; hintPrefs.edit().putBoolean("wordsHintSeen", true).apply() } }
+        // Back leaves tile swapping, or the blank letter choice, before it leaves the game.
+        androidx.compose.runtime.DisposableEffect(swapping, blankPicked) {
+            GameFx.back = if (swapping) ({ ui.swapping = false; ui.swap = emptyList() }) else if (blankPicked) ({ ui.sel = null; ui.pendingPos = null; ui.letter = null }) else null
+            onDispose { GameFx.back = null }
+        }
+        // Preview line, then the rack: right under the board.
+        val line = when {
+            swapping -> tr("Tap the tiles to swap. They go back into your bag and you draw new ones.")
+            ui.parts.isNotEmpty() -> if (ok) tr(GameBoards.plural(b.getInt("points"), "{0} = 1 point", "{0} = {1} points"), (0 until (words?.length() ?: 0)).joinToString(" + ") { words!!.getJSONObject(it).let { w -> w.getString("word") + " " + w.getInt("points") } }, b.getInt("points")) else b.optString("problem", "")
+            hintSeen && !blankPicked -> if (board.optBoolean("can_swap")) "" else tr("Too few tiles are left in your bag to swap")
+            else -> tr(GameBoards.wordsHint(blankPicked, ui.letter, sel != null)) + if (board.optBoolean("can_swap")) "" else " " + tr("Too few tiles are left in your bag to swap")
+        }
+        if (line.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             RawText(line, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = if (ui.parts.isNotEmpty() && ok) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (ui.parts.isNotEmpty() && !ok) cs.error else if (ui.parts.isNotEmpty()) cs.onSurface else cs.onSurfaceVariant)
         }
@@ -1264,7 +1322,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
         }
         if (swapping) ActionRow {
             Action("Cancel", Modifier.weight(2f)) { ui.swapping = false; ui.swap = emptyList() }
-            Action(tr(GameBoards.plural(ui.swap.size, "Swap 1 tile", "Swap {0} tiles"), ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(shown, ui.swap)) }
+            Action(if (ui.swap.isEmpty()) tr("Choose tiles to swap") else tr(GameBoards.plural(ui.swap.size, "Swap 1 tile", "Swap {0} tiles"), ui.swap.size), Modifier.weight(3f), primary = true, enabled = ui.swap.isNotEmpty()) { move(GameBoards.wordsSwap(shown, ui.swap)) }
         } else ActionRow {
             // Only what makes sense now: nothing placed -> Swap, Pass, Shuffle; tiles placed -> Undo, Clear and the one primary Send move.
             if (ui.parts.isEmpty()) {
@@ -1293,7 +1351,7 @@ private fun WordsBoard(g: Game, board: JSONObject, can: Boolean, move: (String) 
         val slot = ui.slotRects[0]
         val w = if (snap != null) cell else slot?.width ?: cell
         val h = if (snap != null) cell else slot?.height ?: cell
-        val centre = if (snap != null) cellCentre(snap, size, r, ui.zoom) else Offset(ui.pointer.x, ui.pointer.y - lift)
+        val centre = if (snap != null) cellCentre(snap, size, r, ui.zoom) else Offset(ui.pointer.x, ui.pointer.y - lift())
         Box(
             Modifier.offset { androidx.compose.ui.unit.IntOffset((centre.x - origin.x - w / 2).toInt(), (centre.y - origin.y - h / 2).toInt()) }
                 .size(with(density) { w.toDp() }, with(density) { h.toDp() })
@@ -1330,12 +1388,13 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
     var info by remember(id) { mutableStateOf(false) }
     var menu by remember(id) { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDone, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val back = { val inner = GameFx.back; if (inner != null) inner() else onDone() }
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = cs.background) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The same bar as every other sub-page: back arrow and the title (the versus card names the opponent).
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                     Text(g.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "How to play") }
                     Box {
@@ -1365,6 +1424,7 @@ fun GameDialog(peer: String, id: String, onDone: () -> Unit, onAgain: (String) -
                     if (g.status == "invited" && g.game == "four") Text("Tap a column to accept and make the first move.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (g.status == "invited" && g.game == "chess") Text("Moving a piece accepts the game.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                     if (g.sendAgain && !g.finished) Text("No answer for a long time? Send again, in case the message was lost.", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (g.sendAgain && !g.finished && g.status != "elsewhere") OutlinedButton(onClick = { act("again", "") }, Modifier.heightIn(min = 48.dp)) { Text("Send again") }
                 }
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {

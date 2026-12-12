@@ -243,6 +243,58 @@ pub fn cookie(token: &str) -> String {
     format!("maarse_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}", SESSION.as_secs())
 }
 
+// ---- Read-only API token (for the MCP and other tools that only look) ----
+
+const READONLY_FILE: &str = "readonly-token.hash";
+
+/// The only paths a read-only token may fetch, and only with GET. Nothing here holds message text or keys.
+pub const READONLY_PATHS: &[&str] = &[
+    "/api/telemetry",
+    "/api/debug/snapshot",
+    "/api/debug/events",
+    "/api/debug/log",
+    "/api/service/status",
+    "/api/service/log",
+];
+
+/// Is there a read-only token at all?
+pub fn readonly_exists(data_dir: &Path) -> bool {
+    data_dir.join(READONLY_FILE).exists()
+}
+
+/// Makes a new read-only token (the old one stops working) and returns it once; only its SHA-256 is kept.
+pub fn create_readonly_token(data_dir: &Path) -> std::io::Result<String> {
+    use std::io::Write;
+    let mut b = [0u8; 32];
+    OsRng.fill_bytes(&mut b);
+    let token = hex(&b);
+    std::fs::create_dir_all(data_dir)?;
+    let temp = data_dir.join("readonly-token.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)] {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp)?;
+    writeln!(file, "{}", token_hash(&token)).and_then(|()| file.sync_all())?;
+    drop(file);
+    std::fs::rename(&temp, data_dir.join(READONLY_FILE))?;
+    Ok(token)
+}
+
+/// Removes the read-only token.
+pub fn revoke_readonly_token(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(READONLY_FILE));
+}
+
+/// Does this bearer token match the stored read-only token?
+pub fn readonly_token_ok(data_dir: &Path, token: &str) -> bool {
+    if !valid_token(token) { return false; }
+    let Ok(stored) = std::fs::read_to_string(data_dir.join(READONLY_FILE)) else { return false };
+    ct_eq(stored.trim().as_bytes(), token_hash(token).as_bytes())
+}
+
 pub const LOGIN_HTML: &str = r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Server login</title>
@@ -267,6 +319,26 @@ button{margin-top:12px;width:100%;font:inherit;font-weight:600;padding:8px;borde
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readonly_token_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("maarse-admin-ro-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!readonly_exists(&dir));
+        assert!(!readonly_token_ok(&dir, &"a".repeat(64)));
+        let token = create_readonly_token(&dir).unwrap();
+        assert!(readonly_exists(&dir));
+        assert!(readonly_token_ok(&dir, &token));
+        assert!(!readonly_token_ok(&dir, &"0".repeat(64)));
+        assert!(!readonly_token_ok(&dir, &token_hash(&token)), "the stored hash is not a credential");
+        assert!(!std::fs::read_to_string(dir.join(READONLY_FILE)).unwrap().contains(&token));
+        let second = create_readonly_token(&dir).unwrap();
+        assert!(!readonly_token_ok(&dir, &token), "a new token replaces the old one");
+        assert!(readonly_token_ok(&dir, &second));
+        revoke_readonly_token(&dir);
+        assert!(!readonly_token_ok(&dir, &second));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn password_login_and_lockout() {

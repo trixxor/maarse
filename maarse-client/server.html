@@ -422,6 +422,13 @@
       <div class="msg" id="pw-msg"></div>
     </section>
     <section>
+      <h2>Read-only token <small>for tools that only look, such as the MCP</small></h2>
+      <p class="help">A token that may read the telemetry, the traffic events, the tables and the service log, and nothing else: no login, no settings, no sending. It is shown once; making a new one replaces the old one.</p>
+      <div class="row"><button class="b on" id="ro-make">Make a new token</button><button class="b" id="ro-revoke">Remove it</button><span id="ro-state" class="help"></span></div>
+      <pre class="log" translate="no" id="ro-token" style="display:none;max-height:80px;user-select:all"></pre>
+      <div class="msg" id="ro-msg"></div>
+    </section>
+    <section>
       <h2>Command line and start-up</h2>
       <p class="help">What the server was started with, and what it reported at start.</p>
       <pre class="log" translate="no" id="settings-cli" style="max-height:260px"></pre>
@@ -1246,6 +1253,12 @@ function settingsText() {
   return lines.join("\n") + "\n";
 }
 $("settings-reload").onclick = loadSettings;
+// ---------- read-only token ----------
+async function roState() { try { const r = await get("/api/readonly-token"); $("ro-state").textContent = r.exists ? "A token exists." : "No token."; } catch {} }
+async function roPost(path) { const r = await fetch(path, { method: "POST", credentials: "same-origin" }); if (r.status === 401) { location.href = "/login"; throw 0; } return r.json(); }
+$("ro-make").onclick = async () => { const r = await roPost("/api/readonly-token"); const box = $("ro-token"); if (r.token) { box.style.display = ""; box.textContent = r.token; $("ro-msg").className = "msg ok"; $("ro-msg").textContent = "Copy it now: it is not shown again."; } else { $("ro-msg").className = "msg bad"; $("ro-msg").textContent = r.error || "Could not make a token."; } roState(); };
+$("ro-revoke").onclick = async () => { await roPost("/api/readonly-token/revoke"); $("ro-token").style.display = "none"; $("ro-msg").textContent = ""; roState(); };
+roState();
 $("settings-save").onclick = async () => {
   const msg = $("settings-msg");
   msg.className = "msg"; msg.textContent = "Saving …";

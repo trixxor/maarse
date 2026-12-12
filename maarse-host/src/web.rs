@@ -343,6 +343,18 @@ fn request_body<'a>(stream: &mut TcpStream, request: &'a mut Vec<u8>, head_end: 
     Ok(&request[head_end..end])
 }
 
+/// Notes a read-only token in use: one admin event per address per hour, so a tool that asks often does not fill the log.
+fn readonly_note(ip: std::net::IpAddr) {
+    use std::collections::HashMap;
+    static LAST: std::sync::Mutex<Option<HashMap<std::net::IpAddr, Instant>>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let map = last.get_or_insert_with(HashMap::new);
+    if map.get(&ip).is_none_or(|t| t.elapsed() > Duration::from_secs(3600)) {
+        map.insert(ip, Instant::now());
+        crate::debug::push("admin", serde_json::json!({"op": "read-only token used", "ip": ip.to_string()}));
+    }
+}
+
 fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_dir: &Path, node_tx: &Sender<In>) {
     let head = String::from_utf8_lossy(&req[..head_end]).into_owned();
     let mut words = head.split_whitespace();
@@ -381,6 +393,26 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
         }
     }
     let Some(session) = crate::admin::session(&head) else {
+        // A read-only token (Authorization: Bearer ...) may GET the listed paths and nothing else: no login, no
+        // writing, no settings. Used by the MCP; see docs/guides/mcp-server.md.
+        if let Some(token) = header(&head, "authorization").and_then(|v| v.strip_prefix("Bearer ")) {
+            if !crate::admin::readonly_token_ok(data_dir, token.trim()) {
+                return send(&mut stream, "401 Unauthorized", jsn, "", b"{\"error\":\"bad token\"}");
+            }
+            if method != "GET" || !crate::admin::READONLY_PATHS.contains(&path) {
+                return send(&mut stream, "403 Forbidden", jsn, "", b"{\"error\":\"a read-only token cannot do that\"}");
+            }
+            readonly_note(ip);
+            let since = query.split('&').find_map(|kv| kv.strip_prefix("since=")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            return match path {
+                "/api/telemetry" => send(&mut stream, "200 OK", jsn, "", crate::debug::telemetry().as_bytes()),
+                "/api/debug/snapshot" => send(&mut stream, "200 OK", jsn, "", crate::debug::snapshot().as_bytes()),
+                "/api/debug/events" => send(&mut stream, "200 OK", jsn, "", crate::debug::events_json(since).as_bytes()),
+                "/api/debug/log" => send(&mut stream, "200 OK", "application/x-ndjson", "", &crate::debug::journal_bytes()),
+                "/api/service/status" => send(&mut stream, "200 OK", jsn, "", crate::service::status_json(data_dir).as_bytes()),
+                _ => send(&mut stream, "200 OK", jsn, "", crate::service::log_json(since).as_bytes()),
+            };
+        }
         if path.starts_with("/api/") {
             return send(&mut stream, "401 Unauthorized", jsn, "", b"{\"error\":\"login required\"}");
         }
@@ -413,6 +445,29 @@ fn server_http(mut stream: TcpStream, mut req: Vec<u8>, head_end: usize, data_di
                 crate::debug::push("admin", serde_json::json!({"op": op, "ip": ip.to_string()}));
             }
             send(&mut stream, status, content, "", &answer)
+        }
+        // The read-only token for tools that only look (the MCP): status, make a new one (shown once), remove it.
+        ("GET", "/api/readonly-token") => {
+            let body = serde_json::json!({"exists": crate::admin::readonly_exists(data_dir)}).to_string();
+            send(&mut stream, "200 OK", jsn, "", body.as_bytes())
+        }
+        ("POST", "/api/readonly-token") | ("POST", "/api/readonly-token/revoke") => {
+            let host = header(&head, "host").unwrap_or("");
+            if header(&head, "origin").is_some_and(|o| o != format!("http://{host}") && o != format!("https://{host}")) {
+                return send(&mut stream, "403 Forbidden", jsn, "", b"{\"error\":\"wrong origin\"}");
+            }
+            if path.ends_with("/revoke") {
+                crate::admin::revoke_readonly_token(data_dir);
+                crate::debug::push("admin", serde_json::json!({"op": "read-only token removed", "ip": ip.to_string()}));
+                return send(&mut stream, "200 OK", jsn, "", b"{\"exists\":false}");
+            }
+            match crate::admin::create_readonly_token(data_dir) {
+                Ok(token) => {
+                    crate::debug::push("admin", serde_json::json!({"op": "read-only token made", "ip": ip.to_string()}));
+                    send(&mut stream, "200 OK", jsn, "", serde_json::json!({"exists": true, "token": token}).to_string().as_bytes())
+                }
+                Err(e) => send(&mut stream, "500 Internal Server Error", jsn, "", serde_json::json!({"error": e.to_string()}).to_string().as_bytes()),
+            }
         }
         ("GET", "/icon.svg") => send(&mut stream, "200 OK", "image/svg+xml", "", ICON_SVG.as_bytes()),
         ("GET", "/api/debug/snapshot") => send(&mut stream, "200 OK", jsn, "", crate::debug::snapshot().as_bytes()),

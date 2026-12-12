@@ -1,5 +1,6 @@
 package dk.maarse.app.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -96,9 +97,17 @@ fun StatusStrip() {
     }
 }
 
+private fun day(d: Date) = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(d)
+
+/** The day it is now. A state, so that lists that show times are drawn again once the date has changed. */
+private val today = mutableStateOf(day(Date()))
+
+/** Called when the app comes back to the screen. */
+fun refreshDay() { today.value = day(Date()) }
+
 fun time(ms: Long): String {
     val d = Date(ms)
-    val today = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date()) == SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(d)
+    val today = today.value == day(d)
     return SimpleDateFormat(if (today) "HH:mm" else "d MMM HH:mm", Locale.getDefault()).format(d)
 }
 

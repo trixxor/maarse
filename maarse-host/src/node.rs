@@ -1664,6 +1664,18 @@ impl Node {
             let named: Vec<(String, &'static str)> = sent_to.iter().map(|(_, n)| (n.clone(), link_kind(n))).collect();
             t.packet(true, &named, packet, None);
         }
+        // A routed packet that went only to its next hop over TCP has arrived there. That link cannot be
+        // overheard, so the router would otherwise send it again after the hop timeout.
+        if let Some(h) = &header
+            && let Some(path) = &h.path
+            && (h.hops as usize) < path.len()
+            && let Some((_, name)) = sent_to.iter().find(|(id, _)| Some(*id) == target)
+            && name.starts_with("tcp")
+            && !skipped.iter().any(|(failed, _)| failed == name)
+            && let Ok(decoded) = Packet::decode(packet)
+        {
+            self.router.hop_delivered(maarse_core::dedup::packet_id(h.ptype, &h.dest, decoded.payload));
+        }
         for (id, _) in sent_to {
             let c = self.link_stats.entry(id).or_default();
             c[1] += 1;
@@ -6435,6 +6447,30 @@ mod traffic_tests {
             .filter(|e| e["kind"] == "tx" && e["pid"] == pid)
             .nth(nth)
             .expect("a tx event for the packet")
+    }
+
+    #[test]
+    fn a_routed_packet_sent_over_tcp_to_its_next_hop_is_not_retransmitted() {
+        let (mut n, _ra, _rb) = node();
+        let me = u16::from_be_bytes([n.addr.0[0], n.addr.0[1]]);
+        // Path ID 0x2b2b was last heard on the radio link (1), 0x2c2c on the TCP link (2).
+        for (hop, link) in [(0x2b2b_u16, 1), (0x2c2c, 2)] {
+            let mut h = Header::new(PacketType::Data, Address([0x61; 16])).with_path(heapless::Vec::from_slice(&[hop, 0x3333]).unwrap());
+            h.hops = 1;
+            n.learn_pid_link(&encode(&h, b"learn").unwrap(), link);
+        }
+        for (hop, retried) in [(0x2b2b_u16, true), (0x2c2c, false)] {
+            // Passed on by us as a repeater, so the router waits to overhear the next hop.
+            let h = Header::new(PacketType::Data, Address([hop as u8; 16])).with_path(heapless::Vec::from_slice(&[me, hop, 0x3333]).unwrap());
+            let sent: Vec<_> = n.router.on_receive(&encode(&h, b"hop test").unwrap(), 0, 0)
+                .into_iter()
+                .filter_map(|a| match a { Action::Transmit { packet, .. } => Some(packet), _ => None })
+                .collect();
+            assert_eq!(sent.len(), 1);
+            n.send_links(&sent[0]);
+            let again = n.router.tick(60_000).into_iter().any(|a| matches!(a, Action::Transmit { packet, .. } if packet == sent[0]));
+            assert_eq!(again, retried, "next hop {hop:04x}");
+        }
     }
 
     #[test]

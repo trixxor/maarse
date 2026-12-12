@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Node.appVisible = true
+        dk.maarse.app.ui.refreshDay()
         Node.resume()
     }
 

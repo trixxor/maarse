@@ -683,6 +683,21 @@ mod tests {
     /// The modem's own counters (marker 0x7E) are companion frames of up to 300 bytes, longer than a
     /// LoRa packet. The link must stay up for them (it was closed at the first one, every ~30 s).
     #[test]
+    fn a_bluetooth_modem_link_is_up_only_once_the_radio_answers() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (tx, rx) = channel::<In>();
+        super::spawn_modem_tcp(addr, None, tx);
+        // The bridge takes the connection, but the radio is off: it closes again, and nothing is reported.
+        drop(listener.accept().unwrap().0);
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(500)).is_err());
+        // Now the radio answers.
+        let (mut s, _) = listener.accept().unwrap();
+        std::io::Write::write_all(&mut s, &[2, 0, 0xa4, b'r']).unwrap();
+        assert!(matches!(rx.recv_timeout(std::time::Duration::from_secs(3)), Ok(In::LinkUp { .. })));
+    }
+
+    #[test]
     fn a_wifi_modem_link_survives_a_full_size_counters_frame() {
         use std::net::TcpListener;
         // The firmware update registry is global: do not run beside the update test.
@@ -988,14 +1003,27 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
     let link_name = name.clone();
     // Ask for the radio's own name now, so the settings can show it (answered in modem mode).
     let _ = port.write_all(&maarse_core::companion::Command::GetName.encode());
-    register(id, &name, kind);
-    crate::fwupdate::link_up(id, kind, &name, {
-        let ctl = std::sync::Mutex::new(ctl_tx);
-        std::sync::Arc::new(move |frame: Vec<u8>| ctl.lock().is_ok_and(|c| c.send(frame).is_ok()))
-    });
-    if tx.send(In::LinkUp { id, name, tx: wtx.into() }).is_err() {
-        crate::fwupdate::link_down(id);
-        unregister(id);
+    // The phone's Bluetooth bridge accepts the connection before the radio is reached: such a link
+    // counts only once the radio has answered, or a radio that is off looks like a link going up and
+    // down every few seconds.
+    let announce = |name: String, wtx: Sender<Vec<u8>>, ctl_tx: Sender<Vec<u8>>| {
+        register(id, &name, kind);
+        crate::fwupdate::link_up(id, kind, &name, {
+            let ctl = std::sync::Mutex::new(ctl_tx);
+            std::sync::Arc::new(move |frame: Vec<u8>| ctl.lock().is_ok_and(|c| c.send(frame).is_ok()))
+        });
+        let up = tx.send(In::LinkUp { id, name, tx: wtx.into() }).is_ok();
+        if !up {
+            crate::fwupdate::link_down(id);
+            unregister(id);
+        }
+        up
+    };
+    let mut waiting = Some((name, wtx, ctl_tx));
+    if kind != "ble-modem"
+        && let Some((name, wtx, ctl_tx)) = waiting.take()
+        && !announce(name, wtx, ctl_tx)
+    {
         return;
     }
     let mut dec = FrameDecoder::new();
@@ -1004,12 +1032,19 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
     'link: loop {
         match port.read(&mut buf) {
             Ok(0) => {
-                eprintln!("[modem] {kind}: the other side closed the connection");
+                if waiting.is_none() {
+                    eprintln!("[modem] {kind}: the other side closed the connection");
+                }
                 break;
             }
             Ok(n) => {
                 dec.push(&buf[..n]);
                 while let Some(f) = dec.next_frame() {
+                    if let Some((name, wtx, ctl_tx)) = waiting.take()
+                        && !announce(name, wtx, ctl_tx)
+                    {
+                        return;
+                    }
                     if f.len() >= 2 && f[0] == 0xC0 {
                         let snr = f[1] as i8;
                         note_rx(id, Some(snr));
@@ -1049,7 +1084,8 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
         }
         // maarse-server: ask the modem for its own counters every 30 s (it
         // answers in modem mode without leaving it).
-        if last_poll.elapsed() >= std::time::Duration::from_secs(10) {
+        let poll_every = Duration::from_secs(if waiting.is_some() { 2 } else { 10 });
+        if last_poll.elapsed() >= poll_every {
             last_poll = std::time::Instant::now();
             use maarse_core::companion::Command;
             let _ = port.write_all(&Command::GetName.encode());
@@ -1088,7 +1124,9 @@ fn run_modem<P: std::io::Read + std::io::Write>(mut port: P, name: String, kind:
             note_tx(id);
         }
     }
-    crate::fwupdate::link_down(id);
-    unregister(id);
-    let _ = tx.send(In::LinkDown { id });
+    if waiting.is_none() {
+        crate::fwupdate::link_down(id);
+        unregister(id);
+        let _ = tx.send(In::LinkDown { id });
+    }
 }

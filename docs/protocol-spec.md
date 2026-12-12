@@ -553,7 +553,10 @@ has a next hop, the node listens for the same packet ID with a higher `hops`.
 If it is not heard within `hop_timeout_ms` (`DEFAULT_HOP_TIMEOUT_MS` = 3000 ms,
 plus jitter derived from the packet ID on retries), it retransmits, up to
 `HOP_RETRIES` = 4 times, then tries local repair (5.7). The last hop is
-covered by the end-to-end acknowledgement.
+covered by the end-to-end acknowledgement. Two things also end the wait: an
+`Ack` for the packet passing this node (the message arrived), and, on a host, a
+packet that went only to its next hop over TCP (that link delivers it, and it
+cannot be overheard).
 
 ### 5.5 End-to-end acknowledgement
 

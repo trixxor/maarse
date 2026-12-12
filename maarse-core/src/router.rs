@@ -1132,6 +1132,13 @@ impl<const R: usize, const D: usize> Router<R, D> {
         });
     }
 
+    /// The next hop certainly has packet `id` (it went to it over a reliable link, such as TCP):
+    /// do not retransmit it. Such a link cannot be overheard, so without this every packet sent over
+    /// it would be sent again after the hop timeout.
+    pub fn hop_delivered(&mut self, id: u64) {
+        self.forwards.retain(|f| f.id != id);
+    }
+
     /// Next hops remembered as dead (see "Local repair"): (id, until ms).
     /// For diagnostics (the simulator's node inspector).
     pub fn dead_hops(&self) -> &[(PathId, u64)] {
@@ -3223,6 +3230,11 @@ impl<const R: usize, const D: usize> Router<R, D> {
                 // If we hear the next repeater forward our packet, the hop succeeded.
                 let hops = pkt.header.hops;
                 self.forwards.retain(|f| !(f.id == id && hops > f.hops));
+                // An acknowledgement says the message arrived: it needs no further hop retries, even
+                // where the next hop could not be overheard (it forwards on another link than ours).
+                if pkt.header.ptype == PacketType::Ack {
+                    self.forwards.retain(|f| ack_token(f.id) != pkt.header.dest);
+                }
                 let path = path.clone();
                 self.on_source_routed(&pkt, &path, id, snr_db, now_ms, &mut out);
             }
@@ -4430,6 +4442,26 @@ mod tests {
         h2.hops = 2;
         r.on_receive(&encode(&h2, b"x").unwrap(), 0, d + 10);
         assert!(r.next_deadline().is_none());
+    }
+
+    #[test]
+    fn a_reliable_link_or_an_acknowledgement_ends_the_hop_retries() {
+        let header = Header::new(PacketType::Data, Address([5; 16]))
+            .with_path(Path::from_slice(&[2, 3]).unwrap());
+        let pkt = encode(&header, b"x").unwrap();
+        let id = packet_id(PacketType::Data, &header.dest, b"x");
+        // The host says the next hop has it.
+        let mut r = node(2, Role::Repeater);
+        r.on_receive(&pkt, 0, 0);
+        r.hop_delivered(id);
+        assert!(r.next_deadline().is_none());
+        // The acknowledgement comes back before the next hop was ever heard.
+        let mut r = node(2, Role::Repeater);
+        r.on_receive(&pkt, 0, 0);
+        let mut ack = Header::new(PacketType::Ack, ack_token(id)).with_path(Path::from_slice(&[3, 2]).unwrap());
+        ack.hops = 1;
+        r.on_receive(&encode(&ack, b"").unwrap(), 0, 100);
+        assert!(r.forwards.iter().all(|f| f.id != id), "the message is not retransmitted");
     }
 
     #[test]

@@ -1,0 +1,45 @@
+[package]
+name = "maarse-fw-common"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Shared firmware logic for Må:rse: node, radio loop and channels between tasks"
+
+[features]
+# Wi-Fi: the backbone link, the Wi-Fi modem mode and their settings. Enabled by
+# the ESP32-S3 firmware; the nRF52840 has no Wi-Fi, and its flash is nearly full.
+wifi = []
+# What a screen shows and its settings page (the Heltec V4).
+display = []
+# Erasing 64 KB of flash at a time (ESP32; the nRF52840 has pages only).
+block-erase = []
+
+# Sensor setups (recipes, owners, external sensors on I2C and pins). Not built for
+# the WisMesh Tag: it is a finished product with only its built-in measurements.
+sensor = []
+
+# A test build: battery, chip temperature, analogue and digital inputs are sweeps made up
+# from the clock (sensor_test.rs). Never part of a release.
+sensor-test = ["sensor"]
+
+# A buzzer that plays tones (the WisMesh Tag).
+tones = []
+
+[dev-dependencies]
+# Two nodes against each other on the PC (src/node/tests.rs).
+embassy-time = { version = "0.5.1", features = ["mock-driver", "generic-queue-8"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+[dependencies]
+maarse-core = { path = "../../maarse-core" }
+maarse-crypto = { path = "../../maarse-crypto", default-features = false }
+embassy-sync = "0.8.0"
+embassy-time = "0.5.1"
+embassy-futures = "0.1.2"
+embedded-hal-async = "1.0"
+heapless = "0.8"
+# The vendored copy (also patched in by the board crates), for raw GFSK access.
+lora-phy = { version = "3.0.1", path = "../vendor/lora-phy", features = ["raw"] }
+rand_core = "0.6"
+embedded-storage = "0.3.2"
+static_cell = "2.1.1"

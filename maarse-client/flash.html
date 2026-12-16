@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Må:rse flasher</title>
+<script>{ const l = new URLSearchParams(location.search).get("lang"); if (l === "da" || l === "en") try { localStorage.setItem("maarse:lang", l); } catch {} }</script>
+<script src="i18n.js"></script>
+<link rel="icon" href="icon.svg">
+<style>
+  /* The look of maarse.dk: the app's dark palette, Space Grotesk headings, rounded cards. */
+  @font-face { font-family:"Space Grotesk"; font-weight:700; font-display:swap; src:url(data:font/woff2;base64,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) format("woff2"); }
+  :root { --bg:#0f1513; --panel:#151d1a; --raised:#1b2521; --ink:#e3ebe7; --muted:#98aaa2; --line:#26332e; --accent:#5cc0a0; --accent-ink:#08130f; --accent-soft:#1d3a31; --signal:#f0b252; --signal-soft:#352a15; --red:#ffb4a9;
+    --head:"Space Grotesk",system-ui,sans-serif; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:inherit; text-decoration:none; } a:hover { text-decoration:underline; }
+  :focus-visible { outline:3px solid var(--signal); outline-offset:3px; }
+  header, main, footer { max-width:920px; margin:0 auto; padding-left:24px; padding-right:24px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-top:20px; padding-bottom:20px; }
+  .brand { display:flex; align-items:center; gap:12px; font:700 22px/1 var(--head); }
+  header nav { display:flex; gap:18px; align-items:center; font-size:14px; }
+  .lang a { color:var(--muted); padding:8px 2px; display:inline-block; } .lang a[aria-current] { color:var(--ink); font-weight:700; }
+  .hero { text-align:center; padding:40px 0 36px; }
+  .morse { font-family:var(--mono); letter-spacing:8px; color:var(--signal); }
+  h1 { font:700 clamp(36px,6vw,58px)/1.05 var(--head); letter-spacing:-.03em; margin:16px 0 0; }
+  h1 span { display:block; color:var(--accent); }
+  .lead { color:var(--muted); font-size:18px; max-width:600px; margin:16px auto 0; }
+  main { padding-bottom:64px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:24px; padding:26px 28px; margin-bottom:18px; }
+  .card h2 { font:700 24px/1.2 var(--head); margin:0 0 16px; }
+  .sub { color:var(--muted); margin:0 0 16px; font-size:15px; }
+  #boards { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  label.board { display:flex; gap:12px; align-items:flex-start; padding:16px; border-radius:16px; background:var(--raised); border:1px solid var(--line); cursor:pointer; font-weight:600; transition:border-color .15s; }
+  label.board:hover { border-color:var(--accent); }
+  label.board:has(input:checked) { background:var(--accent-soft); border-color:var(--accent); }
+  label.board small { display:block; color:var(--muted); font-size:13px; font-weight:400; margin-top:4px; overflow-wrap:anywhere; }
+  label.board > span { min-width:0; }
+  input[type=radio], input[type=checkbox] { width:18px; height:18px; margin:3px 0 0; accent-color:var(--accent); flex:none; }
+  label:has(> input[type=checkbox]) { display:inline-flex; gap:10px; align-items:flex-start; padding:4px 0; font-weight:600; }
+  button { font:inherit; font-weight:600; font-size:15px; min-height:48px; padding:0 24px; border-radius:999px; border:1px solid var(--accent); background:var(--accent); color:var(--accent-ink); cursor:pointer; margin:6px 10px 6px 0; }
+  button:hover { filter:brightness(1.1); }
+  button.ghost { background:transparent; color:var(--ink); border-color:var(--muted); }
+  button:disabled { opacity:.45; cursor:default; filter:none; }
+  input[type=file] { max-width:100%; color:var(--muted); }
+  input[type=file]::file-selector-button { min-height:44px; padding:0 20px; margin-right:12px; border-radius:999px; border:1px solid var(--muted); background:transparent; color:var(--ink); cursor:pointer; font:inherit; font-weight:600; }
+  summary { cursor:pointer; padding:6px 0; color:var(--accent); font-weight:600; }
+  .warn { background:var(--signal-soft); color:var(--ink); border:1px solid var(--signal); border-radius:14px; padding:12px 16px; margin:12px 0; }
+  progress { width:100%; height:12px; accent-color:var(--accent); }
+  #log { font:13px/1.6 var(--mono); white-space:pre-wrap; max-height:280px; overflow:auto; background:var(--bg); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin:12px 0 0; min-height:52px; }
+  .ok { color:var(--accent); } .bad { color:var(--red); }
+  .hidden { display:none; }
+  ol { list-style:none; counter-reset:step; padding:0; margin:0 0 18px; display:flex; flex-direction:column; gap:12px; }
+  ol li { counter-increment:step; position:relative; padding-left:42px; }
+  ol li::before { content:counter(step); position:absolute; left:0; top:0; width:28px; height:28px; border-radius:999px; background:var(--accent-soft); color:var(--accent); font:700 14px/28px var(--head); text-align:center; }
+  code { font:13px var(--mono); background:var(--bg); border-radius:6px; padding:1px 6px; }
+  label.board code { background:transparent; padding:0; }
+  dialog { max-width:440px; background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:24px; padding:24px 28px; }
+  dialog::backdrop { background:rgba(4,8,7,.78); backdrop-filter:blur(4px); }
+  dialog h2 { font:700 22px/1.2 var(--head); margin:0 0 10px; }
+  button.danger { background:var(--red); border-color:var(--red); color:var(--accent-ink); }
+  footer { border-top:1px solid var(--line); padding-top:28px; padding-bottom:40px; font-size:14px; color:var(--muted); display:flex; flex-wrap:wrap; gap:16px; justify-content:space-between; }
+  @media (max-width:640px) { #boards { grid-template-columns:1fr; } .card { padding:20px 18px; border-radius:18px; } .morse { letter-spacing:2px; font-size:13px; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="https://maarse.dk/"><img src="icon.svg" alt="" width="36" height="36"><span translate="no">Må:rse</span></a>
+  <nav><a href="https://maarse.dk/">maarse.dk</a><span class="lang" translate="no"><a href="?lang=da" data-lang="da" lang="da">DA</a> / <a href="?lang=en" data-lang="en" lang="en">EN</a></span></nav>
+</header>
+<main>
+  <div class="hero">
+    <span class="morse" aria-hidden="true" translate="no">-- .--.- .-. ... .</span>
+    <h1>Flash your radio.<span>Straight from the browser.</span></h1>
+    <p class="lead">Install Må:rse firmware over USB from the browser. Works on blank boards and boards running other firmware. Needs Chrome or Edge on a computer.</p>
+  </div>
+
+  <div id="nosupport" class="warn hidden">This browser has no Web Serial. Use Chrome or Edge on Windows, macOS or Linux.</div>
+
+  <div class="card">
+    <h2>1. Board</h2>
+    <div id="boards"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Firmware file</h2>
+    <div id="release" class="hidden" style="margin:0 0 10px"></div>
+    <p id="filehint" class="sub" style="margin:0 0 8px"></p>
+    <input type="file" id="file">
+    <div id="fileinfo" class="sub" style="margin:6px 0 0"></div>
+  </div>
+
+  <div class="card">
+    <label><input type="checkbox" id="erase"> Erase everything on the radio (factory reset)</label>
+    <p class="sub" style="margin:4px 0 0">For a radio with wrong settings, or one you are giving away. Leave it off for an ordinary update.</p>
+    <div id="erase-warn" class="warn hidden">This cannot be undone. The radio loses its identity, name, radio settings, contacts, administrators, stored messages, sensor setup and Bluetooth pairings. Afterwards it is a new radio that others have to add again.</div>
+    <div id="erase-no" class="warn hidden">This firmware file is too old to erase the radio. Choose a newer file, or untick the box.</div>
+  </div>
+
+  <dialog id="erase-dialog">
+    <h2>Erase everything?</h2>
+    <p>The radio's identity and everything stored on it is removed. It cannot be brought back.</p>
+    <button id="erase-yes" class="danger">Yes, erase the radio</button>
+    <button id="erase-cancel" class="ghost">Cancel</button>
+  </dialog>
+
+  <div class="card" id="esp-card">
+    <h2>3. Flash</h2>
+    <ol>
+      <li>Close the Må:rse host, the web client and any other program that uses the board's port.</li>
+      <li>Plug in the board and press <b>Flash</b>. Pick its port in the list.</li>
+      <li>No port, or it fails to connect: hold <b>BOOT</b> (PRG), press and release <b>RST</b>, release <b>BOOT</b>, and try again.</li>
+      <li>Connect with the web client over USB and choose your own Bluetooth code. Every new node has the code <b>123456</b>.</li>
+    </ol>
+    <button id="esp-go">Flash</button>
+  </div>
+
+  <div class="card hidden" id="nrf-card">
+    <h2>3. Flash</h2>
+    <ol>
+      <li>Close the Må:rse host, the web client and any other program that uses the board's port.</li>
+      <li><b>Start the bootloader.</b> Press the button and pick the board's port. The board restarts as a USB drive (e.g. <code>XIAO-SENSOR</code>).
+        No port, or the drive does not appear: press reset twice quickly instead.</li>
+      <li><b>Flash.</b> The first time on a board, use <b>Write to USB drive</b> and pick the drive. After that <b>Flash over USB</b> also works: pick the port again (the bootloader's port; it may have a new name). It needs Start bootloader to have been pressed on this page, so the page can check the board.</li>
+      <li>Connect with the web client over USB and choose your own Bluetooth code. Every new node has the code <b>123456</b>.</li>
+    </ol>
+    <button id="nrf-boot">Start bootloader</button>
+    <button id="nrf-write">Write to USB drive</button>
+    <button id="nrf-dfu">Flash over USB</button>
+    <details style="margin-top:10px"><summary>Other ways: the USB drive</summary>
+      <p class="sub">With the bootloader started, the board is also a USB drive. Pick the drive, or save the file and drag it onto the drive yourself.</p>
+      <button id="nrf-save" class="ghost">Save the file instead</button>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Progress</h2>
+    <progress id="bar" max="1" value="0"></progress>
+    <pre id="log"></pre>
+  </div>
+</main>
+<footer><span translate="no">Må:rse</span><span><a href="https://maarse.dk/">maarse.dk</a> · <a href="https://github.com/trixxor/maarse">GitHub</a></span></footer>
+
+<script type="module">
+// Boards. ESP32-S3 boards take the merged image (`dist/maarse-<board>.bin`,
+// flashed from 0x0); nRF52840 boards take the UF2 file. Gateway boards run
+// the MeshCore gateway (firmware/meshcore-gateway): a LoRa radio that
+// connects to a Må:rse backbone server over Wi-Fi.
+const BOARDS = [
+  { id: "heltec-v4", name: "Heltec WiFi LoRa 32 V4", chip: "ESP32-S3", kind: "esp", file: "maarse-heltec-v4.bin" },
+  { id: "xiao-esp32s3", name: "Seeed XIAO ESP32-S3 + Wio-SX1262", chip: "ESP32-S3", kind: "esp", file: "maarse-xiao-esp32s3.bin" },
+  { id: "heltec-v4-gateway", name: "Heltec V4 MeshCore gateway (OLED)", chip: "ESP32-S3", kind: "esp", gateway: true, file: "maarse-heltec-v4-gateway.bin", note: "MeshCore radio for a Må:rse backbone server, over Wi-Fi" },
+  { id: "heltec-v4-tft-gateway", name: "Heltec V4 MeshCore gateway (TFT)", chip: "ESP32-S3", kind: "esp", gateway: true, file: "maarse-heltec-v4-tft-gateway.bin", note: "MeshCore radio for a Må:rse backbone server, over Wi-Fi" },
+  { id: "xiao-nrf52840", name: "Seeed XIAO nRF52840 + Wio-SX1262", chip: "nRF52840", kind: "nrf", file: "maarse-xiao-nrf52840.uf2" },
+  { id: "wismesh-tag", name: "RAK WisMesh Tag", chip: "nRF52840", kind: "nrf", file: "maarse-wismesh-tag.uf2" },
+];
+const ESPTOOL = "https://cdn.jsdelivr.net/npm/esptool-js@0.4.5/bundle.js";
+const UF2_MAGIC0 = 0x0A324655, UF2_MAGIC1 = 0x9E5D5157, UF2_FAMILY_FLAG = 0x2000, NRF52840_FAMILY = 0xADA52840;
+
+const $ = id => document.getElementById(id);
+const logBox = $("log");
+function log(msg, cls) {
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  logBox.append(line);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+let board = BOARDS[0];
+let image = null; // { name, bytes }
+let busy = false;
+
+{ const chosen = new URLSearchParams(location.search).get("lang") || (() => { try { return localStorage.getItem("maarse:lang"); } catch { return null; } })();
+  const now = chosen === "da" || chosen === "en" ? chosen : navigator.language.startsWith("da") ? "da" : "en";
+  document.querySelector(`[data-lang="${now}"]`)?.setAttribute("aria-current", "true"); }
+if (!("serial" in navigator)) $("nosupport").classList.remove("hidden");
+
+for (const b of BOARDS) {
+  const l = document.createElement("label");
+  l.className = "board";
+  l.innerHTML = `<input type="radio" name="board" value="${b.id}"${b === board ? " checked" : ""}><span>${b.name}<small>${b.note ? b.note + " · " : ""}${b.chip} · file <code>${b.file}</code></small></span>`;
+  l.querySelector("input").onchange = () => { board = b; image = null; nrfSlots = false; $("erase").checked = false; $("file").value = ""; $("fileinfo").textContent = ""; refresh(); loadRelease(); };
+  $("boards").append(l);
+}
+
+function refresh() {
+  const esp = board.kind === "esp";
+  $("esp-card").classList.toggle("hidden", !esp);
+  $("nrf-card").classList.toggle("hidden", esp);
+  $("file").accept = esp ? ".bin" : ".uf2";
+  $("filehint").innerHTML = esp
+    ? `Choose the merged image <code>${board.file}</code> (from <code>dist/</code> or a release), not the <code>-app</code> or <code>-ota</code> file.`
+    : `Choose <code>${board.file}</code> (from <code>dist/</code> or a release).`;
+  const erase = $("erase").checked;
+  const cannot = erase && !esp && !!image && !uf2Wipe(image.bytes);
+  for (const id of ["esp-go", "nrf-dfu", "nrf-write", "nrf-save"]) $(id).disabled = busy || !image || cannot;
+  $("nrf-boot").disabled = busy;
+  $("erase").disabled = busy;
+  $("erase-warn").classList.toggle("hidden", !erase);
+  $("erase-no").classList.toggle("hidden", !cannot);
+}
+refresh();
+
+const rd32 = (u, o) => (u[o] | u[o + 1] << 8 | u[o + 2] << 16 | u[o + 3] << 24) >>> 0;
+
+// "Erase everything" on the nRF52840. The UF2 bootloader refuses blocks for the
+// data area (0xEA000 and up), so the file instead carries a request in the swap
+// state page, and the boot guard in the same file does the erasing at the next
+// start. The numbers are those of maarse_nrfboot::map (maarse-nrfboot/src/lib.rs).
+// BEGIN-WIPE (checked by tools/flash_wipe_test.mjs)
+const NRF_WIPE_MARK = 0x2FF0, NRF_WIPE_MAGIC = "MaarseWipeAll-01";
+// A copy of the UF2 file with the request in it, or null when its boot guard
+// cannot carry it out (an older firmware file).
+function uf2Wipe(u) {
+  const blocks = new Map();
+  for (let o = 0; o + 512 <= u.length; o += 512) if (rd32(u, o + 16) === 256) blocks.set(rd32(u, o + 12), o);
+  let guard = "";
+  for (let a = 0x1000; a < 0x2000; a += 256) {
+    const o = blocks.get(a);
+    guard += o === undefined ? "\n".repeat(256) : String.fromCharCode(...u.subarray(o + 32, o + 288));
+  }
+  const page = blocks.get(NRF_WIPE_MARK - NRF_WIPE_MARK % 256);
+  if (page === undefined || !guard.includes(NRF_WIPE_MAGIC)) return null;
+  const out = u.slice();
+  for (let i = 0; i < NRF_WIPE_MAGIC.length; i++) out[page + 32 + NRF_WIPE_MARK % 256 + i] = NRF_WIPE_MAGIC.charCodeAt(i);
+  return out;
+}
+// END-WIPE
+
+// nRF52840 firmware with slots A and B starts at 0x1000 (the boot guard) and has
+// no SoftDevice under it. A board that still has one starts apps at 0x26000 or
+// 0x27000, and its serial DFU would write the file there, where it cannot run.
+const NRF_GUARD = 0x1000;
+const uf2Start = u => { let lo = Infinity; for (let o = 0; o < u.length; o += 512) lo = Math.min(lo, rd32(u, o + 12)); return lo; };
+// Seen to run with two firmware slots (asked before the bootloader was started).
+let nrfSlots = false;
+
+// Why this UF2 must not go onto the drive that says `info`, or null.
+function driveRefusal(u, info) {
+  const start = uf2Start(u), boot = /UF2 Bootloader\s+v?(\d+)\.(\d+)\.(\d+)/.exec(info);
+  if (start === NRF_GUARD) {
+    if (boot && (+boot[1] * 1e6 + +boot[2] * 1e3 + +boot[3]) < 4001)
+      return "this firmware needs UF2 bootloader 0.4.1 or newer; the board has " + boot.slice(1).join(".");
+  } else if ((start === 0x26000 || start === 0x27000) && /SoftDevice:\s*not found/i.test(info)) {
+    return "this is a firmware from before slots A and B; the board has no SoftDevice any more, so it would not start";
+  }
+  return null;
+}
+
+// Asks the running firmware how many firmware slots it has (status key 126).
+async function askSlots(port) {
+  let reader, timer;
+  try {
+    await port.open({ baudRate: 115200 });
+    try { await port.setSignals({ dataTerminalReady: true }); } catch {}
+    const w = port.writable.getWriter();
+    await w.write(new Uint8Array([2, 0, 0x09, 126]));
+    w.releaseLock();
+    reader = port.readable.getReader();
+    timer = setTimeout(() => reader.cancel().catch(() => {}), 2000);
+    let buf = [];
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      buf.push(...value);
+      // Frames: length (2, little endian), type, payload. Status is 0x91 with (key, value (4)) pairs.
+      while (buf.length >= 2 && buf.length >= 2 + (buf[0] | buf[1] << 8)) {
+        const f = buf.splice(0, 2 + (buf[0] | buf[1] << 8)).slice(2);
+        if (f[0] === 0x91) for (let o = 1; o + 5 <= f.length; o += 5) if (f[o] === 126) return f[o + 1] >= 2;
+      }
+    }
+  } catch { return false; } finally {
+    clearTimeout(timer);
+    try { await reader?.cancel(); } catch {}
+    try { reader?.releaseLock(); } catch {}
+    try { await port.close(); } catch {}
+  }
+}
+
+// Checks the chosen file against the board; returns an error text or null.
+function check(name, u) {
+  if (board.kind === "esp") {
+    if (!name.endsWith(".bin")) return "an ESP32-S3 board needs a .bin file";
+    if (/-(app|ota)\.bin$/.test(name)) return "this is the app-only image; choose the merged image " + board.file;
+    if (u[0] !== 0xE9) return "not an ESP32 image (first byte is not 0xE9)";
+    if (u.length < 0x20000) return "too small for a merged image; choose " + board.file;
+    return null;
+  }
+  if (!name.endsWith(".uf2") || u.length % 512) return "not a UF2 file";
+  for (let o = 0; o < u.length; o += 512) {
+    if (rd32(u, o) !== UF2_MAGIC0 || rd32(u, o + 4) !== UF2_MAGIC1) return "invalid UF2 block at " + o;
+    if (rd32(u, o + 8) & UF2_FAMILY_FLAG && rd32(u, o + 28) !== NRF52840_FAMILY) return "this UF2 is not for the nRF52840";
+  }
+  return null;
+}
+
+$("file").onchange = async e => {
+  const f = e.target.files[0];
+  image = null;
+  if (f) {
+    const u = new Uint8Array(await f.arrayBuffer());
+    const err = check(f.name.toLowerCase(), u);
+    if (err) { $("fileinfo").innerHTML = `<span class="bad">${err}</span>`; }
+    else {
+      image = { name: f.name, bytes: u };
+      $("fileinfo").textContent = `${f.name}, ${(u.length / 1024).toFixed(0)} KB`;
+      if (f.name !== board.file) $("fileinfo").textContent += ` (expected ${board.file}; check that it is for this board)`;
+    }
+  }
+  refresh();
+};
+
+function setBusy(b) { busy = b; refresh(); }
+
+// Erasing is off again after it has been done once, so that the next radio is not erased by mistake.
+function erased() { $("erase").checked = false; }
+$("erase").onchange = refresh;
+// Runs a flash action; when it erases, only after a second, separate yes.
+let confirmed = null;
+function guarded(action) {
+  if (!image) return;
+  if (!$("erase").checked) return action(false);
+  confirmed = action;
+  $("erase-dialog").showModal();
+}
+$("erase-yes").onclick = () => { $("erase-dialog").close(); confirmed?.(true); };
+$("erase-cancel").onclick = () => $("erase-dialog").close();
+const FORGET = "It is a new radio now, with the Bluetooth code 123456. If a phone or computer was paired with it, remove the old pairing there first.";
+
+// On the published flasher (GitHub Pages, see .github/workflows/release.yml)
+// the latest release lies in firmware/ next to the page; it is loaded for the
+// chosen board, and the file picker stays as the other way. Served by
+// maarse-host there is no firmware/ folder, and only the picker is shown.
+let release = null;
+async function loadRelease() {
+  if (release === null) {
+    try {
+      const r = await fetch("firmware/index.json", { cache: "no-store" });
+      release = r.ok ? await r.json() : false;
+    } catch { release = false; }
+  }
+  if (!release) return;
+  const want = board;
+  $("release").classList.remove("hidden");
+  $("release").innerHTML = `Latest release <b>${release.version}</b> is loading for ${board.name} ...`;
+  try {
+    const r = await fetch("firmware/" + board.file, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const u = new Uint8Array(await r.arrayBuffer());
+    if (board !== want) return;
+    const err = check(board.file, u);
+    if (err) throw new Error(err);
+    image = { name: board.file, bytes: u };
+    $("release").innerHTML = `<span class="ok">Latest release <b>${release.version}</b> loaded</span> (${board.file}, ${(u.length / 1024).toFixed(0)} KB). Or choose your own file below.`;
+    $("fileinfo").textContent = "";
+    $("file").value = "";
+  } catch (e) {
+    if (board === want) $("release").innerHTML = `<span class="bad">Could not load release ${release.version} for this board (${e.message || e}).</span> Choose a file below.`;
+  }
+  refresh();
+}
+loadRelease();
+
+// The merged image is padded with 0xFF to the full flash size (16 MB on the
+// Heltec V4). Only the part up to the end of the app is written, rounded up to
+// a 4 KB sector: faster, and the Må:rse partition at 0x210000 (identity,
+// contacts, mailbox) is left alone. otadata at 0xd000 is inside the written
+// part and becomes empty, so the bootloader starts ota_0 (the new app).
+function trimmed(u) {
+  let end = u.length;
+  while (end > 0 && u[end - 1] === 0xFF) end--;
+  end = Math.min(u.length, Math.ceil(end / 4096) * 4096);
+  return u.subarray(0, end);
+}
+
+// The partition table sits at 0x8000: 32-byte entries starting with 0xAA 0x50.
+// Returns the NVS partition (type data, subtype nvs) of an image, or null.
+const PARTITION_TABLE = 0x8000, PARTITION_TABLE_LEN = 0xC00;
+function nvsArea(u) {
+  for (let o = PARTITION_TABLE; o + 32 <= Math.min(u.length, PARTITION_TABLE + PARTITION_TABLE_LEN); o += 32) {
+    if (u[o] !== 0xAA || u[o + 1] !== 0x50) break;
+    if (u[o + 2] === 1 && u[o + 3] === 2) {
+      const start = rd32(u, o + 4), end = start + rd32(u, o + 8);
+      return end < u.length ? { start, end } : null;
+    }
+  }
+  return null;
+}
+
+// True when the board's partition table equals the image's. Then the
+// settings in NVS belong to the same firmware and can be kept. If the table
+// cannot be read, everything is written, which is always safe.
+async function samePartitions(loader, u) {
+  try {
+    const onBoard = await loader.readFlash(PARTITION_TABLE, PARTITION_TABLE_LEN);
+    const fresh = u.subarray(PARTITION_TABLE, PARTITION_TABLE + PARTITION_TABLE_LEN);
+    return onBoard.length >= fresh.length && fresh.every((byte, i) => byte === onBoard[i]);
+  } catch (e) {
+    log("Could not read the board's partition table, so everything is written: " + (e?.message || e));
+    return false;
+  }
+}
+
+function toBinaryString(u) {
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return s;
+}
+
+$("esp-go").onclick = () => guarded(async wipe => {
+  setBusy(true);
+  $("bar").value = 0;
+  let transport;
+  try {
+    const port = await navigator.serial.requestPort();
+    log("Loading esptool-js ...");
+    const { ESPLoader, Transport } = await import(ESPTOOL);
+    transport = new Transport(port, false);
+    const terminal = { clean() {}, writeLine: t => log(t), write: t => { if (t.trim()) log(t); } };
+    const loader = new ESPLoader({ transport, baudrate: 921600, romBaudrate: 115200, terminal, debugLogging: false });
+    const chip = await loader.main();
+    log("Connected: " + chip, "ok");
+    if (!/ESP32-S3/i.test(chip)) throw new Error(`this is ${chip}, not an ESP32-S3`);
+    if (wipe) {
+      // The whole chip: identity, settings, mailbox, both firmware slots and whatever else is there.
+      log("Erasing the whole flash (can take a minute) ...");
+      await loader.eraseFlash();
+      log("The radio is erased.", "ok");
+    }
+    const data = trimmed(image.bytes);
+    let parts = [{ data, address: 0 }];
+    let keptSettings = false;
+    const nvs = board.gateway && !wipe ? nvsArea(data) : null;
+    if (nvs && await samePartitions(loader, data)) {
+      // The board already has this layout: skip its NVS, which holds the
+      // gateway's Wi-Fi and backbone settings.
+      parts = [{ data: data.subarray(0, nvs.start), address: 0 }, { data: data.subarray(nvs.end), address: nvs.end }];
+      keptSettings = true;
+      log("The board already has this gateway layout: keeping its Wi-Fi and backbone settings.");
+    }
+    const total = parts.reduce((sum, part) => sum + part.data.length, 0);
+    log(`Writing ${(total / 1024).toFixed(0)} KB ...`);
+    await loader.writeFlash({
+      fileArray: parts.map(part => ({ data: toBinaryString(part.data), address: part.address })),
+      flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+      eraseAll: false, compress: true,
+      reportProgress: (i, written, size) => {
+        const before = parts.slice(0, i).reduce((sum, part) => sum + part.data.length, 0);
+        $("bar").value = (before + written / size * parts[i].data.length) / total;
+      },
+    });
+    log("Restarting the board ...");
+    await loader.hardReset();
+    $("bar").value = 1;
+    if (!board.gateway) log("Done. The board runs Må:rse now. Open the web client and connect.", "ok");
+    else if (keptSettings) log("Done. The gateway kept its settings and connects to the backbone again.", "ok");
+    else log("Done. Join the Wi-Fi maarse-gate and open http://192.168.4.1/ to set up the gateway. The setup code is on its display.", "ok");
+    if (wipe) {
+      erased();
+      if (!board.gateway) log(FORGET, "ok");
+    }
+  } catch (e) {
+    log("Failed: " + (e?.message || e), "bad");
+    if (e?.name !== "NotFoundError") log("Try the BOOT + RST steps above and flash again.");
+  } finally {
+    try { await transport?.disconnect(); } catch {}
+    setBusy(false);
+  }
+});
+
+// nRF52840: the "1200 baud touch". Opening the port at 1200 baud and closing
+// it makes the Adafruit/Seeed bootloader (and Må:rse firmware) restart into
+// the UF2 drive.
+$("nrf-boot").onclick = async () => {
+  setBusy(true);
+  try {
+    const port = await navigator.serial.requestPort();
+    nrfSlots = await askSlots(port);
+    await port.open({ baudRate: 1200 });
+    try { await port.setSignals({ dataTerminalReady: false }); } catch {}
+    await new Promise(r => setTimeout(r, 100));
+    await port.close();
+    log("Bootloader requested. Wait for the USB drive (a few seconds), then press Write to USB drive.", "ok");
+    if (nrfSlots) log("This board has two firmware slots: Flash over USB works too.");
+  } catch (e) {
+    if (e?.name !== "NotFoundError") log("Could not open the port (" + (e?.message || e) + "). Press reset twice quickly instead.", "bad");
+  } finally {
+    setBusy(false);
+  }
+};
+
+// ---------- nRF52840: serial DFU (Adafruit bootloader) ----------
+// nrfutil-web (BSD-3-Clause, github.com/takkaO/nrfutil-web) speaks the
+// bootloader's serial DFU. It wants the ZIP that `adafruit-nrfutil dfu genpkg`
+// makes; we build the same ZIP here from the UF2, so one file serves both ways.
+const NRFUTIL_WEB = "https://cdn.jsdelivr.net/npm/nrfutil-web@1.0.0/+esm";
+const JSZIP = "https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm";
+
+// UF2 -> flat image from the lowest address (the boot guard, 0x1000), gaps
+// filled with 0xFF.
+function uf2ToBin(u) {
+  const blocks = [];
+  for (let o = 0; o < u.length; o += 512) blocks.push([rd32(u, o + 12), u.subarray(o + 32, o + 32 + rd32(u, o + 16))]);
+  const lo = Math.min(...blocks.map(b => b[0]));
+  const hi = Math.max(...blocks.map(b => b[0] + b[1].length));
+  const img = new Uint8Array(hi - lo).fill(0xFF);
+  for (const [a, d] of blocks) img.set(d, a - lo);
+  return { start: lo, bin: img };
+}
+
+// CRC16 as in adafruit-nrfutil (nordicsemi/dfu/crc16.py).
+function crc16(data) {
+  let crc = 0xFFFF;
+  for (const b of data) {
+    crc = ((crc >> 8) & 0xFF) | ((crc << 8) & 0xFF00);
+    crc ^= b;
+    crc ^= (crc & 0xFF) >> 4;
+    crc ^= (crc << 12) & 0xFFFF;
+    crc ^= ((crc & 0xFF) << 5) & 0xFFFF;
+  }
+  return crc & 0xFFFF;
+}
+
+// Init packet for DFU version 0.5, packed like adafruit-nrfutil:
+// device type, device revision, app version, softdevice list (count + IDs),
+// firmware CRC16; all little endian. 0x0052 is the device type the Adafruit
+// and Seeed nRF52 cores use; 0xFFFE = any softdevice.
+function initPacket(bin) {
+  const p = new DataView(new ArrayBuffer(14));
+  p.setUint16(0, 0x0052, true);
+  p.setUint16(2, 0xFFFF, true);
+  p.setUint32(4, 0xFFFFFFFF, true);
+  p.setUint16(8, 1, true);
+  p.setUint16(10, 0xFFFE, true);
+  p.setUint16(12, crc16(bin), true);
+  return new Uint8Array(p.buffer);
+}
+
+async function dfuZip(bin) {
+  const { default: JSZip } = await import(JSZIP);
+  const zip = new JSZip();
+  zip.file("manifest.json", JSON.stringify({ manifest: { application: {
+    bin_file: "app.bin", dat_file: "app.dat",
+    init_packet_data: { application_version: 0xFFFFFFFF, device_revision: 0xFFFF, device_type: 0x0052,
+      firmware_crc16: crc16(bin), softdevice_req: [0xFFFE] } }, dfu_version: 0.5 } }));
+  zip.file("app.bin", bin);
+  zip.file("app.dat", initPacket(bin));
+  return zip.generateAsync({ type: "arraybuffer" });
+}
+
+$("nrf-dfu").onclick = () => guarded(async wipe => {
+  if (uf2Start(image.bytes) !== NRF_GUARD || !nrfSlots) {
+    log("Not sent: this page has not seen that the board has two firmware slots, and a serial DFU could then write the file to the wrong address. Use Write to USB drive (always right, and needed the first time).", "bad");
+    return;
+  }
+  setBusy(true);
+  $("bar").value = 0;
+  try {
+    const { start, bin } = uf2ToBin(wipe ? uf2Wipe(image.bytes) : image.bytes);
+    const port = await navigator.serial.requestPort();
+    log(`Loading nrfutil-web; image ${(bin.length / 1024).toFixed(0)} KB from 0x${start.toString(16)} ...`);
+    const [{ performDfu }, zip] = await Promise.all([import(NRFUTIL_WEB), dfuZip(bin)]);
+    let last = "";
+    await performDfu(port, zip, {
+      onProgress: ({ percent, message }) => {
+        $("bar").value = percent / 100;
+        if (message !== last) { log(message); last = message; }
+      },
+    });
+    $("bar").value = 1;
+    if (wipe) {
+      erased();
+      log("Done. The board erases itself as it starts, which takes a few seconds.", "ok");
+      log(FORGET, "ok");
+    } else log("Done. The board runs Må:rse now. Open the web client and connect.", "ok");
+  } catch (e) {
+    if (e?.name === "NotFoundError") log("No port chosen.");
+    else {
+      log("Failed: " + (e?.message || e), "bad");
+      log("Is the bootloader running? Press Start bootloader first, or press reset twice quickly, then try again. The USB drive way under Other ways works too.");
+    }
+  } finally {
+    try { if (navigator.serial) for (const p of await navigator.serial.getPorts()) if (p.readable) await p.close(); } catch {}
+    setBusy(false);
+  }
+});
+
+$("nrf-write").onclick = () => guarded(async wipe => {
+  if (!window.showDirectoryPicker) { log("This browser cannot write to a drive. Use Save the file instead.", "bad"); return; }
+  setBusy(true);
+  try {
+    const dir = await window.showDirectoryPicker({ id: "uf2", mode: "readwrite" });
+    let info;
+    try { info = await (await (await dir.getFileHandle("INFO_UF2.TXT")).getFile()).text(); }
+    catch { throw new Error("this is not a UF2 bootloader drive (no INFO_UF2.TXT)"); }
+    log(info.trim().split(/\r?\n/).join(" | "));
+    const why = driveRefusal(image.bytes, info);
+    if (why) throw new Error(why);
+    $("bar").value = 0.1;
+    const fh = await dir.getFileHandle(board.file, { create: true });
+    const w = await fh.createWritable();
+    await w.write(wipe ? uf2Wipe(image.bytes) : image.bytes);
+    try { await w.close(); } catch {} // the board may restart while the file is closed
+    $("bar").value = 1;
+    log("Done. The board installs the firmware and restarts. USB comes back after about a minute. If it has not after two minutes, press reset once.", "ok");
+    if (wipe) {
+      erased();
+      log("It erases itself as it starts.", "ok");
+      log(FORGET, "ok");
+    }
+  } catch (e) {
+    if (e?.name === "AbortError") log("No drive chosen.");
+    else log("Failed: " + (e?.message || e) + ". Use Save the file instead and drag it onto the drive.", "bad");
+  } finally {
+    setBusy(false);
+  }
+});
+
+$("nrf-save").onclick = () => guarded(wipe => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([wipe ? uf2Wipe(image.bytes) : image.bytes]));
+  // Its own name: a file that erases must not be mistaken for the firmware.
+  const name = wipe ? board.file.replace(".uf2", "-ERASE.uf2") : board.file;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  log(`Saved ${name}. Drag it onto the board's USB drive.`);
+  if (wipe) {
+    erased();
+    log("This file erases every board it is put on. Delete it when you are done.", "bad");
+    refresh();
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Home Assistant add-on: the Må:rse host (the same program as on a PC) with its web client,
+# sensors published to Home Assistant over MQTT. Guide: docs/guides/home-assistant.md
+name: "Må:rse"
+version: "0.9.46"
+slug: maarse
+description: "Må:rse mesh node: LoRa radio or internet in, your sensors and alarms out to Home Assistant."
+url: "https://github.com/trixxor/maarse"
+arch:
+  - amd64
+  - aarch64
+# Built and published by .github/workflows/home-assistant-addon.yml for each release.
+image: "ghcr.io/trixxor/maarse-addon-{arch}"
+init: false
+boot: auto
+startup: services
+# The MQTT broker (the Mosquitto add-on) is found by itself when there is one.
+services:
+  - "mqtt:want"
+# A radio on USB, passed on from the machine (or the VM) that Home Assistant runs on.
+uart: true
+usb: true
+ports:
+  8080/tcp: 8765
+  4242/tcp: null
+ports_description:
+  8080/tcp: "The Må:rse web client (needs the access key from the add-on log)"
+  4242/tcp: "Backbone connections from other Må:rse hosts (optional)"
+webui: "http://[HOST]:[PORT:8080]/"
+# The side menu of Home Assistant: the web client opens inside Home Assistant.
+ingress: true
+ingress_port: 8080
+panel_icon: "mdi:radio-tower"
+panel_title: "Må:rse"
+options:
+  public_network: true
+  radio_serial: ""
+  radio_wifi: ""
+  modem_key: ""
+  mqtt_broker: ""
+  mqtt_user: ""
+  mqtt_password: ""
+schema:
+  public_network: bool
+  radio_serial: "str?"
+  radio_wifi: "str?"
+  modem_key: "password?"
+  mqtt_broker: "str?"
+  mqtt_user: "str?"
+  mqtt_password: "password?"

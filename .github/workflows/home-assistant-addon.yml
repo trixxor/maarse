@@ -1,0 +1,92 @@
+name: Home Assistant add-on
+
+# Builds the Må:rse host for x86-64 and arm64 and publishes one add-on image per architecture to the
+# GitHub Container Registry, tagged with the version in homeassistant-addon/maarse/config.yaml.
+# Home Assistant shows an Update button when that version in the repository is newer than the installed one,
+# so the image must exist before config.yaml reaches main: run this for the tag, then merge.
+#
+# Push a tag like v0.9.34 (config.yaml must say 0.9.34) or start it by hand under Actions.
+# A pull request that touches the add-on only builds the images (no push), so a broken Dockerfile is seen early.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "homeassistant-addon/**"
+      - ".github/workflows/home-assistant-addon.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-assistant-addon-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  addon:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on the machine type it runs on: no cross compiler. Ubuntu 22.04 keeps glibc old enough for
+          # the Debian base image of Home Assistant (bookworm).
+          - { arch: amd64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The version of the add-on
+        id: v
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"$/\1/p' homeassistant-addon/maarse/config.yaml)
+          [ -n "$version" ] || { echo "no version in config.yaml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "The tag is ${GITHUB_REF_NAME} but config.yaml says $version: make them the same"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: addon-${{ matrix.arch }}
+
+      - name: Build the host
+        run: |
+          cargo build --release --locked -p maarse-host --bin maarse-host
+          cp target/release/maarse-host homeassistant-addon/maarse/maarse-host
+          file homeassistant-addon/maarse/maarse-host
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the registry
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        uses: docker/build-push-action@v6
+        with:
+          context: homeassistant-addon/maarse
+          push: ${{ github.event_name != 'pull_request' }}
+          build-args: |
+            BUILD_FROM=ghcr.io/home-assistant/${{ matrix.arch }}-base-debian:bookworm
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/maarse-addon-${{ matrix.arch }}:${{ steps.v.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/maarse-addon-${{ matrix.arch }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            io.hass.type=addon
+            io.hass.arch=${{ matrix.arch }}
+            io.hass.version=${{ steps.v.outputs.version }}

@@ -1,0 +1,5 @@
+# Home Assistant add-on repository: add https://github.com/trixxor/maarse under
+# Settings > Add-ons > Add-on store > Repositories. The add-on is in homeassistant-addon/maarse.
+name: Må:rse
+url: https://github.com/trixxor/maarse
+maintainer: Må:rse

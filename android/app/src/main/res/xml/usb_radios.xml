@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB radios Må:rse can use. With a match here Android offers "always open Må:rse for this device", which keeps the USB permission. -->
+<resources>
+    <usb-device vendor-id="4617" />   <!-- 0x1209: the Må:rse radio's own id -->
+    <usb-device vendor-id="12346" />  <!-- 0x303A: Espressif (Heltec, ESP32-S3) -->
+    <usb-device vendor-id="9114" />   <!-- 0x239A: Adafruit (nRF52840 boards) -->
+    <usb-device vendor-id="10374" />  <!-- 0x2886: Seeed (XIAO, WisMesh) -->
+</resources>

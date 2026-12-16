@@ -1,0 +1,33 @@
+target/
+maarse-data/
+dist/
+__pycache__/
+maarse-lab-data/
+
+# Server data started from scripts/ (identity, admin password, sessions)
+scripts/maarse-server-data/
+maarse-server-data/
+maarse-data/
+scripts/test-data/
+stuff/
+
+# Local crypto audit working copy (several GB)
+check-crypto/
+
+# Kotlin compiler logs
+android/.kotlin/
+
+# Home Assistant add-on: the host binary CI puts next to the Dockerfile
+homeassistant-addon/maarse/maarse-host
+
+# Kept on the developer's machine, not published.
+/docs/maybe/
+/docs/mockups/
+/docs/superpowers/
+/NOTES*.md
+/compare.md
+/skills-lock.json
+/hardware/antenna-box/out/*.png
+/hardware/antenna-box/out/preview_*.stl
+/docs/security-audit-2026-11-20.txt
+/docs/maarse-comparison.html

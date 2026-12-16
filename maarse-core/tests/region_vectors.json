@@ -1,0 +1,37 @@
+{
+ "comment": "Region IDs from maarse_core::region::region_id: FNV-1a 32 over 'maarse-region:' + lowercase trimmed name, high 16 bits XOR low 16 bits (0 becomes 1). Shared with the Kotlin and JS tests.",
+ "vectors": [
+  {
+   "name": "dk",
+   "id": 38765
+  },
+  {
+   "name": "nordjylland",
+   "id": 37270
+  },
+  {
+   "name": "midtjylland",
+   "id": 36860
+  },
+  {
+   "name": "syddanmark",
+   "id": 50051
+  },
+  {
+   "name": "sjaelland",
+   "id": 60470
+  },
+  {
+   "name": "hovedstaden",
+   "id": 49842
+  },
+  {
+   "name": "Nordjylland ",
+   "id": 37270
+  },
+  {
+   "name": "dk-test-1",
+   "id": 52985
+  }
+ ]
+}

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Må:rse Denmark Simulator</title>
+<meta name="description" content="Build and break a national Må:rse LoRa mesh across Denmark, running the real router code compiled to WebAssembly.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="vendor/leaflet-lite.css?v=12">
+<link rel="stylesheet" href="style.css?v=63">
+<link rel="stylesheet" href="phone.css?v=60">
+<link rel="stylesheet" href="shell.css?v=14">
+<link rel="stylesheet" href="sat-aprs.css?v=1">
+</head>
+<body>
+<header id="top">
+  <div class="top-l">
+    <div class="brand"><b>Må:rse</b><span>Denmark</span></div>
+    <select id="preset" title="Scenario" aria-label="Scenario"></select>
+    <button id="btn-file" class="ghost" aria-haspopup="true" aria-expanded="false" title="Save, snapshots, share, scenario file, performance">File</button>
+  </div>
+  <nav id="modes" aria-label="Mode">
+    <button data-mode="build" title="Network, terrain and radio">Build</button>
+    <button data-mode="run" class="on" title="Messages, alerts, events and phones">Run</button>
+    <button data-mode="results" title="Numbers, comparisons and the packet log">Results</button>
+  </nav>
+  <div class="ctrl">
+    <button id="btn-cmd" class="cmd-trigger" title="Find any action or setting (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search actions</span><kbd>Ctrl K</kbd></button>
+    <button id="btn-reset" class="icon" title="Restart the run from t = 0" aria-label="Restart the run"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>
+    <button id="btn-theme" class="icon" title="Light or dark" aria-label="Light or dark"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span id="theme-name" class="sr">Dark</span></button>
+    <button id="btn-help" class="icon" aria-haspopup="true" aria-expanded="false" title="About and keys" aria-label="About and keys"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></button>
+  </div>
+</header>
+
+<div id="file-pop" class="pop hidden" role="dialog" aria-label="File">
+      <details class="card">
+        <summary><span class="ci">⎙</span><span><b>Save, snapshots and links</b><small>in this browser; branch from a snapshot; share</small></span></summary>
+        <div class="card-body">
+      <p class="hint">Saved in this browser only. A snapshot keeps the time too: open it to continue from there, or start a branch from it and try something else.</p>
+      <div class="row"><input id="st-name" placeholder="name (optional)" size="16" aria-label="Name for the saved run"><button id="st-save">Save run</button><button id="st-snap">Snapshot now</button><button id="st-share">Copy link</button></div>
+      <input id="st-link" class="hidden" readonly style="width:100%" aria-label="Share link">
+      <p class="hint" id="st-note"></p>
+      <div id="st-list"></div>
+        </div>
+      </details>
+      <details class="card">
+        <summary><span class="ci">⏱</span><span><b>Performance</b><small>limits and the live benchmark</small></span></summary>
+        <div class="card-body">
+      <p class="hint">Limits for this browser. The live benchmark grows the network step by step on the map and shows how many nodes this computer can simulate in real time, at 10× and at 100×.</p>
+      <label>Max events per frame <input type="number" id="pf-events" min="1000" step="1000" style="width:90px"></label>
+      <label>Max speed <input type="number" id="pf-speed" min="1" style="width:70px">× · warn above <input type="number" id="pf-nodes" min="10" style="width:70px"> nodes</label>
+      <button id="pf-bench">Run live benchmark</button>
+      <p class="hint" id="pf-out"></p>
+        </div>
+      </details>
+      <details class="card">
+        <summary><span class="ci">⇩</span><span><b>Scenario file</b><small>export or import JSON</small></span></summary>
+        <div class="card-body">
+      <button id="btn-export">Export JSON</button>
+      <label class="file">Import JSON <input type="file" id="file-import" accept=".json,application/json"></label>
+        </div>
+      </details>
+</div>
+<div id="help-pop" class="pop hidden" role="dialog" aria-label="About and keys">
+  <p><b>About</b> Simplified radio model (log-distance path loss, antenna height, radio horizon, forest loss per km, hills when switched on). Not a coverage prediction; a simulator is not a field measurement. The routing is the real <code>maarse-core</code> Router. <a href="README.md">How it works</a></p>
+  <p><b>Modes</b> Build: the network, terrain and radio. Run: send messages and alerts, break things, phones. Results: numbers, comparisons and the packet log.</p>
+  <p><b>Map</b> Tools on the left edge of the map. What the map shows: Layers (the last tool). What you click opens on the right. <b>Ctrl K</b> finds any action or setting.</p>
+  <table class="keys">
+    <tr><td><kbd>Space</kbd></td><td>play / pause</td><td><kbd>/</kbd></td><td>find a place</td></tr>
+    <tr><td><kbd>M</kbd></td><td>ruler</td><td><kbd>R</kbd></td><td>radio path</td></tr>
+    <tr><td><kbd>C</kbd></td><td>coverage</td><td><kbd>H</kbd></td><td>height map</td></tr>
+    <tr><td><kbd>G</kbd></td><td>real network</td><td><kbd>P</kbd></td><td>add a phone</td></tr>
+    <tr><td><kbd>F</kbd></td><td>forest area</td><td><kbd>W</kbd></td><td>walkers</td></tr>
+    <tr><td><kbd>A</kbd></td><td>alert area</td><td><kbd>L</kbd></td><td>layers</td></tr>
+    <tr><td><kbd>Ctrl K</kbd></td><td>find anything</td><td><kbd>Esc</kbd></td><td>stop a tool, close</td></tr>
+  </table>
+</div>
+<div id="main">
+  <aside id="side">
+    <section id="layers" aria-label="Layers">
+      <button class="ly-head" id="ly-fold" aria-expanded="true"><b>Layers</b><span class="hint">what the map shows</span><span class="ly-arrow">▾</span></button>
+      <label><input type="checkbox" id="ly-nodes" checked> Nodes</label>
+      <label><input type="checkbox" id="opt-islands" checked> Island colours</label>
+      <label><input type="checkbox" id="opt-backbone" checked> Backbone</label>
+      <label><input type="checkbox" id="opt-links"> Links of selected</label>
+      <label><input type="checkbox" id="ly-heights"> Height map</label>
+      <label><input type="checkbox" id="ly-coverage" checked> Coverage</label>
+      <label><input type="checkbox" id="ly-paths" checked> Radio paths</label>
+      <label><input type="checkbox" id="ly-clutter" checked> Areas</label>
+      <label><input type="checkbox" id="ly-feed"> Traffic</label>
+      <label><input type="checkbox" id="ly-legend" checked> Legend</label>
+      <p class="hint" id="sc-info"></p>
+    </section>
+
+
+    <section id="tab-journey" class="tab" data-title="Send and follow">
+      <h3>Send one message and watch it</h3>
+      <p class="hint">Type a town (the nearest handheld there sends or receives), or pick a node on the map.</p>
+      <label>From <input id="jr-from" list="town-list" placeholder="e.g. Skagen" size="14"><button id="jr-pick-from" title="Click a node on the map">Pick</button></label>
+      <label>To <input id="jr-to" list="town-list" placeholder="e.g. Roenne" size="14"><button id="jr-pick-to" title="Click a node on the map">Pick</button></label>
+      <datalist id="town-list"></datalist>
+      <label><input type="checkbox" id="jr-quiet"> Quiet network (stop other traffic while it travels)</label>
+      <button id="btn-journey" class="primary">Send and follow</button>
+      <div id="send-what"></div>
+      <h3>Any message</h3>
+      <p class="hint">Messages from the traffic generator. Click one to follow it.</p>
+      <div id="msg-list" class="scroll"></div>
+      <div id="reach"></div>
+    </section>
+
+    <section id="tab-build" class="tab" data-title="Network">
+      <details class="card" open>
+        <summary><span class="ci">▦</span><span><b>Generate a network</b><small>users per region and how they connect</small></span></summary>
+        <div class="card-body">
+      <p class="hint">Users per region and how they connect (per cent): LoRa only, LoRa + internet, app only (no radio). Cars and relay boxes come out of the same count.</p>
+      <div class="scroll" style="max-height:none"><table id="g-regions"><tr><th>Region</th><th>Users</th><th>LoRa</th><th>Both</th><th>App</th><th>Cars</th><th>Relays</th></tr></table></div>
+      <p class="hint" id="g-total"></p>
+      <label>Repeater spacing (km) <input type="range" id="g-rep" min="8" max="40" step="1" value="18"><span></span></label>
+      <label>Hosts with internet (%) <input type="range" id="g-net" min="0" max="100" step="5" value="70"><span></span></label>
+      <label>Seed <input type="number" id="g-seed" value="1" min="1"></label>
+      <button id="btn-generate" class="primary">Generate</button>
+      <button id="btn-clear">Clear map</button>
+        </div>
+      </details>
+      <details class="card" open>
+        <summary><span class="ci">＋</span><span><b>Devices and people</b><small>place nodes, links, cars and walking people</small></span></summary>
+        <div class="card-body">
+      <div class="tools" id="tools">
+        <button data-tool="select" class="on">Select / move</button>
+        <button data-tool="delete">Delete</button>
+        <button data-tool="handheld">+ Handheld</button>
+        <button data-tool="relay">+ Relay</button>
+        <button data-tool="repeater">+ Repeater</button>
+        <button data-tool="anchor">+ Anchor (mast)</button>
+        <button data-tool="host">+ Host (gateway)</button>
+        <button data-tool="wifi">+ ESP32 Wi-Fi</button>
+        <button data-tool="server">+ Server (VPS, no radio)</button>
+        <button data-tool="app">+ Phone, app only</button>
+        <button data-tool="mobile">+ Car (draw route)</button>
+        <button data-tool="person">+ Person (draw route)</button>
+        <button data-tool="link-tcp">Link: TCP</button>
+        <button data-tool="link-wifi">Link: Wi-Fi P2P</button>
+        <button data-tool="sat-terminal">+ Satellite terminal</button>
+        <button data-tool="link-sat">Link: Satellite</button>
+      </div>
+      <div id="person-opts" class="hidden">
+        <label>Carries <select id="ps-kind"><option value="handheld">Handheld radio + phone</option><option value="app">Phone, app only</option><option value="relay">Relay box</option></select></label>
+        <label>Speed <select id="ps-speed"><option value="5">Walk 5 km/h</option><option value="15">Bike 15 km/h</option><option value="50">Car 50 km/h</option></select> starts at <input id="ps-start" type="number" min="0" value="0" style="width:60px"> min</label>
+        <label>At the end <select id="ps-end"><option value="stay">stay</option><option value="back">walk back</option><option value="repeat">start over</option></select> pause at each waypoint <input id="ps-pause" type="number" min="0" value="0" style="width:55px"> min</label>
+      </div>
+      <p class="hint" id="tool-hint">Click a node to inspect it; drag to move.</p>
+        </div>
+      </details>
+      <details class="card" id="card-satapr">
+        <summary><span class="ci">☄</span><span><b>Satellite and APRS</b><small>satellite links with passes, APRS gateway and stations</small></span></summary>
+        <div class="card-body" id="sa-body"></div>
+      </details>
+      <details class="card">
+        <summary><span class="ci">⚙</span><span><b>Protocol features and radio</b><small>router options, SF, duty cycle, relays, announces</small></span></summary>
+        <div class="card-body">
+      <div id="features"></div>
+      <label>Default SF <select id="sc-sf"><option>7</option><option>8</option><option selected>9</option><option>10</option><option>11</option><option>12</option></select></label>
+      <label>Duty cycle (‰) <input type="number" id="sc-duty" value="100" min="1" max="1000"></label>
+      <label>Relays forward <input type="number" id="sc-rh" value="4" min="1" max="12" style="width:55px"> hops</label>
+      <label>Announce every <input type="number" id="sc-ann" value="0" min="0" step="0.25" style="width:70px"> h <span class="hint">(0 = off; random moment per node, ±10 %)</span></label>
+        </div>
+      </details>
+      <details class="card">
+        <summary><span class="ci">⇄</span><span><b>Traffic</b><small>message rates and a normal day</small></span></summary>
+        <div class="card-body">
+      <label>Direct msgs / min <input type="number" id="tr-direct" value="6" min="0" step="1"></label>
+      <label>Channel msgs / min <input type="number" id="tr-channel" value="1" min="0" step="0.5"></label>
+      <label>Local share <input type="number" id="tr-local" value="0.8" min="0" max="1" step="0.1"></label>
+      <label>Normal day: run starts at <input type="number" id="tr-day" min="-1" max="23.75" step="0.25" style="width:60px"> o'clock <span class="hint">(-1 = flat rates; otherwise the rates follow a day curve: quiet at night, peaks morning and evening)</span></label>
+        </div>
+      </details>
+      <details class="card">
+        <summary><span class="ci">⚙</span><span><b>Rules and radio</b><small>profiles: “Standard (as built)” or your own</small></span></summary>
+        <div class="card-body" id="pr-body"></div>
+      </details>
+    </section>
+
+    <section id="tab-disaster" class="tab" data-title="Break things">
+      <p class="hint">Applies now (and goes on the timeline, so Reset replays it), or at the time below. With a duration, the damage is undone afterwards.</p>
+      <div class="row">
+        <label>At t = <input type="number" id="ev-at" placeholder="now" min="0" style="width:70px"> s</label>
+        <label>for <input type="number" id="ev-dur" placeholder="ever" min="0" style="width:60px"> min</label>
+      </div>
+      <h3>Single nodes and links</h3>
+      <div class="tools">
+        <button data-dtool="kill">Kill / revive a node (click)</button>
+        <button data-dtool="net">Cut internet of a host (click)</button>
+      </div>
+      <p class="hint">Turn off one backbone link: click the link on the map (Build tab, "Select").</p>
+      <h3>Areas (draw a polygon, double-click to finish)</h3>
+      <label>Destroy <select id="ev-kind"><option value="any">every node</option><option value="repeater">repeaters</option><option value="anchor">masts</option><option value="host">hosts</option><option value="handheld">handhelds</option></select> <button data-ev="kill_area">in an area</button></label>
+      <label>Radio loss <input type="number" id="ev-db" value="15" min="1" max="60" style="width:55px"> dB <button data-ev="degrade">in an area</button></label>
+      <p class="hint">Radio loss: storm, heavy rain or jamming; every link with an end inside loses that much.</p>
+      <div class="row"><button data-ev="power_cut">Power cut in an area</button><button data-ev="power_cut_all">Power cut everywhere</button><button data-ev="power_restore">Power back</button></div>
+      <h3>Radio settings for every node</h3>
+      <p class="hint">Switch all LoRa to other settings now, to test range and speed. Goes on the timeline.</p>
+      <label>SF <select id="rd-sf"><option value="0">keep</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select>
+        Frequency <input id="rd-f" type="number" step="0.025" placeholder="868" style="width:80px"> MHz</label>
+      <label>Bandwidth <select id="rd-bw"><option value="0">keep</option><option value="62500">62.5 kHz</option><option value="125000">125 kHz</option><option value="250000">250 kHz</option><option value="500000">500 kHz</option></select>
+        Power <input id="rd-p" type="number" placeholder="keep" style="width:60px"> dBm <button id="rd-go">Switch now</button></label>
+      <h3>Attacks on alerts</h3>
+      <p class="hint">Alerts v2 are checked with the real code (maarse-crypto alert): a forged alert has a bad signature and is dropped by every node; a replay is the same signed bytes sent again later: shown nowhere twice, and dropped everywhere once it has expired. Counts are in the Alerts list (Send).</p>
+      <div class="row"><button data-ev="alert_forged">Forged alert in an area (circle)</button></div>
+      <label>Replay alert <select id="ev-replay"></select> <button id="ev-replay-go">from a random handheld</button></label>
+      <h3>Lost device, restored from the recovery phrase</h3>
+      <p class="hint">The device is gone; after the time below a new one is restored from its 24 words (real maarse-crypto recovery): same address, but contacts, routes and history start empty. Its mail comes from the post offices. Phones have the same button (↺) in their window.</p>
+      <label>Restore after <input type="number" id="ev-restore" value="10" min="1" style="width:60px"> min <button id="ev-lose">Lose a random handheld</button></label>
+      <h3>Flood a host over the internet</h3>
+      <p class="hint">A host or app user sends junk to every internet link it has for 60 s. The receiving hosts run the real guard (maarse-hostrules): over 100 packets/s the extra is dropped; a link that keeps going is banned for 10 min. Results › Attacks and the guard. Switch the guard off in Build › Features to compare.</p>
+      <label>Attacker <select id="ev-flood" style="max-width:160px"></select> <input type="number" id="ev-flood-n" value="1000" min="1" style="width:70px">/s <button id="ev-flood-go">Flood</button></label>
+      <div class="row"><button id="ev-block">Put the attacker on every host's block list</button><button id="ev-unblock">Remove it again</button></div>
+      <h3>Internet</h3>
+      <div class="row"><button data-ev="internet_down">Internet down everywhere</button><button data-ev="internet_up">Internet back</button></div>
+      <div class="row"><button data-ev="seed_dns_down">Seed DNS name stops answering</button><button data-ev="seed_dns_up">Seed DNS back</button></div>
+      <p class="hint">Servers that lose links find new ones through the seed DNS name (the seed hosts in Copenhagen and Aarhus), the hosts they knew, and the DHT. Hosts behind NAT cannot be connected to.</p>
+      <label>Region <select id="ev-region"><option>nordjylland</option><option>midtjylland</option><option>syddanmark</option><option>sjaelland</option><option>hovedstaden</option></select> <button data-ev="internet_down_region">Internet down</button></label>
+      <h3>Random failures</h3>
+      <label>N <input type="number" id="ev-n" value="10" min="1" style="width:60px"> <button data-ev="kill_random">Kill N random repeaters</button> <button data-ev="revive">Revive all</button> <button data-ev="degrade_clear">Clear radio loss</button></label>
+      <h3>Reboots</h3>
+      <p class="hint">Off and on again: routes, neighbours and kept messages are lost; contacts too, unless "contacts survive a reboot" is on (Build, Features). Uses the node kind chosen under Areas.</p>
+      <div class="row"><button data-ev="reboot_random">Reboot N random nodes</button><button data-ev="reboot_area">Reboot nodes in an area</button></div>
+      <h3>Timeline</h3>
+      <div id="timeline"></div>
+    </section>
+
+    <section id="tab-terrain" class="tab" data-title="Terrain and people">
+      <h3>Forest and clutter</h3>
+      <p class="hint">A link loses this many dB for every km of its straight line inside the area.</p>
+      <label>Loss <input type="number" id="cl-db" value="10" min="1" max="60" style="width:55px"> dB/km <button id="btn-clutter">Draw an area</button></label>
+      <div id="clutter-list"></div>
+      <h3>Walkers</h3>
+      <p class="hint">Click a point: a group appears there and wanders around it.</p>
+      <label>People <input type="number" id="wk-n" value="10" min="1" max="200" style="width:60px"> as <select id="wk-role"><option value="relay">relays</option><option value="handheld">handhelds</option></select></label>
+      <label>Radius <input type="number" id="wk-r" value="2" min="0.2" step="0.2" style="width:60px"> km, speed <input type="number" id="wk-v" value="5" min="0" step="1" style="width:50px"> km/h</label>
+      <button id="btn-walkers">Place a group (click map)</button>
+      <h3>Forest scenario</h3>
+      <label>Walkers <input type="number" id="fo-walkers" min="1" max="100" style="width:55px"> as <select id="fo-role"><option value="relay">relays</option><option value="handheld">handhelds</option></select></label>
+      <label>Forest radius <input type="number" id="fo-r" min="1" max="15" step="0.5" style="width:55px"> km, loss <input type="number" id="fo-db" min="0" max="40" style="width:50px"> dB/km</label>
+      <label>Repeater <input type="number" id="fo-rep" min="2" max="40" style="width:50px"> km from the centre</label>
+      <label><input type="checkbox" id="fo-hill"> Relay on a hill, antenna <input type="number" id="fo-hillh" min="2" max="100" style="width:50px"> m</label>
+      <label>Walking speed <input type="number" id="fo-v" min="0" max="20" style="width:50px"> km/h</label>
+      <button id="btn-forest" class="primary">Build the forest scenario</button>
+    </section>
+
+    <section id="tab-alerts" class="tab" data-title="Alerts">
+      <p class="hint">A signed bulletin (real <code>maarse_crypto::bulletin</code>) on <code>#bulletin</code>, sent with the bulletin priority (<code>qos::priority_with</code>). The area travels inside the signed text; see AREA-ALERTS.md.</p>
+      <label>Sender <select id="al-from"></select></label>
+      <label>Type <select id="al-kind"><option value="evacuation">Evacuation</option><option value="fire">Fire</option><option value="flood">Flood</option><option value="water">Water</option><option value="shelter">Shelter</option><option value="chemical">Chemical</option><option value="power">Power</option><option value="weather">Weather</option><option value="missing">Missing person</option><option value="info">Info</option></select></label>
+      <label>Text <input id="al-text" value="Evacuate now" maxlength="60"></label>
+      <label>Valid for <input type="number" id="al-exp" value="60" min="1" max="1440" style="width:60px"> min <span class="hint">(alerts v2: signed with the issuer key, shown once per node, dropped after this time)</span></label>
+      <button id="btn-al-circle">Draw circle and send</button>
+      <button id="btn-al-poly">Draw polygon and send</button>
+      <div id="alert-list"></div>
+    </section>
+
+    <section id="tab-stats" class="tab" data-title="Statistics">
+      <div id="stats"></div>
+      <div id="sa-stats"></div>
+      <h3>Compare runs</h3>
+      <label>Turn off / on <select id="cmp-feature">
+        <option value="carry">carry</option><option value="local_repair" selected>local repair</option><option value="backbone">backbone</option><option value="dht_backbone">DHT backbone</option><option value="home_routing">home routing</option><option value="regions">regions</option><option value="sf_slot">SF slot</option><option value="scale_timeouts">scaled timeouts</option><option value="load_control">load control</option><option value="area_scope">area scope (alerts)</option>
+      </select></label>
+      <label>Duration (s) <input type="number" id="cmp-dur" value="900" min="60" step="60"></label>
+      <button id="btn-compare" class="primary">Run both</button>
+      <div id="compare"></div>
+    </section>
+
+    <section id="tab-log" class="tab" data-title="Packet log">
+      <div class="row">
+        <input id="lg-node" placeholder="node" size="5">
+        <select id="lg-type"><option value="">any packet</option></select>
+        <input id="lg-msg" placeholder="msg" size="5">
+        <select id="lg-ev"><option value="">any event</option></select>
+      </div>
+      <div class="row"><button id="btn-log">Refresh</button><button id="btn-log-json">Export JSON</button><button id="btn-log-csv">Export CSV</button></div>
+      <div id="log" class="scroll mono"></div>
+    </section>
+
+    <section id="inspector" class="hidden"></section>
+    <!-- Phones (phone.js): the real web client on a simulated node -->
+    <section id="tab-phones" class="tab" data-title="Phones">
+      <div id="ph-side">
+        <h3>Phones</h3>
+        <p class="hint">Add up to 10 phones. Each runs the Android app (or the web client) on a node in this world: a new spot on the map or in a town, or an existing node, with internet and/or a LoRa radio. What you send travels through the simulated radio, hosts and internet. Press play: nothing moves while the clock is stopped. Drag a phone, dock it (⇥), minimise it (–) or close it (×); phones stay open in every mode, so you can break the network and watch them.</p>
+        <button id="ph-toggle" class="primary">+ Add phone</button>
+        <h3>Simulated</h3>
+        <ul class="ph-list"><li>Direct messages, acks, post office deposits</li><li>Channels (public and #hashtag)</li><li>Announce, contacts heard, routes learned</li><li>Status and neighbours</li></ul>
+        <h3>Not simulated yet</h3>
+        <ul class="ph-list"><li>Files, pictures and voice messages</li><li>Calls, Pages, IP tunnel</li><li>Trace route, remote admin, node settings</li><li>maarse-host pages (settings, account, history, MeshCore)</li></ul>
+        <p class="hint">These answer with a clear error in the phone instead of doing nothing.</p>
+      </div>
+    </section>
+  </aside>
+
+  <div id="mapwrap">
+    <div id="map"></div>
+    <div id="hud" class="ov"></div>
+    <div id="legend" class="ov"><button id="lg-toggle" title="Legend">Legend ▸</button><div id="legend-body" class="closed"></div></div>
+    <div id="card" class="ov hidden"></div>
+    <aside id="follow" class="ov hidden" aria-label="Followed message"><div id="follow-head"></div><div id="journey"></div></aside>
+    <div id="ctx" class="ov hidden" role="menu"></div>
+    <section id="bench" class="ov hidden" aria-label="Benchmark"></section>
+    <aside id="watch" class="ov hidden" aria-label="Watch list"></aside>
+    <div id="maphint" class="ov">Click a node or link to inspect · right-click for actions · drag to move</div>
+    <section id="feed" class="ov hidden" aria-label="Packet traffic">
+      <div class="feed-head">
+        <button id="fd-title" aria-expanded="true" aria-controls="feed-rows">Packets ▾</button>
+        <select id="fd-type" aria-label="Packet type"><option value="">All types</option></select>
+        <label title="Hide flood and broadcast rows"><input type="checkbox" id="fd-routed"> Routed</label>
+        <label title="Only packets of the message you follow"><input type="checkbox" id="fd-msg"> This message</label>
+        <button id="fd-pause" title="Freeze the live packet list" aria-label="Freeze the live packet list" aria-pressed="false">❚❚</button>
+      </div>
+      <div id="feed-rows"></div>
+    </section>
+    <div id="tl" class="ov">
+      <button id="btn-play" class="primary" title="Play / pause (space)">▶</button>
+      <button id="btn-step" title="Advance 1 simulated second">+1 s</button>
+      <span class="speeds" id="speeds"><button data-s="1">1×</button><button data-s="10" class="on">10×</button><button data-s="60">60×</button><button data-s="200">200×</button><button data-s="1000">1000×</button></span>
+      <canvas id="tl-canvas" height="34"></canvas>
+      <span id="clock">0:00</span>
+      <span id="behind" class="warn hidden" title="The browser cannot keep up with this speed">CPU-bound</span>
+      <div id="traffic-history" class="hidden">
+        <button id="traffic-live" title="Return to live traffic" aria-pressed="true">Live</button>
+        <span id="traffic-start" title="Earliest retained time"></span>
+        <input type="range" id="traffic-time" min="0" max="0" step="1" value="0" aria-label="Traffic history time" aria-describedby="traffic-time-label" disabled>
+        <output id="traffic-time-label" for="traffic-time">0:00.0</output>
+        <select id="traffic-events" aria-label="Jump to a scenario event"><option value="">Scenario events</option></select>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="dk-land.js"></script>
+<script src="dk-towns.js"></script>
+<script src="demo-sites.js?v=58"></script>
+<script src="scenarios.js?v=59"></script>
+<script src="maarse-sim.js?v=58"></script>
+<script src="app.js?v=65"></script>
+<script src="store.js?v=58"></script>
+<script src="phone.js?v=63"></script>
+<script src="profiles.js?v=58"></script>
+<script src="send.js?v=58"></script>
+<script src="dhm.js?v=1"></script>
+<script src="terrain.js?v=8"></script>
+<script src="coverage.js?v=5"></script>
+<script src="realworld.js?v=7"></script>
+<script src="wardriving.js?v=2"></script>
+<script src="overview.js?v=21"></script>
+<script src="maptools.js?v=10"></script>
+<script src="shell.js?v=12"></script>
+<script src="sat-aprs.js?v=1"></script>
+</body>
+</html>

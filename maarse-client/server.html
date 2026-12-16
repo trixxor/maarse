@@ -1,0 +1,1564 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Server telemetry</title>
+<script src="/i18n.js"></script>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  /* Må:rse design language (redesign C): green palette, MeshCore only as a small violet marker,
+     amber = waiting, red = act. The legacy names (--ink, --accent, --panel, --raised, --bad, --ok)
+     are kept as aliases so the chart code that reads them keeps working. */
+  :root {
+    --bg: #F7F8F6; --surface: #FFFFFF; --surface2: #EEF1EE; --fg: #1A1D1B; --muted: #5B635E; --line: #E3E7E4; --line2: #C9CFCB;
+    --primary: #2F7D5B; --on-primary: #FFFFFF; --pc: #D8EEDF; --on-pc: #0E3A26; --sc: #E6F1EB;
+    --amber: #B7791F; --amber-bg: #FDF1E6; --amber-fg: #5A2D05; --red: #C0392B; --mc: #5B4FC4;
+    --rx: #2563a8; --tx: #b8730a; --router: #6b4fa8; --dht: #1f8a70; --mail: #b4472a; --log: #6d7a74; --modem: #8a5a00; --admin: #a8326b;
+    --ink: var(--fg); --accent: var(--primary); --panel: var(--surface2); --raised: var(--surface); --bad: var(--red); --ok: var(--primary);
+    --shadow: 0 6px 20px rgba(0,0,0,.14); color-scheme: light;
+    font: 14px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111412; --surface: #1A1E1C; --surface2: #222825; --fg: #E2E6E3; --muted: #B4BCB7; --line: #2C332F; --line2: #3A423D;
+      --primary: #7FD1A5; --on-primary: #00391F; --pc: #1F4D36; --on-pc: #BFEFD2; --sc: #243B30;
+      --amber: #E9B25A; --amber-bg: #4A3214; --amber-fg: #FFDDB8; --red: #FFB4A9; --mc: #B3A8FF;
+      --rx: #6aa8ef; --tx: #f0b252; --router: #b39af0; --dht: #5cc0a0; --mail: #ec8e70; --log: #8fa199; --modem: #e0b050; --admin: #f07ab0;
+      --shadow: 0 6px 20px rgba(0,0,0,.45); color-scheme: dark; --tile-filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111412; --surface: #1A1E1C; --surface2: #222825; --fg: #E2E6E3; --muted: #B4BCB7; --line: #2C332F; --line2: #3A423D;
+    --primary: #7FD1A5; --on-primary: #00391F; --pc: #1F4D36; --on-pc: #BFEFD2; --sc: #243B30;
+    --amber: #E9B25A; --amber-bg: #4A3214; --amber-fg: #FFDDB8; --red: #FFB4A9; --mc: #B3A8FF;
+    --rx: #6aa8ef; --tx: #f0b252; --router: #b39af0; --dht: #5cc0a0; --mail: #ec8e70; --log: #8fa199; --modem: #e0b050; --admin: #f07ab0;
+    --shadow: 0 6px 20px rgba(0,0,0,.45); color-scheme: dark; --tile-filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+  /* top bar */
+  header { position: sticky; top: 0; z-index: 1000; height: 48px; background: var(--surface); border-bottom: 1px solid var(--line); padding: 0 14px; display: flex; gap: 14px; align-items: center; }
+  header h1 { font: 700 18px/1 "Space Grotesk", Inter, system-ui, sans-serif; margin: 0; white-space: nowrap; }
+  header .who { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header .spacer { flex: 1; }
+  header .row { margin: 0; flex-wrap: nowrap; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface2); font-size: 13px; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); display: inline-block; flex: none; }
+  .dot.on { background: var(--primary); }
+  /* shell: left rail + content */
+  .shell { display: flex; align-items: flex-start; }
+  nav { width: 196px; flex: none; position: sticky; top: 48px; height: calc(100vh - 48px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 10px 8px; background: var(--surface); border-right: 1px solid var(--line); }
+  nav button { font: inherit; font-size: 14px; text-align: left; min-height: 36px; padding: 0 12px; border-radius: 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  nav button:hover { background: var(--surface2); color: var(--fg); }
+  nav button.on { background: var(--pc); color: var(--on-pc); font-weight: 600; }
+  main { flex: 1; min-width: 0; padding: 14px 18px 40px; max-width: 1760px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; min-width: 0; }
+  .tile b { display: block; font-size: 22px; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .tile span { color: var(--muted); font-size: 12.5px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 14px; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; min-width: 0; }
+  section h2 { font: 600 15px/1.4 "Space Grotesk", Inter, system-ui, sans-serif; margin: 0 0 4px; }
+  section h2 small, section h3 small { font: 400 12.5px/1.4 Inter, system-ui, sans-serif; color: var(--muted); margin-left: 6px; }
+  section h3 { font-size: 14px; margin: 12px 0 4px; }
+  p.help { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+  canvas { width: 100%; height: 180px; display: block; }
+  canvas.tall { height: 260px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  button, input, select, textarea { font: inherit; }
+  input[type=file]::file-selector-button { min-height: 32px; padding: 0 12px; margin-right: 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surface); color: var(--fg); cursor: pointer; font: inherit; font-size: 13.5px; }
+  input[type=file]::file-selector-button:hover { background: var(--surface2); }
+  .leaflet-container { background: var(--surface2); }
+  .leaflet-tile-pane { filter: var(--tile-filter, none); }
+  button.b, .chip, #pg-new, #pg-dir, #pg-up, #pages-save { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surface); color: var(--fg); cursor: pointer; font-size: 13.5px; white-space: nowrap; }
+  #pg-new, #pg-dir, #pg-up, #pages-save, .chip { display: inline-flex; align-items: center; }
+  button.b:hover, .chip:hover, #pg-new:hover, #pg-dir:hover, #pg-up:hover { background: var(--surface2); }
+  button.b.on, #pages-save { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+  button.b.on:hover, #pages-save:hover { filter: brightness(1.08); background: var(--primary); }
+  .chip.on { background: var(--pc); color: var(--on-pc); border-color: transparent; }
+  .chip.on::before { content: "\2713"; margin-right: 6px; font-weight: 700; }
+  button.b:disabled, #pages-save:disabled { opacity: .5; cursor: default; }
+  button.b[data-block], button.b[data-unblock], button.b[data-revoke], button.b.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 55%, var(--line2)); }
+  header .b.on { background: var(--pc); color: var(--on-pc); border-color: transparent; }
+  input[type=search], input[type=text], input[type=number], input[type=password], input:not([type]), select, textarea { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surface); color: var(--fg); min-width: 0; }
+  input[type=search] { flex: 1; }
+  input[type=checkbox], input[type=radio], input[type=range] { accent-color: var(--primary); }
+  input[type=checkbox], input[type=radio] { width: 16px; height: 16px; accent-color: var(--primary); }
+  input[readonly], textarea[readonly] { background: var(--surface2); }
+  label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
+  .tablewrap { overflow: auto; max-height: 560px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+  td.wrap { white-space: normal; }
+  th { position: sticky; top: 0; background: var(--surface); color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; user-select: none; }
+  th:hover { color: var(--fg); }
+  tbody tr:hover td { background: var(--surface2); }
+  td .b { opacity: .75; }
+  tr:hover td .b, td .b:focus-visible { opacity: 1; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; color: var(--surface); }
+  tr.ev { cursor: pointer; }
+  tr.detail td { background: var(--surface2); white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .explain { color: var(--muted); white-space: normal; min-width: 260px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .empty { color: var(--muted); padding: 12px 10px; }
+  #map { height: 460px; border-radius: 12px; border: 1px solid var(--line); }
+  pre.log { max-height: 560px; overflow: auto; font: 12.5px/1.5 ui-monospace, Consolas, monospace; background: var(--surface2); padding: 10px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .form { display: grid; grid-template-columns: minmax(180px, 300px) minmax(0, 1fr); gap: 10px 16px; align-items: start; max-width: 860px; }
+  .form label { padding-top: 6px; font-weight: 600; font-size: 14px; }
+  .form small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+  .form input[type=text], .form input[type=number], .form input[type=password], .form select, .form textarea, .form input:not([type]) { width: 100%; }
+  .form textarea { min-height: 64px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  @media (max-width: 640px) { .form { grid-template-columns: 1fr; } .form label { padding-top: 0; } }
+  .msg { margin-top: 8px; font-size: 13.5px; }
+  .msg.bad { color: var(--red); } .msg.good { color: var(--primary); }
+  .yes { color: var(--primary); font-weight: 600; } .no { color: var(--muted); }
+  .page { display: none; }
+  .page.on { display: block; }
+  a { color: var(--primary); }
+  .link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); color: var(--fg); text-decoration: none; font-size: 13.5px; }
+  .link:hover { background: var(--surface2); }
+  /* narrow windows: the rail becomes a scrolling strip */
+  @media (max-width: 900px) {
+    header { padding: 0 10px; gap: 8px; overflow-x: auto; } header > * { flex: none; } header .who, header .row .help { display: none; }
+    .bibpanel { position: fixed; right: 8px; top: 52px; max-width: calc(100vw - 16px); }
+    .shell { flex-direction: column; }
+    nav { width: 100%; height: auto; position: sticky; top: 48px; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line); z-index: 999; padding: 6px 10px; }
+    nav button { flex: none; }
+    main { padding: 12px 12px 40px; width: 100%; }
+    .grid2 { grid-template-columns: 1fr; }
+  }
+  .pg-hours { display: flex; align-items: flex-end; gap: 2px; height: 120px; padding-top: 8px; }
+  .pg-hours i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 1px; position: relative; }
+  .pg-hours i:hover::after { content: attr(data-t); position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); padding: 2px 6px; font-size: 11px; white-space: nowrap; border-radius: 4px; }
+  .pg-drop { border: 2px dashed var(--line2); border-radius: 12px; padding: 10px; min-height: 260px; }
+  .pg-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .pg-tools { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .pg-files div { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 8px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+  .pg-files div:hover, .pg-files div.on { background: var(--pc); color: var(--on-pc); }
+  .pg-files small { margin-left: auto; color: var(--muted); }
+  .pg-files .x { opacity: 0; border: 0; background: none; color: var(--red); cursor: pointer; min-width: 32px; min-height: 28px; border-radius: 6px; }
+  .pg-files div:hover .x, .pg-files .x:focus-visible { opacity: 1; }
+  .pg-hint { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+  .pg-editor textarea { width: 100%; min-height: 380px; font: 13px/1.5 ui-monospace, Consolas, monospace; tab-size: 2; padding: 8px 10px; }
+  .pg-editor .bar { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .pg-editor img { max-width: 100%; max-height: 380px; background: #fff; border-radius: 6px; }
+  .bibwrap { position: relative; }
+  .bibpanel { position: absolute; right: 0; top: 38px; width: 300px; background: var(--bg); border: 1px solid var(--line2); border-radius: 14px; padding: 12px 14px; z-index: 1100; box-shadow: var(--shadow); }
+  .bibpanel[hidden] { display: none; }
+  .bibpanel label, .bibpanel label:has(> input[type=checkbox]) { display: flex; gap: 8px; align-items: center; margin: 2px 0; min-height: 30px; font-size: 13.5px; }
+  .bibpanel hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  .bibpanel small { color: var(--muted); display: block; margin-top: 8px; font-size: 12.5px; }
+  #node-detail { border: 1px solid var(--line); border-radius: 14px; background: var(--surface2); padding: 14px 16px; margin: 0 0 14px; }
+  #node-detail[hidden] { display: none; }
+  #node-detail h2 { margin: 0 0 4px; }
+  #node-detail .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 16px; margin: 8px 0; }
+  #node-detail .facts div span { display: block; color: var(--muted); font-size: 12.5px; }
+  #node-detail .acts { max-height: 260px; overflow: auto; border-top: 1px solid var(--line); margin-top: 8px; }
+  #node-detail .acts div { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  #node-detail .acts .t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 64px; }
+  a[data-node] { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Må:rse server</h1>
+  <span class="pill" title="Connection of this page to the server"><span id="dot" class="dot"></span> <span id="conn">connecting…</span></span>
+  <span class="who" id="who"></span>
+  <span class="spacer"></span>
+  <span class="row" title="Time range of the charts"><span class="help" style="margin:0">Range:</span>
+    <button class="b" data-range="60">1 h</button><button class="b" data-range="360">6 h</button><button class="b on" data-range="1440">24 h</button>
+  </span>
+  <span class="bibwrap"><button class="b" id="bib" title="Sound alerts for messages, announces, pages and MeshCore">Sound: off</button>
+    <div class="bibpanel" id="bibpanel" hidden>
+      <label><input type="checkbox" id="bib-on"> <b>Sound alerts on</b></label>
+      <label>Volume <input type="range" id="bib-vol" min="0" max="1" step="0.05" style="flex:1"></label>
+      <hr><div id="bib-types"></div><hr>
+      <button class="b" id="bib-test">Play a test sound</button>
+      <small>Saved in this browser only. The browser needs one click on the page before it plays sound.</small>
+    </div></span>
+  <a class="link" href="/logout" title="Log out of the dashboard">Log out</a>
+</header>
+<div class="shell">
+<nav id="nav" aria-label="Pages"></nav>
+<main>
+  <!-- Overview -->
+  <div class="page" data-page="overview">
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <section><h2>Traffic per minute</h2><p class="help">Packets received (in) and sent (out) on all links.</p><canvas id="c-traffic"></canvas><div class="legend"><span><i style="background:var(--rx)"></i>in</span><span><i style="background:var(--tx)"></i>out</span><span><i style="background:var(--router)"></i>unique packets</span></div></section>
+      <section><h2>Packet types</h2><p class="help">What passes, per 10 minutes. Hover a name for its meaning.</p><canvas id="c-types"></canvas><div class="legend" id="l-types"></div></section>
+      <section><h2>Nodes heard</h2><p class="help">Different nodes announcing themselves per minute, and announces in all.</p><canvas id="c-nodes"></canvas><div class="legend"><span><i style="background:var(--dht)"></i>nodes</span><span><i style="background:var(--tx)"></i>announces</span></div></section>
+      <section><h2>Delivery</h2><p class="help">Direct messages seen passing here, and how many got their receipt back past this host; routes found.</p><canvas id="c-delivery"></canvas><div class="legend"><span><i style="background:var(--rx)"></i>messages seen</span><span><i style="background:var(--ok)"></i>receipts</span><span><i style="background:var(--router)"></i>routes found</span></div></section>
+      <section><h2>Radio vs backbone</h2><p class="help">Received packets per minute by where they came from, and the average radio SNR (dB, right scale).</p><canvas id="c-source"></canvas><div class="legend"><span><i style="background:var(--modem)"></i>radio</span><span><i style="background:var(--dht)"></i>backbone</span><span><i style="background:var(--bad)"></i>SNR</span></div></section>
+      <section><h2>Work done</h2><p class="help">Per minute: forwarded for others, delivered here, backbone directory (DHT) operations, post office operations.</p><canvas id="c-work"></canvas><div class="legend"><span><i style="background:var(--tx)"></i>forwarded</span><span><i style="background:var(--ok)"></i>delivered</span><span><i style="background:var(--dht)"></i>DHT</span><span><i style="background:var(--mail)"></i>mail</span></div></section>
+    </div>
+  </div>
+
+  <!-- Live -->
+  <div class="page" data-page="live">
+    <section>
+      <h2>Live traffic</h2>
+      <p class="help">Every packet in and out, every router decision, directory (DHT) request, post office action, modem poll, admin login and log line, newest first. Click a row for every field.</p>
+      <div class="row" id="filters"></div>
+      <div class="row"><input type="search" id="search" placeholder="Filter: packet type, link, address, name, text …"><button class="b" id="pause">Pause</button><button class="b" id="clear">Clear</button></div>
+      <div class="tablewrap" style="max-height:70vh"><table><thead><tr><th>Time</th><th>What</th><th>Link</th><th>Type</th><th>Meaning</th><th>To / about</th><th class="num">Hops</th><th class="num">Bytes</th><th class="num">SNR</th></tr></thead><tbody id="live"></tbody></table></div>
+    </section>
+  </div>
+
+  <!-- Nodes -->
+  <div class="page" data-page="nodes">
+    <div class="tiles" id="node-tiles"></div>
+    <section><h2>Map</h2><p class="help">Nodes that share their position (announces). Colour by role; the server is the square if it shares its own position. Positions are as precise as each node chose to share.</p><div id="map"></div></section>
+    <div id="node-detail" hidden></div>
+    <section>
+      <h2>Every node heard</h2>
+      <p class="help">The census from announces since the server started (kept across restarts). Distance is from this server when it shares its position. Click a column to sort.</p>
+      <div class="row"><input type="search" id="node-search" placeholder="Filter by name, address, role, via …"></div>
+      <div class="row"><button class="b" id="sel-shown">Select all shown</button><button class="b" id="sel-old">Select not heard for 3 days</button><button class="b" id="sel-none">Clear selection</button><button class="b" id="sel-remove" title="For nodes that will not come back. They return if heard again." disabled>Remove selected</button><span class="help" id="sel-count"></span></div>
+      <div class="tablewrap" id="node-table"></div>
+    </section>
+  </div>
+
+  <!-- Destinations -->
+  <div class="page" data-page="dests">
+    <section><h2>Where the traffic goes</h2><p class="help">Per destination address: direct messages, file pieces and post office packets towards it, route searches and key requests for it, receipts. The contents stay encrypted; only the address on the packet is known.</p><div class="tablewrap" id="dest-table"></div></section>
+  </div>
+
+  <!-- Routes -->
+  <div class="page" data-page="routes">
+    <div class="grid2">
+      <section><h2>Route lengths</h2><p class="help">Number of repeaters on the routes of packets passing here.</p><canvas id="c-pathlen"></canvas></section>
+      <section><h2>Hops</h2><p class="help">How far packets had travelled when they reached this host (0 = sent by a direct neighbour or over the backbone).</p><canvas id="c-hops"></canvas></section>
+    </div>
+    <section><h2>Repeaters seen on routes</h2><p class="help">Every path ID that appeared on a route: how often, how often as the first repeater after the sender, its average position along the route, and the node behind it when its announce was heard.</p><div class="tablewrap" id="rep-table"></div></section>
+    <section><h2>This server's routes</h2><p class="help">Destinations the server itself knows a route to.</p><div class="tablewrap" id="route-table"></div></section>
+  </div>
+
+  <!-- Delivery -->
+  <div class="page" data-page="delivery">
+    <div class="tiles" id="del-tiles"></div>
+    <div class="grid2">
+      <section><h2>Delivery time vs hops</h2><p class="help">Each dot is a direct message that passed here and whose receipt came back past here: the time between the two (the rest of the way and back), against the hops it had made when it passed.</p><canvas id="c-lat" class="tall"></canvas></section>
+      <section><h2>Delivery time</h2><p class="help">Distribution of the times above.</p><canvas id="c-lathist" class="tall"></canvas></section>
+      <section><h2>Route search time vs route length</h2><p class="help">From a route search passing here until its answer passed back.</p><canvas id="c-route" class="tall"></canvas></section>
+    </div>
+  </div>
+
+  <!-- Journeys -->
+  <div class="page" data-page="journeys">
+    <div class="tiles" id="jr-tiles"></div>
+    <div class="grid2">
+      <section><h2>Time carried</h2><p class="help">Carried messages (store-carry-forward) whose "delivered" notice passed here: the time from the first handoff seen here to the notice.</p><canvas id="c-carry" class="tall"></canvas></section>
+      <section><h2>Time at this post office</h2><p class="help">Mail this server kept: the time from storing it to delivering it.</p><canvas id="c-mailtime" class="tall"></canvas></section>
+    </div>
+    <section><h2>Message journeys</h2><p class="help">Every direct message seen here, by its packet ID: when it passed, on which link, after how many hops, along which route, carry handoffs (giver → taker, tokens, lifetime left), post office storing and delivery, and its receipt. Click a row for the steps and the time between them. The sender is not known: it is inside the encrypted message.</p>
+      <div class="row"><label><input type="checkbox" id="jr-open"> only unfinished</label> <label><input type="checkbox" id="jr-carry"> only carried</label></div>
+      <div class="tablewrap" id="jr-table"></div><div id="jr-detail"></div></section>
+  </div>
+
+  <!-- Radio -->
+  <div class="page" data-page="radio">
+    <div id="modems"></div>
+    <div class="grid2">
+      <section><h2>Signal of received radio packets</h2><p class="help">SNR in dB of every packet heard over the radio (above 0 is good, below −10 is weak).</p><canvas id="c-snr"></canvas></section>
+      <section><h2>Packet sizes</h2><p class="help">Received packets by size in bytes (bins of 32).</p><canvas id="c-size"></canvas></section>
+    </div>
+    <section><h2>Radio neighbours</h2><p class="help">Nodes the server's modem hears directly.</p><div class="tablewrap" id="nb-table"></div></section>
+  </div>
+
+  <!-- Links -->
+  <div class="page" data-page="links">
+    <section><h2>Links</h2><p class="help">Every link ever used: the modem, LoRa trunks and backbone connections, with their mix of packet types each way.</p><div class="tablewrap" id="link-table"></div></section>
+    <section><h2>Packet mix per link</h2><canvas id="c-linkmix" class="tall"></canvas><div class="legend" id="l-linkmix"></div></section>
+  </div>
+
+  <!-- Backbone -->
+  <div class="page" data-page="backbone">
+    <div class="tiles" id="dht-tiles"></div>
+    <div class="grid2">
+      <section><h2>Directory operations</h2><div class="tablewrap" id="dht-ops"></div></section>
+      <section><h2>Backbone nodes known</h2><div class="tablewrap" id="dht-table"></div></section>
+    </div>
+    <section><h2>Announce</h2><p class="help">This server announces itself every few hours and whenever a link comes up. Force a fresh announce now on every link, for example to test whether it reaches a repeater and the radio network. The far ends may take a minute to pass it on.</p><p><button id="announce-now" class="sm">Announce now</button> <span id="announce-msg" class="msg"></span></p></section>
+    <section><h2>This server offers</h2><div class="tiles" id="my-caps"></div></section>
+    <section><h2>Backbone servers and what they offer</h2><p class="help">Every server and public host in the directory, with what it announced: post office (keeps mail for others) and room left, relay for hosts behind NAT, radio, regions and version. Asked every 30 minutes; "?" = not answered yet or an older version (treated as post office and relay).</p><div class="tablewrap" id="caps-table"></div></section>
+    <section><h2>Directly connected</h2><p class="help">Backbone links up now and what the far end said in its link hello.</p><div class="tablewrap" id="linkcaps-table"></div></section>
+    <section><h2>Directory records kept</h2><p class="help">Which host can reach which address (records this server stores for the DHT).</p><div class="tablewrap" id="dht-records"></div></section>
+  </div>
+
+  <!-- Post -->
+  <div class="page" data-page="pages">
+    <section><h2>Page server <small>maarse:// pages this server shares</small></h2><div class="tiles" id="pg-tiles"></div></section>
+    <section><h2>Page loads per hour <small>the last two days</small></h2><div id="pg-hours" class="pg-hours"></div></section>
+    <section><h2>Pages</h2><div class="tablewrap" id="pg-table"></div></section>
+    <div class="grid2">
+      <section><h2>Files <small>drag files here to upload · pages/</small></h2>
+        <div id="pg-drop" class="pg-drop">
+          <div class="pg-tools"><button id="pg-new">New page</button><button id="pg-dir">New folder</button><button id="pg-up">Upload…</button><input type="file" id="pg-file" multiple hidden></div>
+          <div id="pg-files" class="pg-files"></div>
+          <div class="pg-hint">Drop .mu pages, pictures (.png .jpg .webp .gif) or a .groups file. Files go into the folder you have open.</div>
+        </div>
+      </section>
+      <section><h2 id="pg-ed-title">Editor</h2>
+        <div id="pg-editor" class="pg-editor"><div class="pg-hint">Pick a file on the left, or make a new page.</div></div>
+      </section>
+    </div>
+    <section><h2>Page server settings <small>saved in settings.txt; the server restarts</small></h2>
+      <div class="form" id="pages-settings"></div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button id="pages-save">Save and restart</button><span class="msg" id="pages-msg"></span></div>
+    </section>
+  </div>
+
+  <div class="page" data-page="post">
+    <div class="grid2">
+      <section><h2>Post office operations</h2><div class="tablewrap" id="mail-ops"></div></section>
+      <section><h2>Mail waiting here</h2><div class="tablewrap" id="mail-table"></div></section>
+    </div>
+  </div>
+
+  <!-- Counters -->
+  <div class="page" data-page="counters">
+    <div class="grid2">
+      <section><h2>Packets by type</h2><div class="tablewrap" id="type-table"></div></section>
+      <section><h2>Router decisions</h2><div class="tablewrap" id="router-ev"></div></section>
+      <section><h2>Router counters</h2><div class="tablewrap" id="router-table"></div></section>
+      <section><h2>Regions</h2><p class="help">Packets with a region (regional channels and floods).</p><div class="tablewrap" id="region-table"></div></section>
+    </div>
+  </div>
+
+  <!-- Connections -->
+  <div class="page" data-page="conns">
+    <div class="tiles" id="conn-tiles"></div>
+    <section>
+      <h2>MeshCore gateway</h2>
+      <p class="help">The Heltec V4 radio gateway connects here over TLS, and the local radio worker drives the MeshCore radio. Only people on the list below can use MeshCore from the apps. Grants are kept in <span class="mono">meshcore-access.txt</span> in the data folder.</p>
+      <div class="tiles" id="mc-tiles"></div>
+      <p class="help" style="margin-top:12px"><b>Allowed people</b> by Må:rse person address (32 hex characters).</p>
+      <div class="row"><input type="search" id="mc-person" placeholder="Person address" spellcheck="false"><button class="b on" id="mc-grant">Grant</button></div>
+      <div class="tablewrap" id="mc-grants"></div>
+      <div class="msg" id="mc-msg"></div>
+      <h2 style="margin-top:18px">Import a MeshCore identity</h2>
+      <p class="help">For a person on the list above who moves from a MeshCore radio: their private key, or the MeshCore app's configuration export with the private key. The old radio must be switched off or given a new key afterwards.</p>
+      <div class="row"><input type="search" id="mc-imp-person" placeholder="Person address" spellcheck="false"><input type="file" id="mc-imp-file" accept=".json,.txt" aria-label="MeshCore export file"></div>
+      <div class="row"><input type="password" id="mc-imp-key" placeholder="Or paste the private key" autocomplete="off"><button class="b on" id="mc-imp-go">Import</button></div>
+      <div class="msg" id="mc-imp-msg"></div>
+    </section>
+    <section>
+      <h2>Gateway setup <small>port, name and token; the server makes its own certificates</small></h2>
+      <p class="help">The server runs its own small certificate authority for the gateway. The gateway trusts that authority and nothing else, so no certificate files need to be copied. Forward the gateway port in the router to this server. Saving creates the certificate and restarts the server.</p>
+      <div class="msg bad" id="mc-cfg-warn"></div>
+      <div class="form">
+        <label>Gateway port<small>listen address on this server; the gateway connects here</small></label><input id="mc-listen" placeholder="0.0.0.0:4343" spellcheck="false">
+        <label>Server DNS name<small>the name the gateway connects to, e.g. backbone.example.org; it must point at this server</small></label><input id="mc-host" placeholder="backbone.example.org" spellcheck="false">
+        <label>Gateway token<small>copy this into the gateway</small></label><div class="row" style="margin:0"><input id="mc-token" readonly spellcheck="false"></div>
+        <label>New token<small>the gateway stops connecting until it has the new token</small></label><div class="row" style="margin:0"><button class="b" id="mc-newtoken-btn">Create new token</button></div>
+        <label>Certificate<small>the server's own certificate for the name</small></label><div class="help" id="mc-cert-state"></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="b on" id="mc-save">Save and restart</button></div>
+      <div class="msg" id="mc-cfg-msg"></div>
+      <h2 style="margin-top:18px">Pair a gateway</h2>
+      <p class="help">Save the port and name above first. Create a pairing code, then paste it into the gateway's setup page (<b>Pairing code</b>) together with its Wi-Fi. The code works once and for ten minutes. The gateway then contacts this server, gets its own token and restarts. A new pairing replaces the old gateway's token.</p>
+      <div class="row"><button class="b on" id="mc-pair">Create pairing code</button><span class="help" id="mc-pair-left"></span></div>
+      <textarea id="mc-pair-code" readonly rows="2" hidden style="width:100%;margin-top:8px;font:inherit;font-family:var(--mono,monospace)"></textarea>
+      <div class="row" id="mc-pair-copy-row" hidden style="margin-top:8px"><button class="b" id="mc-pair-copy">Copy code</button></div>
+      <div class="msg" id="mc-pair-msg"></div>
+      <h2 style="margin-top:18px">Manual setup <small>without a pairing code</small></h2>
+      <p class="help">Instead of a pairing code you can enter these in the gateway's setup page (Backbone connection): the name, the port, the token and the authority certificate below. The authority only has to be entered once; it stays the same when the server certificate is renewed.</p>
+      <textarea id="mc-copybox" readonly rows="10" style="width:100%;font:inherit;font-family:var(--mono,monospace)"></textarea>
+      <div class="row" style="margin-top:8px"><button class="b" id="mc-select">Select all</button><button class="b" id="mc-copy-ca">Copy authority certificate</button></div>
+    </section>
+    <section>
+      <h2>Connections now</h2>
+      <p class="help">Every link: backbone peers (in and out), modems and other links. Incoming links are limited per address and rate limited; a peer sending junk or flooding is banned for a while. "Close" drops a link (it may come back); "Block" closes it and keeps its address out.</p>
+      <div class="tablewrap" id="conn-table"></div>
+    </section>
+    <div class="grid2">
+      <section>
+        <h2>Block list</h2>
+        <p class="help">IP addresses, networks (e.g. 203.0.113.0/24) and node addresses (32 hex) that are never accepted. Kept in <span class="mono">blocked.txt</span>; takes effect at once.</p>
+        <div class="row"><input type="search" id="block-input" placeholder="IP address, network or node address"><button class="b on" id="block-add">Block</button></div>
+        <div class="tablewrap" id="block-table"></div>
+        <div class="msg" id="conn-msg"></div>
+      </section>
+      <section>
+        <h2>Temporary bans</h2>
+        <p class="help">Addresses that sent too many invalid packets or kept going over the rate limit.</p>
+        <div class="tablewrap" id="ban-table"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Firmware -->
+  <div class="page" data-page="firmware">
+    <section>
+      <h2>Firmware for the radios on this server</h2>
+      <p class="help">A radio on USB, Bluetooth or Wi-Fi that is attached to this server can be updated here. The server fetches the signed firmware (the newest GitHub release, or your own build) and sends it to the radio. The radio checks the signature itself and goes back to its old firmware if the new one does not start. A radio with older firmware is updated once over USB with the web flasher; after that it updates here.</p>
+      <div id="fw-body"></div>
+    </section>
+    <section>
+      <h2>Your own build</h2>
+      <p class="help">Pick both the <span class="mono">.manifest</span> and the <span class="mono">.bin</span> file.</p>
+      <input type="file" id="fw-pick" multiple accept=".bin,.manifest">
+    </section>
+  </div>
+
+  <!-- Settings -->
+  <div class="page" data-page="settings">
+    <section>
+      <h2>Settings</h2>
+      <p class="help">Saved in <span class="mono">settings.txt</span> in the data folder and used at every start. Saving restarts the server (a few seconds; you stay logged in). Options given on the command line or in the start script also apply and win over these.</p>
+      <div class="form" id="settings-form"></div>
+      <div class="row" style="margin-top:12px"><button class="b on" id="settings-save">Save and restart</button><button class="b" id="settings-reload">Reload</button></div>
+      <div class="msg" id="settings-msg"></div>
+    </section>
+    <section>
+      <h2>Admin password</h2>
+      <div class="form">
+        <label>Current password</label><input type="password" id="pw-old" autocomplete="current-password">
+        <label>New password<small>at least 10 characters</small></label><input type="password" id="pw-new" autocomplete="new-password">
+        <label>New password again</label><input type="password" id="pw-new2" autocomplete="new-password">
+      </div>
+      <div class="row" style="margin-top:12px"><button class="b on" id="pw-save">Change password</button></div>
+      <div class="msg" id="pw-msg"></div>
+    </section>
+    <section>
+      <h2>Read-only token <small>for tools that only look, such as the MCP</small></h2>
+      <p class="help">A token that may read the telemetry, the traffic events, the tables and the service log, and nothing else: no login, no settings, no sending. It is shown once; making a new one replaces the old one.</p>
+      <div class="row"><button class="b on" id="ro-make">Make a new token</button><button class="b" id="ro-revoke">Remove it</button><span id="ro-state" class="help"></span></div>
+      <pre class="log" translate="no" id="ro-token" style="display:none;max-height:80px;user-select:all"></pre>
+      <div class="msg" id="ro-msg"></div>
+    </section>
+    <section>
+      <h2>Command line and start-up</h2>
+      <p class="help">What the server was started with, and what it reported at start.</p>
+      <pre class="log" translate="no" id="settings-cli" style="max-height:260px"></pre>
+    </section>
+  </div>
+
+  <!-- Log -->
+  <div class="page" data-page="log">
+    <section><h2>Server log</h2><pre class="log" translate="no" id="log"></pre></section>
+  </div>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = h => h ? String(h).slice(0, 8) : "";
+const get = async p => { const r = await fetch(p, { cache: "no-store", credentials: "same-origin" }); if (r.status === 401) { location.href = "/login"; throw 0; } return r.json(); };
+const PAL = ["#2563a8", "#b8730a", "#1f8a70", "#6b4fa8", "#b4472a", "#4a8f2a", "#a8326b", "#2a8fa8", "#8a6d1f", "#5d6d66", "#c25e00", "#3f5fbf", "#7f3fbf", "#0f7f6f", "#9f1f3f", "#4f4f4f", "#888888"];
+
+const PTYPE = {
+  Data: "A direct message, sealed end to end, following a known route.", Ack: "Delivery receipt going back to the sender.",
+  Announce: "A node says who it is (keys, name, role, position); passed on a few hops.", PathRequest: "Someone is looking for a route; each repeater it passes adds itself.",
+  PathResponse: "The answer to a route search: the route, going back to the asker.", Control: "Control packet.", Fragment: "A piece of a file.",
+  Probe: "Trace route: measures each hop.", Channel: "A channel message (group chat or #bulletin alerts), flooded to everyone in range.",
+  Deposit: "Post office traffic: storing, fetching or delivering mail for someone offline.", Datagram: "IP tunnel traffic.",
+  Carry: "A message handed to someone who will carry it, or a delivered notice.", Hello: "A neighbour tells its role and coverage (never forwarded).",
+  KeyRequest: "Someone asks the network for a node's key (\"who is X?\").", MailSync: "A node asks its post office for waiting mail.",
+  Summary: "Who is behind a long-distance LoRa trunk (every 10 minutes).", invalid: "Could not be decoded (noise, or another protocol on the frequency).",
+};
+const KIND = {
+  rx: ["IN", "--rx", "received"], tx: ["OUT", "--tx", "sent"], router: ["ROUTER", "--router", "routing decisions"], dht: ["DHT", "--dht", "backbone directory"],
+  mail: ["MAIL", "--mail", "post office"], modem: ["MODEM", "--modem", "modem polls"], admin: ["ADMIN", "--admin", "logins"], log: ["LOG", "--log", "log lines"],
+  outcome: ["RESULT", "--router", "what the router did with a received packet"], send: ["MINE", "--tx", "messages this server sent"], ack: ["ACK", "--rx", "acknowledgements of them"],
+  remote: ["REMOTE", "--dht", "commands to radios and replies"],
+};
+const STAT = {
+  1: "uptime s", 2: "known nodes", 3: "routes", 4: "channels", 5: "links", 6: "clients", 7: "role", 10: "rx packets", 11: "rx invalid", 12: "rx duplicates",
+  13: "forwarded", 14: "originated", 15: "delivered", 16: "acked", 17: "routes learned", 18: "path requests", 19: "hop retries", 20: "floods cancelled",
+  30: "radio rx ok", 31: "radio rx errors (CRC)", 32: "radio tx ok", 33: "radio tx errors", 34: "last RSSI dBm", 35: "last SNR dB", 36: "average RSSI dBm",
+  37: "average SNR dB", 38: "channel busy (CAD)", 39: "waited for duty cycle", 40: "airtime ms", 41: "duty cycle used ‰", 42: "radio bytes rx", 43: "radio bytes tx",
+  44: "transmit queue", 45: "frequency kHz", 46: "spreading factor", 47: "bandwidth kHz", 48: "TX power dBm", 49: "battery mV", 50: "min RSSI dBm", 51: "max RSSI dBm",
+  52: "radio queue dropped", 53: "radio stage", 54: "radio loops", 55: "diag sync word", 56: "diag status", 57: "diag error", 58: "diag busy",
+  60: "mailbox recipients", 61: "mailbox messages", 62: "files out", 63: "files in", 64: "outbox waiting", 65: "link bytes in", 66: "link bytes out",
+  67: "link packets in", 68: "link packets out", 69: "deposits made", 70: "mail delivered", 71: "errors", 72: "DHT contacts", 73: "DHT records", 74: "DHT lookups",
+  75: "DHT found", 76: "DHT peers", 77: "bad proof of work", 80: "noise floor dBm", 81: "energy (0-3)", 82: "external power", 83: "neighbours",
+  84: "position precision", 85: "battery %", 86: "temperature 0.1 °C", 87: "stack never used B", 88: "heap free B", 89: "heap min free B", 90: "crashes", 91: "panic line", 92: "panic file",
+  93: "hellos sent", 94: "key requests sent", 95: "local repairs", 96: "messages carried", 97: "pinned contacts", 98: "mobile mode", 99: "quota dropped", 100: "waiting for a key", 101: "outbox (for the post office)", 102: "fallen back to an ordinary node (link down)",
+};
+const SERIES_NAMES = { 30: "rx ok", 31: "rx errors", 32: "tx ok", 33: "tx errors", 36: "avg RSSI dBm", 37: "avg SNR dB", 38: "CAD busy", 39: "duty waits", 40: "airtime ms", 41: "duty ‰", 44: "queue", 49: "battery mV", 80: "noise floor dBm", 88: "heap free B" };
+const ROLE_COLOR = { Repeater: "#2563a8", Anchor: "#6b4fa8", Relay: "#1f8a70", Client: "#b8730a" };
+
+let T = null, S = null, range = 1440, page = location.hash.slice(1) || "overview", connected = false;
+const events = [], open = new Set(), filters = new Set(Object.keys(KIND));
+let since = 0, paused = false, logSince = 0, logText = "";
+const names = () => { const m = new Map(); for (const n of T?.nodes || []) if (n.name) m.set(n.addr, n.name); return m; };
+let NAMES = new Map();
+
+// ---------- navigation ----------
+const PAGES = { overview: "Overview", live: "Live traffic", nodes: "Nodes & map", dests: "Destinations", routes: "Routes & repeaters", delivery: "Delivery & latency", journeys: "Journeys & carry", radio: "Radio & modem", links: "Links", backbone: "Backbone (DHT)", post: "Post office", pages: "Pages", counters: "Counters", conns: "Connections", firmware: "Firmware", settings: "Settings", log: "Log" };
+$("nav").innerHTML = Object.entries(PAGES).map(([k, v]) => `<button data-p="${k}">${v}</button>`).join("");
+$("nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.p); });
+function show(p) {
+  page = PAGES[p] ? p : "overview"; history.replaceState(null, "", "#" + page);
+  if ((page === "settings" || page === "pages") && !settingsState) loadSettings();
+  if (page === "pages") loadFiles();
+  if (page === "firmware") fwLoad();
+  if (page === "conns") { get("/api/guard").then(x => { G = x; renderConns(); }).catch(() => {}); loadMeshcore(); loadGateway(); }
+  for (const b of $("nav").children) b.classList.toggle("on", b.dataset.p === page);
+  for (const d of document.querySelectorAll(".page")) d.classList.toggle("on", d.dataset.page === page);
+  render();
+}
+document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
+  range = +b.dataset.range; document.querySelectorAll("[data-range]").forEach(x => x.classList.toggle("on", x === b)); render();
+});
+function setConn(ok) { if (ok === connected) return; connected = ok; $("dot").classList.toggle("on", ok); $("conn").textContent = ok ? "live" : "no answer"; }
+
+// ---------- sound alerts (bib) ----------
+const BIB_TYPES = {
+  message: { label: "Direct message passing", def: true, tone: [660, 880] },
+  public: { label: "Public channel message", def: true, tone: [523, 659, 784] },
+  channel: { label: "Other channel message", def: false, tone: [440, 554] },
+  newnode: { label: "New node heard", def: true, tone: [988] },
+  announce: { label: "Every announce", def: false, tone: [1175] },
+  page: { label: "Page request", def: true, tone: [392, 392] },
+  mcdirect: { label: "MeshCore direct message", def: true, tone: [740, 988, 740] },
+  mcchannel: { label: "MeshCore channel message", def: true, tone: [587, 740] },
+  link: { label: "Link up or down", def: false, tone: [330, 262] },
+};
+let bib = { on: false, vol: 0.5, types: {} };
+try { Object.assign(bib, JSON.parse(localStorage.getItem("maarse.bib") || "{}")); } catch {}
+bib.types ||= {};
+for (const [k, v] of Object.entries(BIB_TYPES)) if (bib.types[k] === undefined) bib.types[k] = v.def;
+const saveBib = () => { try { localStorage.setItem("maarse.bib", JSON.stringify(bib)); } catch {} };
+let actx = null, lastBeep = {}, recentBeeps = [], unseen = 0;
+const baseTitle = document.title;
+function beep(type, force = false) {
+  if (!force && (!bib.on || !bib.types[type])) return;
+  const now = Date.now();
+  if (!force) {
+    if (now - (lastBeep[type] || 0) < 600) return;
+    recentBeeps = recentBeeps.filter(t => now - t < 5000);
+    if (recentBeeps.length >= 12) return;
+    recentBeeps.push(now); lastBeep[type] = now;
+  }
+  try {
+    actx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+    let t0 = actx.currentTime + 0.01;
+    for (const f of BIB_TYPES[type].tone) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, bib.vol * 0.4), t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+      o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + 0.16); t0 += 0.12;
+    }
+  } catch {}
+  if (document.hidden) { unseen++; document.title = `(${unseen}) ${baseTitle}`; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { unseen = 0; document.title = baseTitle; } });
+document.addEventListener("click", () => { if (actx && actx.state === "suspended") actx.resume(); });
+const seenPid = new Set(), knownAddrs = new Set();
+let knownReady = false;
+function bibEvent(e) {
+  if (e.kind === "rx" && e.ptype === "Announce" && e.dest) {
+    const fresh = !knownAddrs.has(e.dest); knownAddrs.add(e.dest);
+    if (knownReady && Date.now() - e.wall < 15000) beep(fresh ? "newnode" : "announce");
+    return;
+  }
+  if (Date.now() - e.wall > 15000) return;
+  if (e.kind === "rx" && (e.ptype === "Data" || e.ptype === "Channel")) {
+    if (e.pid) { if (seenPid.has(e.pid)) return; seenPid.add(e.pid); if (seenPid.size > 2000) seenPid.clear(); }
+    beep(e.ptype === "Data" ? "message" : e.channel === "public" ? "public" : "channel");
+  } else if (e.kind === "log" && typeof e.text === "string") {
+    if (e.text.startsWith("page '")) beep("page");
+    else if (/^link (up|down)/i.test(e.text)) beep("link");
+  } else if (e.kind === "meshcore") beep(e.conversation === "direct" ? "mcdirect" : "mcchannel");
+}
+function bibUi() {
+  $("bib").textContent = bib.on ? "Sound: on" : "Sound: off";
+  $("bib").classList.toggle("on", bib.on);
+  $("bib-on").checked = bib.on; $("bib-vol").value = bib.vol;
+  $("bib-types").innerHTML = Object.entries(BIB_TYPES).map(([k, v]) => `<label><input type="checkbox" data-bib="${k}" ${bib.types[k] ? "checked" : ""}> ${esc(v.label)}</label>`).join("");
+}
+$("bib").onclick = () => { $("bibpanel").hidden = !$("bibpanel").hidden; };
+// Keyboard: Esc closes the sound panel, "/" jumps to the search box of the open page,
+// Alt+Up and Alt+Down move to the previous and next page.
+document.addEventListener("keydown", e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if (e.key === "Escape") { if (!$("bibpanel").hidden) { $("bibpanel").hidden = true; $("bib").focus(); } else if (typing) e.target.blur(); }
+  else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const f = document.querySelector(`.page.on input[type=search]`); if (f) { e.preventDefault(); f.focus(); f.select(); }
+  } else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !typing) {
+    const keys = Object.keys(PAGES), i = keys.indexOf(page) + (e.key === "ArrowDown" ? 1 : -1);
+    if (i >= 0 && i < keys.length) { e.preventDefault(); show(keys[i]); }
+  }
+});
+document.addEventListener("click", e => { if (!$("bibpanel").hidden && !e.target.closest(".bibwrap")) $("bibpanel").hidden = true; });
+$("bib-on").onchange = e => { bib.on = e.target.checked; saveBib(); bibUi(); if (bib.on) beep("public", true); };
+$("bib-vol").oninput = e => { bib.vol = +e.target.value; saveBib(); };
+$("bib-test").onclick = () => beep("public", true);
+$("bib-types").addEventListener("change", e => { const k = e.target.dataset.bib; if (k) { bib.types[k] = e.target.checked; saveBib(); beep(k, true); } });
+bibUi();
+
+// ---------- polling ----------
+async function pollTelemetry() { try { const t = await get("/api/telemetry"); if (t.types) { T = t; NAMES = names(); for (const x of t.nodes || []) knownAddrs.add(x.addr); knownReady = true; render(); } setConn(true); } catch { setConn(false); } setTimeout(pollTelemetry, 10000); }
+async function pollSnapshot() { try { const s = await get("/api/debug/snapshot"); if (s.me) { S = s; if (["overview", "routes", "radio", "backbone", "post", "counters"].includes(page)) render(); header(); } setConn(true); } catch { setConn(false); } setTimeout(pollSnapshot, 3000); }
+async function pollEvents() {
+  if (!paused) try {
+    const r = await get("/api/debug/events?since=" + since); since = r.next;
+    for (const e of r.events) { events.push(e); if (events.length > 4000) events.shift(); bibEvent(e); }
+    if (r.events.length && page === "live") renderLive();
+  } catch {}
+  setTimeout(pollEvents, 1000);
+}
+async function pollLog() {
+  if (page === "log") try {
+    const r = await get("/api/service/log?since=" + logSince);
+    for (const l of r.lines || []) { logText += (l.t ? new Date(l.t).toLocaleString("sv-SE") + "  " : "") + (l.err ? "! " : "") + l.text + "\n"; }
+    if (r.last != null) logSince = r.last;
+    if (logText.length > 300000) logText = logText.slice(-200000);
+    const el = $("log"), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+    el.textContent = logText; if (atEnd) el.scrollTop = el.scrollHeight;
+  } catch {}
+  setTimeout(pollLog, 2000);
+}
+
+// ---------- helpers ----------
+const n = v => v == null ? "" : typeof v === "number" ? v.toLocaleString() : esc(v);
+const dur = s => s == null ? "" : s < 120 ? Math.round(s) + " s" : s < 7200 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toFixed(1) + " h" : Math.round(s / 86400) + " d";
+const ago = unix => unix ? dur(Date.now() / 1000 - unix) + " ago" : "";
+const who = a => { if (!a) return ""; const nm = NAMES.get(a); return nm ? `${esc(nm)} <span class="mono">${short(a)}</span>` : `<span class="mono">${short(a)}</span>`; };
+const sum = a => (a || []).reduce((x, y) => x + y, 0);
+const tiles = (id, list) => { $(id).innerHTML = list.map(([v, l, t]) => `<div class="tile" title="${esc(t || "")}"><b>${v}</b><span>${esc(l)}</span></div>`).join(""); };
+function table(id, head, rows, opts = {}) {
+  const el = $(id); if (!el) return;
+  if (!rows.length) { el.innerHTML = `<div class="empty">${opts.empty || "Nothing yet."}</div>`; return; }
+  const st = el._sort ?? opts.sort ?? null;
+  if (st) rows.sort((a, b) => { const x = a[st.i]?.s ?? a[st.i]?.v ?? a[st.i], y = b[st.i]?.s ?? b[st.i]?.v ?? b[st.i]; return (x > y ? 1 : x < y ? -1 : 0) * (st.d ? -1 : 1); });
+  const cell = c => c && typeof c === "object" && "h" in c ? c.h : n(c);
+  el.innerHTML = `<table><thead><tr>${head.map((h, i) => `<th data-i="${i}" class="${opts.num?.includes(i) ? "num" : ""}">${esc(h)}${st && st.i === i ? (st.d ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, opts.max || 2000).map(r => `<tr>${r.map((c, i) => `<td class="${opts.num?.includes(i) ? "num" : ""}${opts.wrap?.includes(i) ? " wrap" : ""}">${cell(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  el.querySelector("thead").onclick = e => { const th = e.target.closest("th"); if (!th) return; const i = +th.dataset.i; el._sort = { i, d: el._sort?.i === i ? !el._sort.d : true }; render(); };
+}
+
+// ---------- charts ----------
+function canvas(id) {
+  const c = $(id); if (!c || !c.offsetParent) return null;
+  const dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  g.font = "12px Inter, system-ui, sans-serif"; return { g, w, h, L: 46, R: 8, T: 8, B: 20 };
+}
+const fmt = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + "M" : Math.abs(v) >= 1000 ? (v / 1000).toFixed(1) + "k" : Math.abs(v) >= 10 || v === 0 ? Math.round(v) : v.toFixed(1);
+function yaxis(c, min, max, unit = "", right = false) {
+  const { g, w, h, L, R, T, B } = c;
+  g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const v = min + (max - min) * i / 4, y = T + (h - T - B) * (1 - i / 4);
+    if (!right) { g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); }
+    g.fillText(fmt(v) + unit, right ? w - R - 34 : 2, y + 4);
+  }
+}
+function timeAxis(c, t0, t1) {
+  const { g, w, h, L, R } = c; g.fillStyle = css("--muted");
+  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4; const s = new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); const tw = g.measureText(s).width; g.fillText(s, L + (w - L - R) * i / 4 - (i === 4 ? tw : i ? tw / 2 : 0), h - 4); }
+}
+function lines(id, mins, series, opts = {}) {
+  const c = canvas(id); if (!c) return;
+  const { g, w, h, L, R, T, B } = c;
+  const t1 = Math.floor(Date.now() / 60000) * 60, t0 = t1 - range * 60;
+  const pts = mins.filter(m => m.t >= t0);
+  let max = 1; for (const s of series) if (!s.right) for (const m of pts) max = Math.max(max, s.f(m) ?? 0);
+  max *= 1.1; yaxis(c, 0, max, opts.unit || ""); timeAxis(c, t0, t1);
+  const X = t => L + (w - L - R) * (t - t0) / (t1 - t0);
+  for (const s of series) {
+    let lo = 0, hi = max;
+    if (s.right) { const vals = pts.map(s.f).filter(v => v != null); if (!vals.length) continue; lo = Math.min(...vals) - 2; hi = Math.max(...vals) + 2; yaxis(c, lo, hi, s.unit || "", true); }
+    g.strokeStyle = s.color; g.lineWidth = s.width || 1.6; g.beginPath(); let first = true, last = null;
+    for (const m of pts) { const v = s.f(m); if (v == null) { first = true; continue; } const x = X(m.t), y = T + (h - T - B) * (1 - (v - lo) / (hi - lo)); if (first || (last !== null && m.t - last > 120)) g.moveTo(x, y); else g.lineTo(x, y); first = false; last = m.t; }
+    g.stroke();
+  }
+}
+function stackedTime(id, legendId, mins, keys, valueOf, bucketMin) {
+  const c = canvas(id); if (!c) return;
+  const { g, w, h, L, R, T, B } = c;
+  const t1 = Math.floor(Date.now() / 60000) * 60, t0 = t1 - range * 60, bs = bucketMin * 60;
+  const buckets = new Map();
+  for (const m of mins) { if (m.t < t0) continue; const b = Math.floor(m.t / bs) * bs; const a = buckets.get(b) || new Array(keys.length).fill(0); keys.forEach((k, i) => a[i] += valueOf(m, i)); buckets.set(b, a); }
+  let max = 1; for (const a of buckets.values()) max = Math.max(max, sum(a));
+  yaxis(c, 0, max * 1.05); timeAxis(c, t0, t1);
+  const bw = Math.max(1, (w - L - R) * bs / (t1 - t0) - 1);
+  for (const [b, a] of buckets) { let y0 = h - B; const x = L + (w - L - R) * (b - t0) / (t1 - t0); a.forEach((v, i) => { if (!v) return; const hh = (h - T - B) * v / (max * 1.05); g.fillStyle = PAL[i % PAL.length]; g.fillRect(x, y0 - hh, bw, hh); y0 -= hh; }); }
+  if (legendId) $(legendId).innerHTML = keys.map((k, i) => buckets.size && [...buckets.values()].some(a => a[i]) ? `<span title="${esc(PTYPE[k] || "")}"><i style="background:${PAL[i % PAL.length]}"></i>${esc(k)}</span>` : "").join("");
+}
+function bars(id, labels, values, color, unit = "") {
+  const c = canvas(id); if (!c) return;
+  const { g, w, h, L, R, T, B } = c;
+  const max = Math.max(1, ...values) * 1.1; yaxis(c, 0, max, unit);
+  const bw = (w - L - R) / Math.max(1, values.length);
+  values.forEach((v, i) => { const hh = (h - T - B) * v / max; g.fillStyle = color; g.fillRect(L + i * bw + 1, h - B - hh, bw - 2, hh); });
+  g.fillStyle = css("--muted"); const step = Math.ceil(labels.length / 12);
+  labels.forEach((l, i) => { if (i % step === 0) g.fillText(l, L + i * bw + 2, h - 4); });
+}
+function scatter(id, pts, xlabel, ylabel) {
+  const c = canvas(id); if (!c) return;
+  const { g, w, h, L, R, T, B } = c;
+  if (!pts.length) { g.fillStyle = css("--muted"); g.fillText("No samples yet.", L + 10, h / 2); return; }
+  const xmax = Math.max(1, ...pts.map(p => p[0])) + 1, ymax = Math.max(1, ...pts.map(p => p[1])) * 1.1;
+  yaxis(c, 0, ymax, ylabel);
+  g.fillStyle = css("--muted"); for (let i = 0; i <= xmax; i += Math.ceil(xmax / 10)) g.fillText(i + (i === 0 ? " " + xlabel : ""), L + (w - L - R) * i / xmax, h - 4);
+  g.fillStyle = css("--rx"); g.globalAlpha = 0.55;
+  for (const [x, y] of pts) { const jit = (Math.random() - 0.5) * 0.4; g.beginPath(); g.arc(L + (w - L - R) * (x + jit) / xmax, T + (h - T - B) * (1 - y / ymax), 3, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+}
+
+// ---------- render ----------
+function header() {
+  if (!S) return;
+  $("who").textContent = `${S.me.addr} · ${S.me.role}${S.me.public_ep ? " · " + S.me.public_ep : ""} · up ${dur(S.me.uptime_s)}`; $("who").title = $("who").textContent;
+}
+function render() {
+  if (!T) return;
+  const m = T.minutes || [];
+  try {
+    ({ overview, live: renderLive, nodes, dests, routes, delivery, journeys, radio, links, backbone, post, pages: pagesTab, counters, conns: () => {}, settings: () => {}, log: () => {} })[page]?.(m);
+  } catch (e) { console.error(e); }
+}
+function lastHour(m, f) { const t0 = Date.now() / 1000 - 3600; return sum(m.filter(x => x.t >= t0).map(f)); }
+function overview(m) {
+  const d = T.delivery, active = T.nodes.filter(x => Date.now() / 1000 - x.last_seen < 3600).length;
+  const mail = S ? S.mailbox.reduce((a, b) => a + b.count, 0) : 0;
+  const modem = Object.values(T.modems)[0];
+  const ms = k => modem?.last.find(x => x[0] === k)?.[1];
+  tiles("tiles", [
+    [n(lastHour(m, x => x.rx)), "packets in (last hour)"], [n(lastHour(m, x => x.tx)), "packets out (last hour)"], [n(lastHour(m, x => x.unique)), "unique packets (last hour)"],
+    [n(T.nodes.length), "nodes ever heard"], [n(active), "nodes heard in the last hour"], [S ? n(S.links.length) : "", "links up"],
+    [d.data_seen ? Math.round(100 * d.data_acked / d.data_seen) + " %" : "–", "messages with receipt seen", "Of the direct messages passing here, the share whose receipt came back past here."],
+    [d.latency_p50 != null ? (d.latency_p50 / 1000).toFixed(1) + " s" : "–", "median delivery time"], [d.route_searches ? Math.round(100 * d.routes_found / d.route_searches) + " %" : "–", "route searches answered"],
+    [S ? n(S.dht.table.length) : "", "backbone nodes known"], [S ? n(S.dht.records.length) : "", "directory records"], [n(mail), "mail waiting here"],
+    [S ? n(S.router.forwarded) : "", "forwarded for others"], [ms(41) != null ? (ms(41) / 10).toFixed(1) + " %" : "–", "modem duty cycle used"], [ms(80) != null ? ms(80) + " dBm" : "–", "radio noise floor"],
+  ]);
+  lines("c-traffic", m, [{ f: x => x.rx, color: css("--rx") }, { f: x => x.tx, color: css("--tx") }, { f: x => x.unique, color: css("--router"), width: 1 }]);
+  stackedTime("c-types", "l-types", m, T.types, (x, i) => x.by_type?.[i] || 0, range > 360 ? 30 : range > 60 ? 10 : 2);
+  lines("c-nodes", m, [{ f: x => x.nodes, color: css("--dht") }, { f: x => x.announces, color: css("--tx"), width: 1 }]);
+  lines("c-delivery", m, [{ f: x => x.data_seen, color: css("--rx") }, { f: x => x.acks_matched, color: css("--ok") }, { f: x => x.routes_found, color: css("--router") }]);
+  lines("c-source", m, [{ f: x => x.radio_rx, color: css("--modem") }, { f: x => x.backbone_rx, color: css("--dht") }, { f: x => x.snr_n ? x.snr_sum / x.snr_n : null, color: css("--bad"), right: true, unit: " dB" }]);
+  lines("c-work", m, [{ f: x => x.forwarded, color: css("--tx") }, { f: x => x.delivered, color: css("--ok") }, { f: x => x.dht, color: css("--dht") }, { f: x => x.mail, color: css("--mail") }]);
+}
+
+// ---------- live ----------
+// The event in words, with the host's reason for its choice when it has one.
+function meaning(e) { const m = meaningOnly(e); return e.why ? `${m} · Why: ${e.why}` : m; }
+function meaningOnly(e) {
+  switch (e.kind) {
+    case "outcome": return `${PTYPE[e.ptype] || e.ptype}: ${e.outcome}`;
+    case "send": return e.channel ? `channel message to #${e.channel}` : `${e.what} to ${e.name || short(e.dest || "")}`;
+    case "ack": return `${e.what || "message"} acknowledged${e.after_ms != null ? " after " + e.after_ms + " ms" : ""}`;
+    case "remote": return `${e.op || "command"} ${e.state}${e.after_ms != null ? " after " + e.after_ms + " ms" : ""}`;
+    case "rx": case "tx": { let s = PTYPE[e.ptype] || e.ptype; if (e.kind === "tx" && e.links && !e.links.length) s = "(not sent: no link takes it) " + s; if (e.flood) s += " Flood."; if (e.path?.length) s += ` Route: ${e.path.join(" → ")}.`; return s; }
+    case "router": return e.action + (e.ptype ? " – " + (PTYPE[e.ptype] || e.ptype) : "");
+    case "dht": return `${e.op}${e.req ? ": " + e.req : ""}${e.found !== undefined ? (e.found ? " – found at " + e.found : " – not found") : ""}${e.ep ? " (from " + e.ep + ")" : ""}`;
+    case "mail": return `${e.op}${e.size ? `, ${e.size} bytes` : ""}${e.waiting !== undefined ? `, ${e.waiting} waiting` : ""}${e.replicate ? ", copies to the replica hosts" : ""}`;
+    case "modem": return `modem counters read (${e.stats} values)`;
+    case "admin": return `${e.op} from ${e.ip}`;
+    case "log": return e.text;
+    default: return JSON.stringify(e);
+  }
+}
+function renderLive() {
+  const q = $("search").value.toLowerCase(), rows = [];
+  for (let i = events.length - 1; i >= 0 && rows.length < 500; i--) {
+    const e = events[i]; if (!filters.has(e.kind)) continue;
+    const dest = e.dest || e.recipient || e.target || e.from || "", link = e.link || (e.links ? e.links.join(", ") : ""), text = meaning(e);
+    if (q && !`${e.kind} ${e.ptype || ""} ${link} ${dest} ${NAMES.get(dest) || ""} ${text}`.toLowerCase().includes(q)) continue;
+    const [label, color] = KIND[e.kind] || [e.kind, "--log"];
+    rows.push(`<tr class="ev" data-seq="${e.seq}"><td class="mono">${new Date(e.wall).toLocaleTimeString([], { hour12: false })}</td><td><span class="badge" style="background:var(${color})">${label}</span></td><td>${esc(link)}</td><td>${esc(e.ptype || e.op || "")}</td><td class="explain">${esc(text)}</td><td>${who(dest)}</td><td class="num">${e.hops ?? ""}</td><td class="num">${e.size ?? ""}</td><td class="num">${e.kind === "rx" && e.snr ? e.snr : ""}</td></tr>`);
+    if (open.has(e.seq)) rows.push(`<tr class="detail"><td colspan="9">${esc(JSON.stringify(e, null, 2))}</td></tr>`);
+  }
+  $("live").innerHTML = rows.join("") || `<tr><td colspan="9" class="empty">Nothing yet.</td></tr>`;
+}
+$("live").addEventListener("click", e => { const tr = e.target.closest("tr.ev"); if (!tr) return; const s = +tr.dataset.seq; open.has(s) ? open.delete(s) : open.add(s); renderLive(); });
+$("filters").innerHTML = Object.entries(KIND).map(([k, [l, , d]]) => `<span class="chip on" data-k="${k}">${l} – ${d}</span>`).join("");
+$("filters").addEventListener("click", e => { const c = e.target.closest(".chip"); if (!c) return; const k = c.dataset.k; filters.has(k) ? filters.delete(k) : filters.add(k); c.classList.toggle("on"); renderLive(); });
+$("search").addEventListener("input", renderLive);
+$("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause"; $("pause").classList.toggle("on", paused); };
+$("clear").onclick = () => { events.length = 0; open.clear(); renderLive(); };
+
+// ---------- nodes ----------
+let map = null, markers = null;
+function nodes() {
+  const now = Date.now() / 1000, ns = T.nodes;
+  const roles = {}; for (const x of ns) roles[x.role || "unknown"] = (roles[x.role || "unknown"] || 0) + 1;
+  tiles("node-tiles", [
+    [n(ns.length), "nodes ever heard"], [n(ns.filter(x => now - x.last_seen < 3600).length), "heard in the last hour"], [n(ns.filter(x => now - x.last_seen < 86400).length), "heard in the last day"],
+    [n(ns.filter(x => x.lat != null).length), "share a position"], [n(ns.filter(x => x.battery_mv).length), "report a battery"], [n(ns.filter(x => x.mobile).length), "moving (mobile flag)"],
+    [n(ns.filter(x => x.mail_class > 0).length), "post offices"], ...Object.entries(roles).map(([r, c]) => [n(c), r.toLowerCase() + "s"]),
+  ]);
+  const q = $("node-search").value.toLowerCase();
+  for (const a of picked) if (!ns.some(x => x.addr === a)) picked.delete(a);
+  shown = ns.filter(x => !q || `${x.name} ${x.addr} ${x.role} ${x.via}`.toLowerCase().includes(q));
+  const rows = shown.map(x => [
+    { h: `<input type="checkbox" data-pick="${esc(x.addr)}" aria-label="Select node"${picked.has(x.addr) ? " checked" : ""}>`, s: picked.has(x.addr) ? 0 : 1 },
+    { h: `<a data-node="${esc(x.addr)}">${esc(x.name || "(no name)")}</a>`, s: (x.name || "").toLowerCase() }, { h: `<span class="mono">${short(x.addr)}</span>`, s: x.addr }, x.role || "?",
+    { h: ago(x.last_seen), s: x.last_seen }, { h: ago(x.first_seen), s: x.first_seen }, x.announces, x.min_hops === 255 ? "" : x.min_hops, x.last_hops,
+    { h: esc(x.via) + (x.via_backbone ? " (backbone)" : ""), s: x.via }, x.snr ?? "", x.km ?? "",
+    x.battery_mv ? (x.battery_mv / 1000).toFixed(2) + " V" : "", x.ext_power == null ? "" : x.ext_power ? "yes" : "no", x.energy ?? "",
+    x.temp_c != null ? x.temp_c.toFixed(1) + " °C" : "", x.uptime_s != null ? { h: dur(x.uptime_s), s: x.uptime_s } : "",
+    x.hears_repeater == null ? "" : x.hears_repeater ? "yes" : "no", x.mobile ? "yes" : "", x.mail_class || "",
+    x.caps != null ? [(x.caps & 1) && "compressed text", (x.caps & 2) && "mail bundles"].filter(Boolean).join(", ") : "", x.fs ? "yes" : "",
+  ]);
+  table("node-table", ["", "Name", "Address", "Role", "Last heard", "First heard", "Announces", "Min hops", "Last hops", "Heard via", "SNR", "km", "Battery", "Ext. power", "Energy", "Temp.", "Uptime", "Hears repeater", "Mobile", "Post office", "Can read", "Forward secrecy"],
+    rows, { sort: { i: 4, d: true }, num: [6, 7, 8, 10, 11, 14] });
+  picks();
+  if (window.L) {
+    if (!map) {
+      map = L.map("map").setView([56, 10.5], 6);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(map);
+      markers = L.layerGroup().addTo(map);
+    }
+    markers.clearLayers(); const pts = [];
+    for (const x of ns) if (x.lat != null && x.precision > 0) {
+      pts.push([x.lat, x.lon]);
+      L.circleMarker([x.lat, x.lon], { radius: x.role === "Repeater" || x.role === "Anchor" ? 7 : 5, color: ROLE_COLOR[x.role] || "#888", fillOpacity: Date.now() / 1000 - x.last_seen < 3600 ? 0.8 : 0.25 })
+        .bindPopup(`<b>${esc(x.name || short(x.addr))}</b><br>${esc(x.role || "?")} · ${x.last_hops} hops · ${ago(x.last_seen)}${x.battery_mv ? "<br>battery " + (x.battery_mv / 1000).toFixed(2) + " V" : ""}${x.km != null ? "<br>" + x.km + " km from the server" : ""}`).addTo(markers);
+    }
+    if (T.me) L.marker(T.me, { title: "this server" }).addTo(markers);
+    if (pts.length && !map._fitted) { map.fitBounds(pts, { padding: [30, 30], maxZoom: 11 }); map._fitted = true; }
+    setTimeout(() => map.invalidateSize(), 50);
+  } else {
+    $("map").innerHTML = `<div class="empty">The map needs the Leaflet library from the internet; the table below has every position.</div>`;
+  }
+}
+$("node-search").addEventListener("input", () => nodes());
+// Removing several nodes at once: the choice is kept while the table is redrawn.
+const picked = new Set();
+let shown = [];
+function picks() {
+  $("sel-remove").disabled = !picked.size;
+  $("sel-count").textContent = picked.size ? picked.size + " selected" : "";
+}
+function pick(list) { for (const x of list) picked.add(x.addr); nodes(); }
+$("sel-shown").onclick = () => pick(shown);
+$("sel-old").onclick = () => pick(shown.filter(x => Date.now() / 1000 - x.last_seen > 3 * 86400));
+$("sel-none").onclick = () => { picked.clear(); nodes(); };
+$("sel-remove").onclick = async () => {
+  if (!confirm("Remove the selected nodes from the dashboard and the public map? They return if heard again.\n\n" + picked.size + " selected")) return;
+  $("sel-remove").disabled = true;
+  for (const addr of [...picked]) {
+    const r = await fetch("/api/forget-node", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addr }) });
+    if (!r.ok) { alert(await r.text()); break; }
+    picked.delete(addr);
+    T.nodes = T.nodes.filter(v => v.addr !== addr);
+    if (nodeSel === addr) nodeDetail(null);
+  }
+  nodes();
+};
+$("node-table").addEventListener("change", e => {
+  const a = e.target.dataset.pick;
+  if (!a) return;
+  if (e.target.checked) picked.add(a); else picked.delete(a);
+  picks();
+});
+let nodeSel = null;
+function nodeDetail(addr) {
+  const el = $("node-detail"), x = T && T.nodes.find(v => v.addr === addr);
+  if (!x) { el.hidden = true; nodeSel = null; return; }
+  nodeSel = addr;
+  const evs = events.filter(e => e.dest === addr || e.from === addr || e.recipient === addr || e.target === addr);
+  const by = {};
+  for (const e of evs) { const k = e.kind === "rx" || e.kind === "tx" ? `${e.ptype || "?"} ${e.kind === "rx" ? "in" : "out"}` : e.kind; by[k] = (by[k] || 0) + 1; }
+  const fact = (k, v) => v === "" || v == null ? "" : `<div><span>${esc(k)}</span>${v}</div>`;
+  const rows = evs.slice(-40).reverse().map(e => `<div><span class="t">${new Date(e.wall).toLocaleTimeString([], { hour12: false })}</span><span>${esc(e.kind === "rx" || e.kind === "tx" ? (e.kind === "rx" ? "IN " : "OUT ") + (e.ptype || "") : e.kind)}</span><span style="color:var(--muted)">${esc(e.link || (e.links ? e.links.join(", ") : ""))}</span><span>${esc(meaning(e)).slice(0, 140)}</span></div>`).join("");
+  el.hidden = false;
+  el.innerHTML = `<div class="row" style="margin:0"><h2 style="flex:1">${esc(x.name || "(no name)")} <small class="mono" style="font-weight:400">${esc(x.addr)}</small></h2><button class="b" id="nd-live">Show in live traffic</button><button class="b" id="nd-forget" title="For a node that will not come back. It returns if it is heard again.">Remove node</button><button class="b" id="nd-close">Close</button></div>
+    <div class="facts">${fact("Role", esc(x.role || "?"))}${fact("Last heard", ago(x.last_seen))}${fact("First heard", ago(x.first_seen))}${fact("Announces", n(x.announces))}
+    ${fact("Hops (min / last)", `${x.min_hops === 255 ? "?" : x.min_hops} / ${x.last_hops}`)}${fact("Heard via", esc(x.via || "") + (x.via_backbone ? " (backbone)" : ""))}${fact("SNR", x.snr != null ? x.snr + " dB" : "")}
+    ${fact("Distance", x.km != null ? x.km + " km" : "")}${fact("Position", x.lat != null ? `${x.lat.toFixed(3)}, ${x.lon.toFixed(3)}` : "")}${fact("Battery", x.battery_mv ? (x.battery_mv / 1000).toFixed(2) + " V" : "")}
+    ${fact("Uptime", x.uptime_s != null ? dur(x.uptime_s) : "")}${fact("Mobile", x.mobile ? "yes" : "")}${fact("Post office", x.mail_class ? "yes" : "")}</div>
+    <div class="row" style="margin:4px 0">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<span class="chip on">${esc(k)} · ${c}</span>`).join("") || '<span class="help">No packets about this node since the page was opened.</span>'}</div>
+    <div class="acts">${rows}</div>`;
+  $("nd-close").onclick = () => nodeDetail(null);
+  $("nd-forget").onclick = async () => {
+    if (!confirm("Remove this node from the dashboard and the public map? It returns if it is heard again.")) return;
+    const r = await fetch("/api/forget-node", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ addr: x.addr }) });
+    if (!r.ok) return alert(await r.text());
+    T.nodes = T.nodes.filter(v => v.addr !== x.addr);
+    nodeDetail(null); nodes();
+  };
+  $("nd-live").onclick = () => { $("search").value = x.addr.slice(0, 8); show("live"); renderLive(); };
+}
+$("node-table").addEventListener("click", e => { const a = e.target.closest("a[data-node]"); if (!a) return; e.preventDefault(); nodeDetail(a.dataset.node); $("node-detail").scrollIntoView({ block: "nearest" }); });
+
+
+// ---------- destinations, routes ----------
+function dests() {
+  const rows = Object.entries(T.dests).map(([a, d]) => [{ h: who(a), s: NAMES.get(a) || a }, d.data, d.bytes, d.path_requests, d.key_requests, d.acks, d.other, d.last_hops, { h: `<span class="mono">${esc((d.last_path || []).join(" → "))}</span>` }, { h: ago(d.last), s: d.last }]);
+  table("dest-table", ["Destination", "Messages / pieces", "Bytes", "Route searches", "Key requests", "Receipts (to it)", "Other", "Last hops", "Last route", "Last"], rows, { sort: { i: 1, d: true }, num: [1, 2, 3, 4, 5, 6, 7] });
+}
+function routes() {
+  bars("c-pathlen", T.path_len_hist.map((_, i) => i === 12 ? "12" : String(i)), T.path_len_hist, css("--router"));
+  bars("c-hops", T.hops_hist.map((_, i) => i === 16 ? "16+" : String(i)), T.hops_hist, css("--rx"));
+  const rows = Object.entries(T.repeaters).map(([id, r]) => [{ h: `<span class="mono">${(+id).toString(16).padStart(4, "0")}</span>`, s: +id }, r.addr ? { h: who(r.addr), s: NAMES.get(r.addr) || r.addr } : "", r.seen, r.first_hop, r.seen ? (r.positions / r.seen).toFixed(1) : "", { h: ago(r.last), s: r.last }]);
+  table("rep-table", ["Path ID", "Node", "Times on a route", "As first repeater", "Average position", "Last seen"], rows, { sort: { i: 2, d: true }, num: [2, 3, 4] });
+  if (S) table("route-table", ["Destination", "Path", "Hops", "Found", "Used", "Receipt"], S.routes.map(r => [{ h: who(r.dest) }, { h: `<span class="mono">${esc(r.path.join(" → ") || "direct")}</span>` }, r.cost, dur(r.age_s) + " ago", dur(r.last_used_s) + " ago", r.confirmed_s == null ? "never" : dur(r.confirmed_s) + " ago"]), { num: [2] });
+}
+function delivery() {
+  const d = T.delivery;
+  tiles("del-tiles", [
+    [n(d.data_seen), "direct messages seen passing"], [n(d.data_acked), "their receipts seen coming back"], [d.data_seen ? Math.round(100 * d.data_acked / d.data_seen) + " %" : "–", "with receipt"],
+    [d.latency_p50 != null ? (d.latency_p50 / 1000).toFixed(2) + " s" : "–", "median delivery time"], [d.latency_p90 != null ? (d.latency_p90 / 1000).toFixed(2) + " s" : "–", "90 % within"], [d.latency_max != null ? (d.latency_max / 1000).toFixed(1) + " s" : "–", "slowest"],
+    [n(d.route_searches), "route searches seen"], [n(d.routes_found), "answered past here"], [d.route_p50 != null ? (d.route_p50 / 1000).toFixed(2) + " s" : "–", "median route search time"],
+  ]);
+  scatter("c-lat", d.latency.map(s => [s[2], s[1] / 1000]), "hops", " s");
+  const bins = new Array(20).fill(0); for (const s of d.latency) bins[Math.min(19, Math.floor(s[1] / 500))]++;
+  bars("c-lathist", bins.map((_, i) => (i * 0.5).toFixed(1) + (i === 19 ? "+" : "")), bins, css("--ok"));
+  scatter("c-route", d.route.map(s => [s[2], s[1] / 1000]), "repeaters", " s");
+}
+
+// ---------- journeys ----------
+const WAIT_BINS = [[60, "<1 min"], [300, "1-5 min"], [900, "5-15 min"], [3600, "15-60 min"], [10800, "1-3 h"], [43200, "3-12 h"], [Infinity, "12 h+"]];
+function waitBars(id, samples) {
+  const b = new Array(WAIT_BINS.length).fill(0);
+  for (const sm of samples || []) { const sec = sm[1] / 1000; b[WAIT_BINS.findIndex(([lim]) => sec < lim)]++; }
+  bars(id, WAIT_BINS.map(x => x[1]), b, css("--mail"));
+}
+let jrSel = null;
+function journeys() {
+  const c = T.carry || {}, mt = T.mail_time || {};
+  const ms = v => v == null ? "–" : dur(v / 1000);
+  tiles("jr-tiles", [
+    [n(c.handoffs || 0), "carry handoffs seen", "Carry packets with a taker: a carrier gave a copy (with tokens) to a neighbour, or handed it to the recipient."],
+    [n(c.messages || 0), "messages carried"], [n(c.delivered || 0), "carried and delivered (notice seen)"],
+    [ms(c.p50), "median time carried"], [ms(c.p90), "90 % carried within"],
+    [ms(mt.p50), "median wait at this post office"], [ms(mt.p90), "90 % waited at most"], [ms(mt.max), "longest wait"],
+  ]);
+  waitBars("c-carry", c.samples); waitBars("c-mailtime", mt.samples);
+  let list = T.journeys || [];
+  if ($("jr-open").checked) list = list.filter(j => !j.done);
+  if ($("jr-carry").checked) list = list.filter(j => j.steps.some(st => st.what.startsWith("carr")));
+  const kinds = j => [...new Set(j.steps.map(st => st.what.startsWith("carr") ? "carry" : st.what.includes("post office") ? "post" : st.what === "receipt" ? "receipt" : "data"))].join(", ");
+  table("jr-table", ["Message", "To", "First seen", "Steps", "Kinds", "Took", "State"], list.map(j => [
+    { h: `<a href="#" class="mono" data-j="${esc(j.id)}">${esc(j.id.slice(0, 8))}</a>`, s: j.id }, { h: who(j.dest), s: j.dest },
+    { h: ago(j.first / 1000), s: j.first }, j.steps.length, kinds(j),
+    { h: j.done ? dur((j.done - j.first) / 1000) : dur((Date.now() - j.first) / 1000) + " so far", s: (j.done || Date.now()) - j.first },
+    j.done ? "done" : "open",
+  ]), { sort: { i: 2, d: true }, num: [3], empty: "No direct message has passed here yet." });
+  $("jr-table").querySelectorAll("a[data-j]").forEach(a => a.onclick = e => { e.preventDefault(); jrSel = a.dataset.j; journeyDetail(); });
+  journeyDetail();
+}
+function journeyDetail() {
+  const j = (T.journeys || []).find(x => x.id === jrSel), el = $("jr-detail");
+  if (!j) { el.innerHTML = ""; return; }
+  let prev = j.first;
+  const rows = j.steps.map(st => { const gap = (st.t - prev) / 1000; prev = st.t; return `<tr><td>${new Date(st.t).toLocaleTimeString()}</td><td class="num">${gap ? "+" + dur(gap) : ""}</td><td>${esc(st.what)}</td><td>${esc(st.link)}</td><td class="num">${st.hops ?? ""}</td><td class="mono">${esc((st.path || []).join(" → "))}</td><td class="wrap">${esc(st.note)}</td></tr>`; }).join("");
+  el.innerHTML = `<h3 class="mono">${esc(j.id)} → ${who(j.dest)}</h3><div class="tablewrap"><table><thead><tr><th>Time</th><th class="num">Since previous</th><th>What</th><th>Link</th><th class="num">Hops</th><th>Route / handoff</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+$("jr-open").onchange = $("jr-carry").onchange = () => render();
+
+// ---------- radio ----------
+function radio() {
+  const box = $("modems");
+  const ms = Object.entries(T.modems);
+  box.innerHTML = ms.length ? "" : `<section><h2>Modem</h2><div class="empty">No LoRa modem attached (or no answer yet; it is asked every 30 s). A server on a VPS usually has none: radio data then comes from announces and the hosts behind it.</div></section>`;
+  for (const [name, m] of ms) {
+    const sec = document.createElement("section");
+    const id = "m" + name.replace(/\W/g, "");
+    sec.innerHTML = `<h2>Modem ${esc(name)}</h2><p class="help">${esc(m.radio || "")} · read ${ago(m.last_t)}</p><div class="grid2"><div><canvas id="${id}-a"></canvas><div class="legend" id="${id}-al"></div></div><div><canvas id="${id}-b"></canvas><div class="legend" id="${id}-bl"></div></div></div><h3>All counters</h3><div class="tablewrap" id="${id}-t" style="max-height:300px"></div>`;
+    box.appendChild(sec);
+    table(id + "-t", ["Counter", "Value"], m.last.map(([k, v]) => [STAT[k] || "key " + k, v]), { num: [1] });
+    const keys = m.series_keys, rows = m.series.map(r => { const o = { t: r[0] }; keys.forEach((k, i) => o[k] = r[i + 1] === -9223372036854775808 ? null : r[i + 1]); return o; });
+    const deltas = rows.map((r, i) => { if (!i) return { t: r.t }; const p = rows[i - 1], o = { t: r.t }; for (const k of [30, 31, 32, 38, 39, 40]) o[k] = r[k] != null && p[k] != null ? Math.max(0, r[k] - p[k]) : null; return o; });
+    const A = [[30, "--rx"], [31, "--bad"], [32, "--tx"], [38, "--router"]], Bs = [[37, "--ok"], [36, "--rx"], [80, "--bad"]];
+    lines(id + "-a", deltas, A.map(([k, c]) => ({ f: o => o[k], color: css(c) })));
+    $(id + "-al").innerHTML = A.map(([k, c]) => `<span><i style="background:var(${c})"></i>${SERIES_NAMES[k]} per 30 s</span>`).join("");
+    const c = canvas(id + "-b");
+    if (c) { c.g.clearRect(0, 0, c.w, c.h); }
+    lines(id + "-b", rows, Bs.map(([k, cl]) => ({ f: o => o[k], color: css(cl), right: false })), { unit: "" });
+    $(id + "-bl").innerHTML = Bs.map(([k, c]) => `<span><i style="background:var(${c})"></i>${SERIES_NAMES[k]}</span>`).join("");
+  }
+  bars("c-snr", T.snr_hist.map((_, i) => String(-20 + i * 2)), T.snr_hist, css("--modem"), "");
+  bars("c-size", T.size_hist.map((_, i) => String(i * 32)), T.size_hist, css("--rx"));
+  if (S) table("nb-table", ["ID", "Node", "SNR dB", "RSSI dBm", "Heard", "Packets", "Role", "Hears repeater", "Post office"], S.neighbors.map(x => [{ h: `<span class="mono">${x.id}</span>` }, x.addr ? { h: who(x.addr) } : "", x.snr, x.rssi || "", dur(x.heard_s) + " ago", x.count, x.role || "?", x.hears_repeater == null ? "?" : x.hears_repeater ? "yes" : "no", x.mail_class || ""]), { num: [2, 3, 5] });
+}
+
+// ---------- links, backbone, post, counters ----------
+function links() {
+  const rows = Object.entries(T.links).map(([nm, l]) => [nm, l.kind, sum(l.rx), sum(l.tx), l.rx_bytes, l.tx_bytes, { h: ago(l.first), s: l.first }, { h: ago(l.last), s: l.last },
+    { h: T.types.map((t, i) => l.rx[i] ? `${t} ${l.rx[i]}` : "").filter(Boolean).join(", "), s: 0 }]);
+  table("link-table", ["Link", "Kind", "Packets in", "Packets out", "Bytes in", "Bytes out", "First", "Last", "Received by type"], rows, { sort: { i: 2, d: true }, num: [2, 3, 4, 5], wrap: [8] });
+  const c = canvas("c-linkmix"); if (!c) return;
+  const { g, w, h, L, R, T: Tp, B } = c, entries = Object.entries(T.links).slice(0, 14);
+  const bw = (w - L - R) / Math.max(1, entries.length);
+  const max = Math.max(1, ...entries.map(([, l]) => sum(l.rx) + sum(l.tx)));
+  yaxis(c, 0, max * 1.05);
+  entries.forEach(([nm, l], j) => { let y0 = h - B; T.types.forEach((_, i) => { const v = l.rx[i] + l.tx[i]; if (!v) return; const hh = (h - Tp - B) * v / (max * 1.05); g.fillStyle = PAL[i]; g.fillRect(L + j * bw + 4, y0 - hh, bw - 8, hh); y0 -= hh; }); g.fillStyle = css("--muted"); g.fillText(nm.slice(0, 16), L + j * bw + 4, h - 4); });
+  $("l-linkmix").innerHTML = T.types.map((t, i) => `<span title="${esc(PTYPE[t] || "")}"><i style="background:${PAL[i]}"></i>${t}</span>`).join("");
+}
+function backbone() {
+  if (S) {
+    tiles("dht-tiles", [[n(S.dht.table.length), "backbone nodes known"], [n(S.dht.records.length), "records kept"], [n(S.dht.reachable), "addresses this server reaches"], [n(S.dht.lookups), "lookups started"], [n(S.dht.found), "lookups found"], [n(S.dht.seeds.length), "seeds"], [n(S.dht.peers.length), "peers connected or connecting"]]);
+    table("dht-table", ["Node ID", "Endpoint"], S.dht.table.map(c => [{ h: `<span class="mono">${short(c.id)}</span>` }, c.ep]));
+    table("dht-records", ["Address", "Reached through host", "Endpoint", "Hops from that host", "Age"], S.dht.records.map(r => [{ h: who(r.dest) }, { h: `<span class="mono">${short(r.gw)}</span>` }, r.ep, r.hops, dur(r.age_s)]), { num: [3] });
+  }
+  table("dht-ops", ["Operation", "Count"], Object.entries(T.dht_ops).map(([k, v]) => [k, v]), { sort: { i: 1, d: true }, num: [1] });
+  if (!S) return;
+  const yn = v => v == null ? { h: `<span class="no">?</span>`, s: 1 } : v ? { h: `<span class="yes">yes</span>`, s: 2 } : { h: `<span class="no">no</span>`, s: 0 };
+  const mb = c => !c ? "" : c.mail_free_mb >= 4294967295 ? "no limit" : c.mail_free_mb + " MB";
+  const mc = S.me.caps;
+  if (mc) tiles("my-caps", [
+    [mc.post_office ? "yes" : "no", "post office"], [mb(mc), "room for mail"], [(S.me.mail_bytes / 1e6).toFixed(2) + " MB", "mail kept now"],
+    [mc.relay ? "yes" : "no", "relay for hosts behind NAT"], [mc.radio ? "yes" : "no", "radio"], [mc.regions.length || "all", "regions"], [esc(mc.version), "version"],
+  ]);
+  table("caps-table", ["Node", "Endpoint", "Kind", "Version", "Post office", "Room for mail", "Relay", "Radio", "Regions", "Asked"],
+    S.dht.table.map(c => { const k = c.caps; return [{ h: `<span class="mono">${short(c.id)}</span>`, s: c.id }, c.ep, k ? (k.server ? "server" : "host") : "?", k ? k.version : "?", yn(k?.post_office), mb(k), yn(k?.relay), yn(k?.radio), k ? (k.regions.length ? k.regions.map(r => r.toString(16).padStart(4, "0")).join(" ") : "all") : "?", c.caps_age_s == null ? "not yet" : dur(c.caps_age_s) + " ago"]; }),
+    { sort: { i: 1, d: false }, empty: "No other servers in the directory yet." });
+  table("linkcaps-table", ["Link", "Kind", "Version", "Post office", "Room for mail", "Relay", "Radio"],
+    S.links.filter(l => l.kind === "backbone").map(l => { const k = l.caps; return [l.name, k ? (k.server ? "server" : "host") : "?", k ? k.version : "? (older version)", yn(k?.post_office), mb(k), yn(k?.relay), yn(k?.radio)]; }),
+    { empty: "No backbone links up." });
+}
+
+// ---------- connections ----------
+let G = null;
+async function pollGuard() {
+  if (page === "conns") { try { G = await get("/api/guard"); renderConns(); } catch {} loadMeshcore(); }
+  setTimeout(pollGuard, 3000);
+}
+document.addEventListener("click", async e => {
+  if (e.target.id !== "announce-now") return;
+  const msg = $("announce-msg"); e.target.disabled = true;
+  try {
+    const r = await fetch("/api/announce", { method: "POST", credentials: "same-origin" });
+    msg.className = r.ok ? "msg good" : "msg bad"; msg.textContent = await r.text();
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+  setTimeout(() => { e.target.disabled = false; }, 3000);
+});
+async function guardOp(body) {
+  const msg = $("conn-msg");
+  try {
+    const r = await fetch("/api/guard", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    msg.className = r.ok ? "msg good" : "msg bad"; msg.textContent = await r.text();
+    G = await get("/api/guard"); renderConns();
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+}
+function renderConns() {
+  if (!G) return;
+  const g = G.guard, links = G.links || [];
+  tiles("conn-tiles", [
+    [n(links.length), "links now"], [n(g.total), "incoming backbone links"], [n(g.refused), "connections refused"],
+    [n(g.bans.length), "addresses banned now"], [n(g.blocked.length), "on the block list"],
+    [`${g.limits.per_ip} / ${g.limits.total}`, "limit per address / in all"], [`${g.limits.packets_per_s}/s`, "packets per link"],
+  ]);
+  table("conn-table", ["Link", "Kind", "Far end", "Up", "In", "Out", "Last heard", "SNR", ""],
+    links.map(l => [l.name, l.kind, l.peer || "", { h: dur(l.up_s), s: l.up_s }, l.rx, l.tx, l.last_rx_s == null ? "" : dur(l.last_rx_s) + " ago", l.snr ?? "",
+      { h: l.can_close ? `<button class="b" data-close="${l.id}">Close</button> <button class="b" data-block="${l.id}">Block</button>` : "" }]),
+    { num: [4, 5, 7], empty: "No links." });
+  table("block-table", ["Blocked", ""], g.blocked.map(b => [{ h: `<span class="mono">${esc(b)}</span>` }, { h: `<button class="b" data-unblock="${esc(b)}">Remove</button>` }]), { empty: "Nothing blocked." });
+  table("ban-table", ["Address", "Left", "Why"], g.bans.map(b => [b.ip, dur(b.left_s), b.why]), { empty: "No bans." });
+}
+document.addEventListener("click", e => {
+  const t = e.target;
+  if (t.dataset?.close) guardOp({ op: "disconnect", id: +t.dataset.close });
+  else if (t.dataset?.block && confirm("Close this link and block its address?")) guardOp({ op: "disconnect_block", id: +t.dataset.block });
+  else if (t.dataset?.unblock) guardOp({ op: "unblock", target: t.dataset.unblock });
+});
+$("block-add").onclick = () => { const v = $("block-input").value.trim(); if (v) guardOp({ op: "block", target: v }).then(() => $("block-input").value = ""); };
+
+// ---------- MeshCore gateway ----------
+// The gateway is the Heltec V4 radio that connects over TLS (--meshcore-gateway).
+// Grants decide which Må:rse people may use MeshCore from the apps.
+let M = null;
+async function loadMeshcore() { try { M = await get("/api/meshcore"); renderMeshcore(); } catch {} }
+function renderMeshcore() {
+  if (!M) return;
+  const gw = M.gateway;
+  // The server used up the pairing code: the gateway has its own token now.
+  if (pair.expires && gw.pairedAt >= pair.created) pairDone("The gateway paired and has its own token. It restarts and connects now.", true);
+  const state = !gw.enabled ? "off" : gw.gatewayConnected ? "connected" : "waiting";
+  tiles("mc-tiles", [
+    [state, "gateway (Heltec V4 over TLS)"],
+    [gw.workerConnected ? "yes" : gw.workerInstalled ? "no" : "not installed", "radio worker connected"],
+    [gw.enabled ? gw.address : "-", "gateway listens on"],
+    [gw.connectedSince ? new Date(gw.connectedSince * 1000).toLocaleString() : "-", "gateway connected since"],
+    [n(M.grants.length), "people allowed"],
+  ]);
+  table("mc-grants", ["Person address", ""], M.grants.map(p => [{ h: `<span class="mono">${esc(p)}</span>` }, { h: `<button class="b" data-revoke="${esc(p)}">Revoke</button>` }]), { empty: "No one is allowed yet." });
+}
+async function meshcoreGrant(person, allowed) {
+  const msg = $("mc-msg");
+  try {
+    const r = await fetch("/api/meshcore/grant", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ person, allowed }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.className = "msg bad"; msg.textContent = body.error || "Could not save."; return false; }
+    msg.className = "msg good"; msg.textContent = allowed ? "Access granted." : "Access revoked.";
+    await loadMeshcore(); return true;
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; return false; }
+}
+$("mc-grant").onclick = async () => { const v = $("mc-person").value.trim(); if (v && await meshcoreGrant(v, true)) $("mc-person").value = ""; };
+document.addEventListener("click", e => {
+  const person = e.target.dataset?.revoke;
+  if (person && confirm("Revoke this person's MeshCore access?")) meshcoreGrant(person, false);
+});
+
+$("mc-imp-go").onclick = async () => {
+  const msg = $("mc-imp-msg"), file = $("mc-imp-file").files[0], person = $("mc-imp-person").value.trim();
+  const fail = text => { msg.className = "msg bad"; msg.textContent = text; };
+  if (file && file.size > 1048576) return fail("The file is larger than 1 MB.");
+  const data = file ? await file.text() : $("mc-imp-key").value.trim();
+  if (!person || !data) return fail("Enter the person address and choose a file or paste the key.");
+  if (!confirm("Give this person the imported MeshCore identity? A current key is kept as a backup.")) return;
+  try {
+    const r = await fetch("/api/meshcore/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ person, data }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok || body.error) return fail(body.error || "Could not import.");
+    msg.className = "msg good";
+    msg.textContent = `Imported. ${body.imported.contacts} contacts, ${body.imported.channels} channels.`;
+    $("mc-imp-key").value = ""; $("mc-imp-file").value = "";
+  } catch { fail("Could not reach the server."); }
+};
+
+// Gateway setup: the port is kept in settings.txt; the name, token and certificates sit next to the data.
+let GW = null;
+function renderGateway() {
+  $("mc-token").value = GW.token || "(no token yet)";
+  $("mc-cert-state").textContent = GW.certificateExpires
+    ? "Valid until " + new Date(GW.certificateExpires * 1000).toLocaleDateString() + ". Renewed automatically 30 days before."
+    : "Not created yet. Save to create it.";
+  $("mc-cfg-warn").textContent = GW.overriddenByCommandLine ? "The start command also sets --meshcore-gateway, which overrides this port. Remove it from the service's arguments." : "";
+  const port = GW.listen ? GW.listen.split(":").pop() : "";
+  $("mc-copybox").value = [
+    "Server DNS name: " + (GW.host || "(not set)"),
+    "Port: " + (port || "(not set)"),
+    "Gateway token: " + (GW.token || "(not set)"),
+    "Issuing CA certificate (PEM):",
+    GW.authorityPem || "(created on save)",
+  ].join("\n");
+  $("mc-copybox").dataset.authority = GW.authorityPem || "";
+}
+async function loadGateway() {
+  try { GW = await get("/api/meshcore/gateway"); } catch { return; }
+  if (!$("mc-listen").value) $("mc-listen").value = GW.listen || "0.0.0.0:4343";
+  if (!$("mc-host").value) $("mc-host").value = GW.host || "";
+  // The first visit creates the token, so there is one to copy at once.
+  if (!GW.token) await createToken(false);
+  renderGateway();
+}
+async function createToken(ask = true) {
+  const msg = $("mc-cfg-msg");
+  if (ask && !confirm("Create a new token? The gateway stops connecting until it has the new token.")) return;
+  try {
+    const r = await fetch("/api/meshcore/gateway/token", { method: "POST", credentials: "same-origin" });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.className = "msg bad"; msg.textContent = b.error || "Could not create a token."; return; }
+    GW = GW || {}; GW.token = b.token;
+    renderGateway();
+    if (ask) { msg.className = "msg good"; msg.textContent = "New token created. Copy it into the gateway."; }
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+}
+async function saveGateway() {
+  const msg = $("mc-cfg-msg");
+  if (!confirm("Save and restart the server? Backbone links reconnect after a few seconds.")) return;
+  msg.className = "msg"; msg.textContent = "Saving…";
+  const body = { listen: $("mc-listen").value.trim(), host: $("mc-host").value.trim() };
+  try {
+    const r = await fetch("/api/meshcore/gateway", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) { const b = await r.json().catch(() => ({})); msg.className = "msg bad"; msg.textContent = b.error || "Could not save."; return; }
+    msg.className = "msg good"; msg.textContent = "Saved. The server restarts now; reload this page in a few seconds.";
+  } catch { msg.className = "msg good"; msg.textContent = "The server is restarting. Reload this page in a few seconds."; }
+}
+$("mc-save").onclick = saveGateway;
+$("mc-newtoken-btn").onclick = () => createToken(true);
+$("mc-select").onclick = () => { const box = $("mc-copybox"); box.focus(); box.select(); };
+
+// Pairing: a code that works once for ten minutes. The gateway uses it to fetch its own token.
+let pair = { expires: 0, timer: null };
+function pairDone(text, good) {
+  clearInterval(pair.timer); pair.expires = 0;
+  $("mc-pair-code").hidden = $("mc-pair-copy-row").hidden = true; $("mc-pair-code").value = "";
+  $("mc-pair-left").textContent = "";
+  $("mc-pair-msg").className = good ? "msg good" : "msg"; $("mc-pair-msg").textContent = text;
+}
+function pairTick() {
+  const left = pair.expires - Math.floor(Date.now() / 1000);
+  if (left <= 0) return pairDone("The pairing code has expired. Create a new one.", false);
+  $("mc-pair-left").textContent = `valid for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+}
+$("mc-pair").onclick = async () => {
+  const msg = $("mc-pair-msg");
+  msg.className = "msg"; msg.textContent = "";
+  try {
+    const r = await fetch("/api/meshcore/gateway/pairing", { method: "POST", credentials: "same-origin" });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) { msg.className = "msg bad"; msg.textContent = b.error || "Could not create a pairing code."; return; }
+    pair.expires = b.expires; pair.created = b.expires - 600; // both from the server's clock
+    $("mc-pair-code").value = b.code; $("mc-pair-code").hidden = $("mc-pair-copy-row").hidden = false;
+    msg.className = "msg"; msg.textContent = "Paste this code into the gateway's setup page. It works once.";
+    clearInterval(pair.timer); pair.timer = setInterval(pairTick, 1000); pairTick();
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+};
+$("mc-pair-copy").onclick = async () => {
+  const box = $("mc-pair-code");
+  try { await navigator.clipboard.writeText(box.value); $("mc-pair-msg").className = "msg good"; $("mc-pair-msg").textContent = "Pairing code copied."; }
+  catch { box.focus(); box.select(); $("mc-pair-msg").className = "msg"; $("mc-pair-msg").textContent = "Press Ctrl+C to copy the selected code."; }
+};
+$("mc-copy-ca").onclick = async () => {
+  const pem = $("mc-copybox").dataset.authority;
+  if (!pem) { $("mc-cfg-msg").className = "msg bad"; $("mc-cfg-msg").textContent = "The authority certificate is created on save."; return; }
+  try { await navigator.clipboard.writeText(pem); $("mc-cfg-msg").className = "msg good"; $("mc-cfg-msg").textContent = "Authority certificate copied."; }
+  catch { const box = $("mc-copybox"); box.value = pem; box.focus(); box.select(); $("mc-cfg-msg").className = "msg"; $("mc-cfg-msg").textContent = "Copy failed; the certificate is shown in the box, press Ctrl+C."; }
+};
+
+// ---------- settings ----------
+// Each field is one option in settings.txt; unknown lines are kept as they are.
+const FIELDS = [
+  { f: "--public-addr", label: "Public address", help: "host:port others reach this server on (required)", kind: "text" },
+  { f: "--listen", label: "Backbone port", help: "address:port to listen on, e.g. 0.0.0.0:4242", kind: "text" },
+  { f: "--peer", label: "Peers", help: "servers or hosts to connect to, one per line", kind: "list" },
+  { f: "--seed-dns", label: "DNS seeds", help: "names with several servers behind them, one per line", kind: "list" },
+  { f: "--min-peers", label: "Minimum backbone links", help: "connect to more servers from the directory below this", kind: "number" },
+  { f: "--region", label: "Regions", help: "regions to forward channel messages for, separated by commas (empty = all)", kind: "regions" },
+  { f: "--strict-region", label: "Strict regions", help: "without regions, forward only messages without a region", kind: "flag" },
+  { f: "--no-post-office", label: "No post office", help: "do not keep mail for others (the backbone is told)", kind: "flag" },
+  { f: "--mail-quota-mb", label: "Mail quota (MB)", help: "most mail kept for others; 0 = no limit", kind: "number" },
+  { f: "--sensor-history-mb", label: "Sensor history (MB)", help: "keep people's encrypted sensor readings for 30 days, at most this many MB; 0 = not offered", kind: "number" },
+  { f: "--no-relay", label: "No relay", help: "do not relay for hosts behind NAT", kind: "flag" },
+  { f: "--modem-key", label: "Wi-Fi modem key", help: "passphrase Wi-Fi LoRa modems must prove (at least 12 characters; set the same in the modem). Without it no Wi-Fi modem is accepted", kind: "text" },
+  { f: "--serial", label: "LoRa modem", help: "serial port of an attached modem (empty = none)", kind: "port" },
+  { f: "--trunk", label: "LoRa trunks", help: "long-distance LoRa modems, port[:baud], one per line", kind: "list" },
+  { f: "--no-pages", label: "Do not share pages", help: "this server answers no page requests and does not announce pages", kind: "flag", group: "pages" },
+  { f: "--pages-burst-lora", label: "Pages per reader over LoRa", help: "per 30 seconds; more gets one 'slow down' page (default 5)", kind: "number", group: "pages" },
+  { f: "--pages-burst-net", label: "Pages per reader over the internet", help: "per 30 seconds (default 60)", kind: "number", group: "pages" },
+  { f: "--board-keep", label: "Notes kept per board", help: "the newest are kept (default 50)", kind: "number", group: "pages" },
+  { f: "--board-every", label: "Seconds between notes", help: "from one reader (default 60)", kind: "number", group: "pages" },
+  { f: "--no-previews", label: "No picture previews", help: "do not put the ~35-byte blurred preview in picture lines", kind: "flag", group: "pages" },
+  { f: "--http", label: "Dashboard address", help: "address:port of this dashboard; after a change, open the new address", kind: "text" },
+  { f: "--require-key", label: "Require the access key", help: "ask for the access key from this machine too (for phones and shared computers, where other programs can reach 127.0.0.1). The installer turns it on", kind: "flag" },
+  { f: "--public", label: "Join the public backbone", help: "also connect to the public backbone servers (more are found from there)", kind: "flag" },
+  { f: "--public-map", label: "Share the public map", help: "share this server's map data (its site, nodes with a shared position, the radio links it hears) with everyone at /api/public/map", kind: "flag" },
+  { f: "--public-traffic", label: "Share live traffic", help: "Requires Share the public map. Publishes recent packet counts and observations of verified announces", kind: "flag" },
+  { f: "--public-history-hours", label: "Public history (hours)", help: "Requires Share live traffic. Keeps this many hours of public traffic (packets per minute and type, announces and open channel messages) so the website can step back in time. Default 24, 0 keeps nothing", kind: "number" },
+  { f: "--observe-to", label: "Observation collector", help: "send encrypted packet metadata over an existing outgoing TCP peer connection (host:port@128-hex collector identity)", kind: "text" },
+  { f: "--observe-open", label: "Take reports from any announced node", help: "Also accept anonymous statistics from nodes this server has seen announced. They are marked unverified, limited per minute, and a moving node's address is shown as a hash that changes every day. Needed for the default sharing of ordinary hosts", kind: "flag" },
+  { f: "--observe-allow", label: "Allowed observers", help: "128-hex public identities, one per line. With Share the public map, the website can read recent packet observations, including this server's", kind: "list" },
+  { f: "--share-open-channels", label: "Share open channels", help: "Requires Share the public map. Automatically publishes activity and new text from public and named open channels this server can identify. Anyone who can reach it can read the text", kind: "flag" },
+  { f: "--public-channel", label: "Additional known open channels", help: "Optional for older hosts or radio paths that cannot send channel names. Enter public or #name, optionally @region, one per line", kind: "list" },
+  { f: "--dht", label: "Directory seeds", help: "extra backbone directory (DHT) seeds, host:port, one per line. Peers and the public backbone are used as seeds too", kind: "list" },
+  { f: "--dht-allow-private", label: "Private directory endpoints", help: "private endpoints the directory may use without making them seeds, host:port, one per line", kind: "list" },
+  { f: "--role", label: "Routing role", help: "a client forwards nothing, a repeater passes messages on for others, an anchor also splits long routes at the server (12 hops on each side of the backbone). Default: anchor", kind: "select",
+    options: [["", "Default (anchor)"], ["client", "Client"], ["repeater", "Repeater"], ["anchor", "Anchor"]] },
+  { f: "--no-bordercast", label: "No bordercast", help: "put every path request from the backbone on the radio (default: only for nodes heard over our own radio, or on a retry)", kind: "flag" },
+  { f: "--max-file", label: "Largest file (KB)", help: "largest file sent and received (default 1024)", kind: "number" },
+  { f: "--file-mailbox-mb", label: "File mailbox (MB)", help: "space for files to recipients who are offline (default 200, 0 disables it). Files expire after 7 days", kind: "number" },
+  { f: "--file-mailbox-recipient-mb", label: "File mailbox per recipient (MB)", help: "of which at most this much per recipient (default 20)", kind: "number" },
+  { f: "--history-days", label: "Message history (days)", help: "keep message history for this many days (default 90). Stored unencrypted in the data folder", kind: "number" },
+  { f: "--no-history", label: "No message history", help: "keep no message history on disk", kind: "flag" },
+  { f: "--bulletin-key", label: "Trusted bulletin keys", help: "trust signed bulletins from these identities (128 hex digits each), one per line", kind: "list" },
+  { f: "--alert-root", label: "Alert roots", help: "accept alert issuer certificates signed by these root keys (128 hex digits each), one per line", kind: "list" },
+  { f: "--meshcore-worker", label: "MeshCore worker socket", help: "loopback address:port the MeshCore radio worker connects to (default 127.0.0.1:5057). The gateway itself is set up under Connections", kind: "text" },
+];
+let settingsState = null;
+function parseSettings(text) {
+  const vals = {}, other = [];
+  let legacyRepeater = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    if (line.startsWith("#")) { other.push(line); continue; }
+    const sp = line.search(/\s/), flag = sp < 0 ? line : line.slice(0, sp), val = sp < 0 ? "" : line.slice(sp + 1).trim();
+    if (flag === "--repeater-role") { legacyRepeater = true; continue; }   // the older form of --role repeater
+    const fd = FIELDS.find(x => x.f === flag);
+    if (!fd) { other.push(line); continue; }
+    if (fd.kind === "flag") vals[flag] = true;
+    else if (fd.kind === "list" || fd.kind === "regions") (vals[flag] ||= []).push(val);
+    else vals[flag] = val;
+  }
+  if (legacyRepeater && vals["--role"] === undefined) vals["--role"] = "repeater";
+  return { vals, other };
+}
+async function loadSettings() {
+  $("settings-msg").textContent = "";
+  try {
+    const st = await get("/api/settings");
+    settingsState = st;
+    const { vals, other } = parseSettings(st.settings || "");
+    // Values from the command line (they win): shown in the fields.
+    const cliVals = parseSettings((st.cli || []).reduce((acc, a) => acc + (a.startsWith("--") ? "\n" + a : " " + a), "")).vals;
+    const fromCli = f => cliVals[f] !== undefined;
+    const cliText = f => { const v = cliVals[f]; return v === true ? "on" : Array.isArray(v) ? v.join(", ") : v; };
+    const form = $("settings-form");
+    const field = fd => {
+      const id = "set" + fd.f.replace(/-/g, "_"), v = vals[fd.f];
+      const ph = fromCli(fd.f) ? ` placeholder="command line: ${esc(cliText(fd.f))}"` : "";
+      const note = fromCli(fd.f) ? `<small style="color:var(--tx)">set on the command line: ${esc(cliText(fd.f))} (wins over this field)</small>` : "";
+      let input;
+      if (fd.kind === "flag") input = `<span><input type="checkbox" id="${id}" ${v ? "checked" : ""}> ${note}</span>`;
+      else if (fd.kind === "list") input = `<div><textarea id="${id}"${ph}>${esc((v || []).join("\n"))}</textarea>${note}</div>`;
+      else if (fd.kind === "select") input = `<div><select id="${id}">${fd.options.map(([val, text]) => `<option value="${esc(val)}" ${val === (v ?? "") ? "selected" : ""}>${esc(text)}</option>`).join("")}</select>${note}</div>`;
+      else if (fd.kind === "regions") input = `<div><input type="text" id="${id}" value="${esc((v || []).join(", "))}"${ph}>${note}</div>`;
+      else if (fd.kind === "port") input = `<select id="${id}"><option value="">(none)</option>${[...new Set([...(st.ports || []), ...(v ? [v] : [])])].map(p => `<option ${p === v ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>`;
+      else input = `<div><input type="${fd.kind === "number" ? "number" : "text"}" id="${id}" value="${esc(v ?? "")}"${ph}>${note}</div>`;
+      return `<label for="${id}">${esc(fd.label)}<small>${esc(fd.help)}</small></label>${input}`;
+    };
+    // The page server's options live on the Pages tab.
+    $("pages-settings").innerHTML = FIELDS.filter(fd => fd.group === "pages").map(field).join("");
+    form.innerHTML = FIELDS.filter(fd => fd.group !== "pages").map(field).join("") + `<label for="set_other">Other options<small>one per line, as on the command line (see --help)</small></label><textarea id="set_other">${esc(other.join("\n"))}</textarea>`;
+    $("settings-cli").textContent = "Command line: " + (st.cli || []).join(" ") + "\n\n" + (st.startup || []).join("\n");
+  } catch (e) { $("settings-msg").className = "msg bad"; $("settings-msg").textContent = "Could not load the settings."; }
+}
+function settingsText() {
+  const lines = [];
+  for (const fd of FIELDS) {
+    const el = $("set" + fd.f.replace(/-/g, "_")); if (!el) continue;
+    if (fd.kind === "flag") { if (el.checked) lines.push(fd.f); }
+    else if (fd.kind === "list") for (const v of el.value.split(/\n/).map(x => x.trim()).filter(Boolean)) lines.push(`${fd.f} ${v}`);
+    else if (fd.kind === "regions") for (const v of el.value.split(/[,\s]+/).map(x => x.trim()).filter(Boolean)) lines.push(`${fd.f} ${v}`);
+    else if (el.value.trim() !== "") lines.push(`${fd.f} ${el.value.trim()}`);
+  }
+  for (const l of $("set_other").value.split(/\n/).map(x => x.trim()).filter(Boolean)) lines.push(l);
+  return lines.join("\n") + "\n";
+}
+$("settings-reload").onclick = loadSettings;
+// ---------- read-only token ----------
+async function roState() { try { const r = await get("/api/readonly-token"); $("ro-state").textContent = r.exists ? "A token exists." : "No token."; } catch {} }
+async function roPost(path) { const r = await fetch(path, { method: "POST", credentials: "same-origin" }); if (r.status === 401) { location.href = "/login"; throw 0; } return r.json(); }
+$("ro-make").onclick = async () => { const r = await roPost("/api/readonly-token"); const box = $("ro-token"); if (r.token) { box.style.display = ""; box.textContent = r.token; $("ro-msg").className = "msg ok"; $("ro-msg").textContent = "Copy it now: it is not shown again."; } else { $("ro-msg").className = "msg bad"; $("ro-msg").textContent = r.error || "Could not make a token."; } roState(); };
+$("ro-revoke").onclick = async () => { await roPost("/api/readonly-token/revoke"); $("ro-token").style.display = "none"; $("ro-msg").textContent = ""; roState(); };
+roState();
+$("settings-save").onclick = async () => {
+  const msg = $("settings-msg");
+  msg.className = "msg"; msg.textContent = "Saving …";
+  try {
+    const r = await fetch("/api/settings", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "text/plain" }, body: settingsText() });
+    const t = await r.text();
+    if (!r.ok) { msg.className = "msg bad"; msg.textContent = t; return; }
+    msg.className = "msg good"; msg.textContent = "Saved. The server restarts …";
+    const t0 = Date.now();
+    const wait = async () => {
+      try { const x = await fetch("/api/telemetry", { credentials: "same-origin", cache: "no-store" }); if (x.ok && Date.now() - t0 > 2500) { msg.textContent = "Restarted with the new settings."; loadSettings(); return; } } catch {}
+      if (Date.now() - t0 < 60000) setTimeout(wait, 1500); else { msg.className = "msg bad"; msg.textContent = "The server did not come back within a minute: check its log (or the new dashboard address)."; }
+    };
+    setTimeout(wait, 1500);
+  } catch { msg.className = "msg bad"; msg.textContent = "Could not reach the server."; }
+};
+$("pw-save").onclick = async () => {
+  const msg = $("pw-msg"), o = $("pw-old").value, n1 = $("pw-new").value, n2 = $("pw-new2").value;
+  if (n1 !== n2) { msg.className = "msg bad"; msg.textContent = "The two new passwords differ."; return; }
+  const r = await fetch("/api/admin/password", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ old: o, new: n1 }) });
+  msg.className = r.ok ? "msg good" : "msg bad"; msg.textContent = await r.text();
+  if (r.ok) { $("pw-old").value = $("pw-new").value = $("pw-new2").value = ""; }
+};
+function post() {
+  table("mail-ops", ["Operation", "Count"], Object.entries(T.mail_ops).map(([k, v]) => [k, v]), { sort: { i: 1, d: true }, num: [1] });
+  if (S) table("mail-table", ["Recipient", "Messages", "Bytes", "Oldest", "Replica hosts"], S.mailbox.map(m => [{ h: who(m.recipient) }, m.count, m.bytes, dur(m.oldest_s), m.replicas.join(", ") || "none"]), { num: [1, 2], empty: "No mail waiting." });
+}
+function counters() {
+  table("type-table", ["Type", "Received", "Sent", "Bytes received", "Meaning"], T.types.map((t, i) => [t, T.rx_by_type[i], T.tx_by_type[i], T.rx_bytes_by_type[i], { h: `<span class="explain">${esc(PTYPE[t] || "")}</span>` }]), { num: [1, 2, 3], wrap: [4] });
+  table("router-ev", ["Decision", "Count"], Object.entries(T.router).map(([k, v]) => [k, v]), { sort: { i: 1, d: true }, num: [1] });
+  if (S) table("router-table", ["Counter", "Value"], [...Object.entries(S.router), ...Object.entries(S.counters)].map(([k, v]) => [k.replace(/_/g, " "), v ?? ""]), { num: [1] });
+  table("region-table", ["Region ID", "Packets"], Object.entries(T.regions).map(([k, v]) => [{ h: `<span class="mono">${(+k).toString(16).padStart(4, "0")}</span>`, s: +k }, v]), { sort: { i: 1, d: true }, num: [1], empty: "No regional traffic yet." });
+}
+
+// ---------- the page server (Pages tab) ----------
+function pagesTab() {
+  const P = T.pages || [], hours = T.page_hours || [];
+  const nowH = Math.floor(Date.now() / 3600000);
+  const day = hours.filter(([h]) => h > nowH - 24).reduce((a, [, c]) => a + c, 0);
+  const pagesOnly = P.filter(p => !/\.(png|jpe?g|webp|gif)$/i.test(p.path));
+  tiles("pg-tiles", [
+    [n(sum(pagesOnly.map(p => p.served))), "page loads, all time"], [n(day), "page loads, last 24 hours"],
+    [n(sum(P.map(p => p.pictures))), "pictures sent"], [n(sum(P.map(p => p.lora))), "over LoRa"], [n(sum(P.map(p => p.net))), "over the internet"],
+    [n(sum(P.map(p => p.notes))), "notes written"], [n(sum(P.map(p => p.refused))), "turned away by a lock"], [n(P.length), "pages and pictures read"],
+  ]);
+  const box = $("pg-hours"); box.replaceChildren();
+  const max = Math.max(1, ...hours.map(([, c]) => c));
+  for (let h = nowH - 47; h <= nowH; h++) {
+    const c = hours.find(([x]) => x === h)?.[1] || 0;
+    const i = document.createElement("i"); i.style.height = (100 * c / max) + "%";
+    i.dataset.t = `${new Date(h * 3600000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}: ${c}`;
+    box.append(i);
+  }
+  table("pg-table", ["Page", "Loads", "LoRa", "Internet", "Pictures", "Notes", "Readers", "Turned away", "Last"],
+    P.map(p => [{ h: `<span class="mono">${esc(p.path)}</span>` }, p.served, p.lora, p.net, p.pictures, p.notes, p.readers, p.refused, { h: p.last ? new Date(p.last * 1000).toLocaleString() : "", s: p.last }]),
+    { sort: { i: 1, d: true }, num: [1, 2, 3, 4, 5, 6, 7], empty: "No page has been read yet." });
+}
+let pgFiles = [], pgDir = "", pgOpen = null;
+// ---------- firmware (maarse-host/src/fwupdate.rs) ----------
+let FW = null, fwMsg = "", fwTimer = null;
+async function fwCall(method, path, body, raw) {
+  const r = await fetch(path, { method, credentials: "same-origin", cache: "no-store", headers: body !== undefined && !raw ? { "Content-Type": "application/json" } : {}, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) });
+  if (r.status === 401) { location.href = "/login"; throw 0; }
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { throw new Error(t || r.status); }
+}
+async function fwLoad(path = "/api/firmware", method = "GET", body, raw) {
+  try {
+    const j = await fwCall(method, path, body, raw);
+    if (j.devices) FW = j;
+    fwMsg = j.message || (method === "GET" ? fwMsg : "");
+  } catch (e) { fwMsg = "No answer: " + e.message; }
+  fwRender();
+  clearTimeout(fwTimer);
+  if (page === "firmware") fwTimer = setTimeout(() => fwLoad(), FW?.job?.state === "running" ? 1500 : 8000);
+}
+async function fwUpdate(d, source, version) {
+  if (!confirm(`Update ${d.name} to ${version} (${source === "local" ? "your own build" : "the latest release"})? The radio restarts and is away for about a minute.`)) return;
+  await fwLoad("/api/firmware/update", "POST", { id: d.id, source });
+}
+function fwAgo(t) { if (!t) return "not yet"; const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return (s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h") + " ago"; }
+function fwRender() {
+  const box = $("fw-body"); if (!box) return;
+  box.replaceChildren();
+  const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
+  if (!FW) { add("p", fwMsg || "Loading…", "help"); return; }
+  const busy = FW.job?.state === "running";
+  if (!FW.devices.length) add("p", "No radio is attached to this server. A radio on USB, Bluetooth or Wi-Fi shows up here.", "help");
+  for (const d of FW.devices) {
+    const kind = { "usb-modem": "USB", "wifi-modem": "Wi-Fi", "ble-modem": "Bluetooth" }[d.kind] || d.kind;
+    const row = document.createElement("div"); row.className = "row"; row.style.margin = "8px 0";
+    const b = document.createElement("b"); b.textContent = (d.board_name || "Radio") + " "; row.append(b);
+    const h = document.createElement("span"); h.className = "help";
+    let line;
+    if (d.state === 255) line = "waiting for an answer (a radio with older firmware never answers: update it once over USB)";
+    else if (d.state === 5) line = "cannot be updated over the air" + (d.note ? ": " + d.note : "");
+    else if (!d.board) line = "older firmware that cannot update itself: update it once over USB with the web flasher";
+    else line = "running " + d.current_text + (d.github_newer || d.local_newer ? "" : " · up to date");
+    if (d.trial) line = `Testing the new firmware – ${Math.max(1, Math.ceil(d.trial_left / 60))} min left`;
+    h.textContent = `${kind} · ${d.name} · ${line} `; row.append(h);
+    if (d.trial) {
+      // The radio refuses "go back" over Wi-Fi; a restart takes it back instead.
+      const choices = d.kind === "wifi-modem" ? [["Keep this version", true]] : [["Keep this version", true], ["Go back", false]];
+      for (const [label, keep] of choices) {
+        const k = document.createElement("button"); k.className = keep ? "b on" : "b"; k.textContent = label;
+        k.onclick = () => fwLoad("/api/firmware/confirm", "POST", { id: d.id, keep }); row.append(k, " ");
+      }
+      if (d.kind === "wifi-modem") { const w = document.createElement("span"); w.className = "help"; w.textContent = "To go back, restart the radio."; row.append(w); }
+    } else if (d.rolled_back) {
+      const w = document.createElement("div"); w.className = "help"; w.textContent = "The radio went back to the previous firmware."; row.append(w);
+    }
+    if (d.can_update && !d.trial) {
+      if (d.github_newer) { const u = document.createElement("button"); u.className = "b on"; u.textContent = "Update to " + d.github_newer; u.disabled = busy; u.onclick = () => fwUpdate(d, "github", d.github_newer); row.append(u, " "); }
+      if (d.local_newer && d.local_newer !== d.github_newer) { const u = document.createElement("button"); u.className = "b"; u.textContent = "Update to " + d.local_newer + " (my file)"; u.disabled = busy; u.onclick = () => fwUpdate(d, "local", d.local_newer); row.append(u); }
+    }
+    box.append(row);
+  }
+  const j = FW.job;
+  if (j && (j.state === "running" || Date.now() / 1000 - j.started < 1800)) {
+    const pct = j.total ? Math.floor(100 * j.sent / j.total) : 0;
+    add("p", `${j.name} → ${j.version}: ` + (j.state === "error" ? "failed: " + j.text : `${j.text} (${j.state === "done" ? 100 : pct} %)`));
+    if (busy) { const s = document.createElement("button"); s.className = "b"; s.textContent = "Stop"; s.onclick = () => fwLoad("/api/firmware/stop", "POST", {}); box.append(s); }
+  }
+  if (fwMsg) add("p", fwMsg, "help");
+  const g = FW.github;
+  const have = g.boards.map(x => `${x.name} ${x.version_text}`).join(", ");
+  add("p", `Latest release on GitHub: ${have || "nothing found yet"} · checked ${fwAgo(g.checked_at)}${g.error ? " · " + g.error : ""}`, "help");
+  const c = document.createElement("button"); c.className = "b"; c.textContent = "Check for a new release"; c.onclick = () => fwLoad("/api/firmware/check", "POST", {}); box.append(c);
+  if (FW.local.length) add("p", "Your own files: " + FW.local.map(x => `${x.name} ${x.version_text}` + (x.image ? "" : " (image missing)")).join(", "), "help");
+}
+document.addEventListener("change", async e => {
+  if (e.target?.id !== "fw-pick") return;
+  for (const f of [...e.target.files]) await fwLoad("/api/firmware/upload?name=" + encodeURIComponent(f.name), "POST", new Uint8Array(await f.arrayBuffer()), true);
+  e.target.value = "";
+});
+
+async function loadFiles() {
+  try { pgFiles = (await get("/api/pages/files")).files || []; } catch { pgFiles = []; }
+  drawFiles();
+}
+function drawFiles() {
+  const box = $("pg-files"); box.replaceChildren();
+  const row = (label, sub, onclick, del) => {
+    const d = document.createElement("div"); d.innerHTML = label; if (sub) { const s = document.createElement("small"); s.textContent = sub; d.append(s); }
+    d.onclick = onclick;
+    if (del) { const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.title = "Delete"; x.onclick = (e) => { e.stopPropagation(); del(); }; d.append(x); }
+    return d;
+  };
+  const here = pgFiles.filter(f => (f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : "") === pgDir);
+  if (pgDir) box.append(row("📁 ..", "up", () => { pgDir = pgDir.includes("/") ? pgDir.slice(0, pgDir.lastIndexOf("/")) : ""; drawFiles(); }));
+  for (const f of here.filter(f => f.dir)) box.append(row(`📁 ${esc(f.path.split("/").pop())}`, "folder", () => { pgDir = f.path; drawFiles(); }, () => pgDelete(f.path, true)));
+  for (const f of here.filter(f => !f.dir)) {
+    const name = f.path.split("/").pop(), icon = /\.mu$/.test(name) ? "📄" : /\.(png|jpe?g|webp|gif)$/i.test(name) ? "🖼" : /\.board$/.test(name) ? "📝" : "·";
+    const r = row(`${icon} ${esc(name)}`, f.size < 1024 ? f.size + " B" : (f.size / 1024).toFixed(1) + " KB", () => pgEdit(f.path), () => pgDelete(f.path));
+    if (pgOpen === f.path) r.classList.add("on");
+    box.append(r);
+  }
+  if (!here.length && !pgDir) box.append(row("No pages yet. Make one, or drop files here.", "", () => {}));
+  $("pg-ed-title").textContent = "Editor" + (pgDir ? " · " + pgDir + "/" : "");
+}
+const pgUrl = (path) => "/api/pages/file?path=" + encodeURIComponent(path);
+async function pgSize(text) {
+  try { const z = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer(); return z.byteLength; } catch { return null; }
+}
+async function pgEdit(path) {
+  pgOpen = path; drawFiles();
+  const ed = $("pg-editor"); ed.replaceChildren();
+  $("pg-ed-title").textContent = "Editor · " + path;
+  const r = await fetch(pgUrl(path), { credentials: "same-origin", cache: "no-store" });
+  if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
+    const img = document.createElement("img"); img.src = URL.createObjectURL(await r.blob()); ed.append(img);
+    const hint = document.createElement("div"); hint.className = "pg-hint"; hint.textContent = `Use it on a page: ![caption](${path})`; ed.append(hint);
+    return;
+  }
+  const text = await r.text();
+  const ta = document.createElement("textarea"); ta.value = text; ta.spellcheck = false;
+  const bar = document.createElement("div"); bar.className = "bar";
+  const save = document.createElement("button"); save.textContent = "Save";
+  const info = document.createElement("span"); info.className = "pg-hint";
+  const msg = document.createElement("span"); msg.className = "msg";
+  const count = async () => {
+    const raw = new TextEncoder().encode(ta.value).length, z = await pgSize(ta.value);
+    info.textContent = `${raw} bytes · ${z ?? "?"} bytes on air` + (z > 8192 ? " · over 8 KB: too big for LoRa!" : z ? ` · about ${Math.ceil(z / 1024 * 8 * 1.2)} s over LoRa` : "");
+    info.style.color = z > 8192 ? "var(--bad)" : "";
+  };
+  ta.oninput = () => { msg.textContent = "not saved"; count(); };
+  ta.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save.click(); } };
+  save.onclick = async () => {
+    const w = await fetch(pgUrl(path), { method: "PUT", credentials: "same-origin", body: ta.value });
+    msg.className = w.ok ? "msg good" : "msg bad"; msg.textContent = w.ok ? "Saved: readers get it on their next load." : await w.text();
+    if (w.ok) loadFiles();
+  };
+  bar.append(save, info, msg);
+  ed.append(ta, bar); count();
+}
+async function pgDelete(path, dir) {
+  if (!confirm(`Delete ${path}${dir ? " (only when the folder is empty)" : ""}?`)) return;
+  const r = await fetch(pgUrl(path), { method: "DELETE", credentials: "same-origin" });
+  if (!r.ok) alert(await r.text());
+  if (pgOpen === path) { pgOpen = null; $("pg-editor").innerHTML = '<div class="pg-hint">Pick a file on the left, or make a new page.</div>'; }
+  loadFiles();
+}
+async function pgUpload(files) {
+  for (const f of files) {
+    const path = (pgDir ? pgDir + "/" : "") + f.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+    const r = await fetch(pgUrl(path), { method: "PUT", credentials: "same-origin", body: f });
+    if (!r.ok) alert(`${f.name}: ${await r.text()}`);
+  }
+  loadFiles();
+}
+$("pg-new").onclick = async () => {
+  const name = prompt("Name of the new page (e.g. news):"); if (!name) return;
+  const path = (pgDir ? pgDir + "/" : "") + name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/\.mu$/, "") + ".mu";
+  const r = await fetch(pgUrl(path), { method: "PUT", credentials: "same-origin", body: `@title ${name}\n# ${name}\n\nWrite here.\n` });
+  if (!r.ok) { alert(await r.text()); return; }
+  await loadFiles(); pgEdit(path);
+};
+$("pg-dir").onclick = async () => {
+  const name = prompt("Name of the new folder:"); if (!name) return;
+  const path = (pgDir ? pgDir + "/" : "") + name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+  const r = await fetch("/api/pages/mkdir?path=" + encodeURIComponent(path), { method: "POST", credentials: "same-origin" });
+  if (!r.ok) alert(await r.text());
+  pgDir = path; loadFiles();
+};
+$("pg-up").onclick = () => $("pg-file").click();
+$("pg-file").onchange = (e) => { pgUpload([...e.target.files]); e.target.value = ""; };
+const drop = $("pg-drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); pgUpload([...e.dataTransfer.files]); });
+$("pages-save").onclick = () => { $("settings-save").onclick(); const m = $("pages-msg"); const copy = () => { m.className = $("settings-msg").className; m.textContent = $("settings-msg").textContent; }; copy(); const iv = setInterval(copy, 700); setTimeout(() => clearInterval(iv), 65000); };
+
+addEventListener("resize", () => render());
+show(page);
+pollTelemetry(); pollSnapshot(); pollEvents(); pollLog(); pollGuard();
+setInterval(() => { if (page === "overview") render(); }, 30000);
+</script>
+</body>
+</html>

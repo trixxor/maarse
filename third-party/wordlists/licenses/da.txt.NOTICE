@@ -1,0 +1,21 @@
+da.txt (Danish word list for Må:rse "Tilewords")
+
+The contents of this file are subject to the Mozilla Public License Version 1.1 (the "License"); you may not use
+this file except in compliance with the License. You may obtain a copy of the License at
+https://www.mozilla.org/MPL/1.1/ (copy: MPL-1.1.txt).
+
+Software distributed under the License is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND, either
+express or implied. See the License for the specific language governing rights and limitations under the License.
+
+Original Code: Stavekontrolden version 2.9.101 (da_DK.dic, da_DK.aff), Copyright (C) 2026 Foreningen for frit
+tilgængelige sprogværktøjer, http://www.stavekontrolden.dk, based on data from Det Danske Sprog- og
+Litteraturselskab, https://dsl.dk.
+
+Modifications: all inflected word forms generated from the original files and filtered to lowercase common words
+of 2-13 letters (a-z without q and w, plus æ, ø, å), written in upper case. Modifications are made available under
+the same License; the scripts that make this file are published with it (scripts/expand.py, scripts/filter notes
+in README.md).
+
+The original code is available at https://github.com/LibreOffice/dictionaries/tree/master/da_DK and
+http://www.stavekontrolden.dk. Upstream is tri-licensed GPL 2.0 / LGPL 2.1 / MPL 1.1; this file is used under the
+MPL 1.1 option only.

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What works today · Må:rse handbook</title>
+<meta name="description" content="An honest, feature-by-feature list of what has been tested, simulated or run on hardware.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main>
+<article>
+  <header>
+    <p class="kicker">Reference</p>
+    <h1>What works today</h1>
+    <p class="lede">Every feature with the kind of evidence behind it.</p>
+  </header>
+
+  <div class="tldr">
+    <span class="label">TL;DR</span>
+    <p> Behaviour is checked by automated tests, fuzzing, simulators, and bench tests on a few boards on a desk. The cryptography has not been reviewed by outsiders.</p>
+    <p class="meta">Features marked as released below are in a published release; the newest is on the <a href="https://github.com/trixxor/maarse/releases/latest">releases page</a>. Checked 2026-12-16.</p>
+  </div>
+
+  <h2 id="kinds">Kinds of evidence</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Kind</th><th>What it is</th></tr>
+    <tr><td><strong>tested</strong></td><td>Unit, integration and end-to-end tests on one computer, plus tests that the JavaScript and Rust versions agree. <code>cargo test --workspace</code>, <code>tools/e2e_test.py</code>.</td></tr>
+    <tr><td><strong>fuzzed</strong></td><td>Deterministic fuzzing of parsers and crypto, reproducible by seed.</td></tr>
+    <tr><td><strong>simulated</strong></td><td>The real <code>Router</code> in many virtual nodes, with a simple radio model.</td></tr>
+    <tr><td><strong>bench-tested</strong></td><td>Real boards with cables on a desk: Heltec V4, WisMesh Tag and XIAO nRF52840.</td></tr>
+    <tr><td><strong>reviewed</strong></td><td>A written review. The reviews so far are internal.</td></tr>
+    <tr><td><strong>field-tested</strong></td><td>Outdoors over real distances.</td></tr>
+  </table></div>
+
+  <h2 id="features">Status by feature</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Feature</th><th>Evidence</th><th>Notes</th></tr>
+    <tr><td>Direct messages with a delivered mark</td><td><span class="badge b-bench">bench-tested</span> tested</td><td>End-to-end test</td></tr>
+    <tr><td>Forward-secrecy ratchet</td><td>tested, fuzzed</td><td><strong>Draft</strong>, not externally reviewed</td></tr>
+    <tr><td>Compact frame for ratchet messages</td><td>tested, fuzzed, <span class="badge b-simulated">simulated</span></td><td>–</td></tr>
+    <tr><td>Routing: path discovery, per-hop acknowledgement, repair</td><td><span class="badge b-simulated">simulated</span> <span class="badge b-bench">bench-tested</span></td><td>–</td></tr>
+    <tr><td>Carry and the delivered notice</td><td>tested, <span class="badge b-simulated">simulated</span></td><td></td></tr>
+    <tr><td>Delivery changes of 0.9.15: kept until the post office has it, delivered only when it arrived, damaged files set aside</td><td>tested; ordinary traffic <span class="badge b-bench">bench-tested</span></td><td>None of 200 messages sent both ways at once was lost on a desk</td></tr>
+    <tr><td>Many messages at once</td><td>tested, <span class="badge b-bench">bench-tested</span></td><td>Bursts of 10 and 50: everything accepted arrived once; the rest was refused as &quot;The queue is full&quot;</td></tr>
+    <tr><td>Quiet repeaters and scan</td><td>tested, <span class="badge b-simulated">simulated</span></td><td>The airtime effect is from the simulator</td></tr>
+    <tr><td>War driving: app, car, web client, server, simulator layer</td><td>tested</td><td>–</td></tr>
+    <tr><td>Android Auto</td><td><span class="badge b-released">released</span></td><td>–</td></tr>
+    <tr><td>Host post office</td><td>tested</td><td><code>tools/post_office_test.py</code> and the end-to-end test</td></tr>
+    <tr><td>LoRa trunks between post offices</td><td><span class="badge b-simulated">simulated</span></td><td></td></tr>
+    <tr><td>Backbone and DHT</td><td>tested</td><td><code>tools/dht_test.py</code></td></tr>
+    <tr><td>Files over LoRa</td><td><span class="badge b-bench">bench-tested</span></td><td>8000 bytes between two radios on a desk (SF9, 125 kHz) in 70 to 78 s. –</td></tr>
+    <tr><td><code>maarse://</code> pages and public alerts</td><td>tested</td><td>Page limits covered by regression tests. –</td></tr>
+    <tr><td>Linked devices (own devices as one identity)</td><td>tested</td><td>–</td></tr>
+    <tr><td>Sensor nodes: catalog and designer</td><td><span class="badge b-released">released</span></td><td>–</td></tr>
+    <tr><td>Spectrum recordings</td><td><span class="badge b-bench">bench-tested</span></td><td>Heltec over USB. –</td></tr>
+    <tr><td>Heltec display and button settings</td><td><span class="badge b-released">released</span></td><td>–</td></tr>
+    <tr><td>Firmware update from the host (USB, Bluetooth, Wi-Fi)</td><td><span class="badge b-released">released</span></td><td>–</td></tr>
+    <tr><td>Web flasher</td><td>live on the project site</td><td>–</td></tr>
+    <tr><td>Android app (native)</td><td>released</td><td>APK on the releases page; some features missing</td></tr>
+    <tr><td>Windows service, tray app, installer</td><td><span class="badge b-released">released</span></td><td>Signed updates; a SmartScreen warning is accepted</td></tr>
+    <tr><td>Network test tools: ping, crawl, DHT check</td><td><span class="badge b-released">released</span></td><td>–</td></tr>
+  </table></div>
+
+  <h2 id="not-done">Considered and not done</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Idea</th><th>Status</th><th>Why</th></tr>
+    <tr><td>Firmware updates over LoRa</td><td><span class="badge b-shelved">shelved</span></td><td>Too slow. USB, Bluetooth, Wi-Fi, or the fast GFSK update from about 20 metres.</td></tr>
+    <tr><td>Load control: flood slots per spreading factor, path request quotas</td><td><span class="badge b-rejected">rejected (measured)</span></td><td>Measured; no gain</td></tr>
+    <tr><td>Long-range routing with regional anchors and custody transfer</td><td><span class="badge b-shelved">shelved</span></td><td>Parked</td></tr>
+    <tr><td>Closed networks with a network key</td><td><span class="badge b-designed">designed, not built</span></td><td>Optional idea</td></tr>
+    <tr><td>Channel sender signing</td><td><span class="badge b-designed">designed, not built</span></td><td>The channel sender is unauthenticated today</td></tr>
+    <tr><td>Sleepy handhelds with parent buffering</td><td><span class="badge b-shelved">shelved</span></td><td>Tried in the simulator; not yet a gain</td></tr>
+  </table></div>
+
+  <section class="deep" id="sim-caveats">
+    <h2>Simulator results and their caveats</h2>
+    <ul>
+      <li>The simulator uses a log-distance path-loss model with exponent 3. Real radio is messier.</li>
+      <li>The comparisons with Meshtastic, MeshCore and Reticulum come from their documentation and from the simulator, not from measurements.</li>
+      <li>The simulator was <strong>optimistic</strong> about the old frame. With an honest overhead model, the car scenario went from 954 s and 97 % delivered to 2426 s and 81 %. Correcting the model made the numbers worse (decision 0011 in the decision log).</li>
+      <li>Load control and request quotas were measured and rejected, and the numbers are kept in the decision log.</li>
+    </ul>
+  </section>
+
+  <section class="deep" id="how-we-test">
+    <h2>How to run the checks yourself</h2>
+    <ul>
+      <li><code>cargo test --workspace</code> runs the unit and integration tests.</li>
+      <li><code>tools/e2e_test.py</code> starts hosts and sends real messages between them.</li>
+      <li><code>tools/dht_test.py</code> starts three backbone hosts that only know one bootstrap, and checks that a message reaches a node the sender has never heard.</li>
+      <li><code>tools/stack_probe.py</code> checks the ESP32 stack headroom after firmware changes.</li>
+      <li>The Denmark simulator in the browser runs the router in WebAssembly.</li>
+    </ul>
+    <p>The longer list is in <code>docs/verification/README.md</code> in the repository.</p>
+  </section>
+</article>
+<footer class="site">Source: <code>docs/verification/README.md</code>, the decision log and the project notes, as of 2026-12-01.</footer>
+</main>
+<script src="assets/site.js"></script>
+</body>
+</html>
